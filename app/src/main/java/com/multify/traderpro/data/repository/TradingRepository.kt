@@ -2,6 +2,7 @@ package com.multify.traderpro.data.repository
 
 import android.content.Context
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.os.SystemClock
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonParser
@@ -181,6 +182,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import retrofit2.HttpException
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.security.MessageDigest
 import java.time.Instant
@@ -466,6 +469,7 @@ class TradingRepository @Inject constructor(
     private val embeddedHistoricalSeedMutex = Mutex()
     private val bulkMarketDataMutex = Mutex()
     private val learningRestoreMutex = Mutex() // Multiple user taps cannot interleave imports.
+    private val diagnosticExportMutex = Mutex() // One staged archive at a time.
     private var nextBulkMarketDataAtElapsedMs = 0L
     private val fixedLiveDataRateMutex = Mutex()
     private val fixedLiveDataSecondWindowMs = mutableListOf<Long>()
@@ -1870,6 +1874,17 @@ class TradingRepository @Inject constructor(
         )
     }
 
+    /** Cached broker inventory only; no broker requests or ownership changes. */
+    fun portfolioPreview():PortfolioPreview {
+        val inventory=brokerInventorySnapshot?:return PortfolioPreview(null,emptyList(),emptyList())
+        val day=LocalDate.now(INDIA).toString()
+        val sweep=fixedMarketDiscoveryStateStore.loadHealth(day)?.takeIf{!it.abortedForNetwork&&it.batchErrors==0&&it.coverageRatio>=.85}
+            ?.let{fixedMarketDiscoveryStateStore.load(day)}?.takeIf{System.currentTimeMillis()-it.updatedAtMs in 0L..180_000L}
+        return PortfolioPreview(inventory.atMs,inventory.holdings.entries.sortedBy{it.key}.map{(symbol,h)->
+            PortfolioHoldingPreview(symbol,h.isin,h.quantity,h.averagePrice,h.dematFreeQuantity,h.t1Quantity,sweep?.previousLtps?.get(symbol),sweep?.updatedAtMs)
+        },inventory.positions.keys.sorted())
+    }
+
     suspend fun refreshDashboardLocal(): DashboardDto {
         val settings = preferences.settings.first()
         val fixedSnapshotState = runCatching { ensureFixedEngineSnapshot() }.getOrNull()
@@ -2577,6 +2592,16 @@ class TradingRepository @Inject constructor(
         )
     }
 
+    /** No network requests. Avoid repeatedly starting known-infeasible degraded scans. */
+    suspend fun fixedSweepQuotaFeasible(symbolCount:Int = nseSymbols.symbols().distinct().size):Boolean {
+        if (symbolCount<=0) return true // retain original missing-master handling
+        if (alphaCategoryReadyForFixed(GrowwApiUsageLedger.Category.LIVE_DATA)) return true
+        if (fixedBetaMarketTokenOrNull()==null || !betaResearchGate.healthyForFixed(BetaResearchGate.Type.LIVE)) return false
+        return com.multify.traderpro.engine.FixedDegradedSweepAdmission.betaOnlyFeasible(
+            (symbolCount+49)/50,betaResearchGate.configuredLiveLimitPerMinute(),
+            BetaResearchGate.latestLiveStatus().activeGapMs)
+    }
+
     private suspend fun marketDataAvailableForFixed(): Boolean =
         !fixedReadOnlyTransportIncomplete && fixedReadOnlyCategoriesAvailable()
 
@@ -2645,9 +2670,12 @@ class TradingRepository @Inject constructor(
                         // v9.0.17 READ-ONLY: Early Watch can be empty even though the
                         // official tier store recorded PRIMARY observations. Recover
                         // those scan-start observations without inventing quote times.
-                        val persistedFirstPrimary = fixedRecommendationStore.observations(
-                            row.recommendationDate
-                        ).asSequence().filter { observation ->
+                        val symbolObservations=fixedRecommendationStore.observations(row.recommendationDate)
+                            .filter{it.symbol.equals(row.symbol,true)&&it.scanAtMs<=row.generatedAtMs}
+                        val currentReset=symbolObservations.lastOrNull{it.qualityTier!="PRIMARY"||!it.publishEligible||!it.executionEligible}?.scanAtMs
+                        val episodePrimary=symbolObservations.filter{it.qualityTier=="PRIMARY"&&it.publishEligible&&it.executionEligible&&
+                            (currentReset==null||it.scanAtMs>currentReset)}.minByOrNull{it.scanAtMs}
+                        val persistedFirstPrimary = symbolObservations.asSequence().filter { observation ->
                             observation.symbol.equals(row.symbol, true) &&
                                 observation.scanAtMs <= row.generatedAtMs &&
                                 observation.qualityTier == "PRIMARY" &&
@@ -2675,6 +2703,11 @@ class TradingRepository @Inject constructor(
                             "published_target_pct" to row.targetPct,
                             "first_primary_at_ms" to firstPrimaryAtMs,
                             "first_primary_price" to firstPrimaryPrice,
+                            "current_episode_first_primary_at_ms" to episodePrimary?.scanAtMs,
+                            "current_episode_first_primary_price" to episodePrimary?.observedPrice,
+                            "current_episode_reset_at_ms" to currentReset,
+                            "current_episode_runup_pct" to episodePrimary?.observedPrice?.takeIf{it>0}?.let{(row.entryPrice/it-1)*100},
+                            "current_episode_to_publication_ms" to episodePrimary?.let{recommendationCompletedAtMs-it.scanAtMs},
                             "first_primary_source" to (if (first != null)
                                 "PERSISTED_EARLY_WATCH" else if (persistedFirstPrimary != null)
                                 "PERSISTED_QUALIFIED_TIER_SCAN_START" else "UNAVAILABLE"),
@@ -4486,6 +4519,23 @@ class TradingRepository @Inject constructor(
             )
         }
 
+        // Trace the actual vetoes without modifying ranking, confirmation or publication.
+        val unseenSymbols=unseen.mapTo(hashSetOf()){it.symbol}
+        val publishableSymbols=publishable.mapTo(hashSetOf()){it.symbol}
+        val decisions=ranked.filter{it.quality.tier=="PRIMARY"}.map{item->
+            val hits=priorPrimaryHits(item.symbol)
+            mapOf("symbol" to item.symbol,"price" to item.evaluation.features.ltp,
+                "repeat_eligible" to (item.symbol in unseenSymbols),
+                "price_band" to RecommendationPriceBandPolicy.eligible(item.evaluation.features.ltp),
+                "baseline_ready" to discoveryPass.baselineReady,
+                "market_wide_discovered" to (item.symbol in discoveredSymbols),
+                "current_publish_eligible" to item.quality.publishEligible,
+                "current_execution_eligible" to item.quality.executionEligible,
+                "prior_primary_hits" to hits,"selected_to_publish" to (item.symbol in publishableSymbols))
+        }
+        if(decisions.isNotEmpty())auditLogger.logAsync("FIXED_ENTRY_TIMING","PUBLICATION_DECISIONS_V9060",
+            mapOf("scan_at_ms" to nowMs,"decisions" to decisions,"selection_changed" to false))
+
         publishable.forEachIndexed { index, item ->
             val price = item.evaluation.features.ltp
             fixedRecommendationStore.upsert(
@@ -4965,9 +5015,10 @@ class TradingRepository @Inject constructor(
         if (!com.multify.traderpro.engine.FixedSweepPrefetchPolicy.canStart(
                 nowMs, dueAtMs, marketCriticalTradeInFlight, marketDataAvailableForFixed()
             )) return false
-        val token = ensureToken() ?: return false
         val master = nseSymbols.symbols().distinct()
         if (master.isEmpty()) return false
+        if (!fixedSweepQuotaFeasible(master.size)) return false
+        val token = ensureToken() ?: return false
         val date = clock.toLocalDate().toString()
         val pending = pendingFixedSweepMutex.withLock {
             // The early discovery-triggered worker and the legacy post-cycle
@@ -5174,6 +5225,15 @@ class TradingRepository @Inject constructor(
         val alphaLiveReadyForResearch = runCatching {
             recoveryGate.checkRequestAllowed(GrowwApiUsageLedger.Category.LIVE_DATA)
         }.isSuccess
+        if (!alphaLiveReadyForResearch && betaToken != null &&
+            !com.multify.traderpro.engine.FixedDegradedSweepAdmission.betaOnlyFeasible(
+                chunks.size,betaResearchGate.configuredLiveLimitPerMinute(),initialBetaGapMs)) {
+            auditLogger.logAsync("FIXED_DUAL_ACCOUNT","BETA_ONLY_SWEEP_QUOTA_DEFERRED_V9060",mapOf(
+                "required_batches" to chunks.size,"beta_limit_per_minute" to betaResearchGate.configuredLiveLimitPerMinute(),
+                "beta_gap_ms" to initialBetaGapMs,"budget_window_ms" to 90_000L,
+                "new_requests" to 0,"partial_publication" to false,"alpha_protection_unchanged" to true))
+            return PrecomputedFixedSweep(emptyMap(),1,true,System.currentTimeMillis(),0)
+        }
         auditLogger.logAsync("FIXED_DUAL_ACCOUNT", "BETA_FIRST_SWEEP_PLAN_V908", mapOf(
             "preferred_beta_ltp_slots" to chunks.indices.count { index ->
                 val status = BetaResearchGate.latestLiveStatus()
@@ -10467,6 +10527,7 @@ class TradingRepository @Inject constructor(
             ?.previousLtps.orEmpty()
         val cachedAt = discovery?.updatedAtMs ?: 0L
         var observed = 0
+        val cachedUpdates = mutableListOf<FixedRecommendationRecord>()
         for (row in rows) {
             // The published generatedAtMs is scan START, not delivery. Use a full scan-spacing
             // delay before accepting the shared discovery snapshot as post-publication evidence.
@@ -10474,11 +10535,11 @@ class TradingRepository @Inject constructor(
                 cachedAt <= row.lastObservedAtMs) continue
             val price = cachedPrices[row.symbol.uppercase(Locale.US)] ?: continue
             if (price.isFinite() && price > 0.0) {
-                updateFixedObservedOutcome(row, price, cachedAt, "DISCOVERY_CACHE")
-                observed++
+                observedFixedOutcome(row, price, cachedAt, "DISCOVERY_CACHE")?.let { cachedUpdates += it; observed++ }
             }
         }
 
+        fixedRecommendationStore.updateObservedBatch(cachedUpdates)
         if (nowMs - lastFixedOutcomeMonitorAtMs < FORECAST_OUTCOME_INTERVAL_MS ||
             fixedApiPriorityRequested || marketCriticalTradeInFlight) {
             if (observed > 0) fixedOutcomePerformanceStore.record(fixedRecommendationStore.recommendations(today))
@@ -10524,26 +10585,30 @@ class TradingRepository @Inject constructor(
             "extra_wallet_api_calls" to 0
         ))
         val observedAt = System.currentTimeMillis()
+        val liveUpdates = mutableListOf<FixedRecommendationRecord>()
         for (row in fixedRecommendationStore.recommendations(today)) {
             val price = fetched["NSE_${row.symbol.uppercase(Locale.US)}"]
                 ?: fetched[row.symbol.uppercase(Locale.US)] ?: continue
             if (price.isFinite() && price > 0.0) {
-                updateFixedObservedOutcome(row, price, observedAt, "LIVE_LTP")
-                observed++
+                observedFixedOutcome(row, price, observedAt, "LIVE_LTP")?.let { liveUpdates += it; observed++ }
             }
         }
+        fixedRecommendationStore.updateObservedBatch(liveUpdates)
+        auditLogger.logAsync("FIXED_OUTCOME", "BATCH_PERSISTENCE_PROFILE", mapOf(
+            "cached_updates" to cachedUpdates.size, "live_updates" to liveUpdates.size,
+            "maximum_outcome_state_commits" to 2, "groww_requests_added" to 0))
         if (observed > 0) {
-            if (observed > 0) fixedOutcomePerformanceStore.record(fixedRecommendationStore.recommendations(today))
+            fixedOutcomePerformanceStore.record(fixedRecommendationStore.recommendations(today))
             fixedHistoricalEvidenceArchive.capture(fixedRecommendationStore.recommendations(today))
             _fixedDeliveryEvents.tryEmit(observedAt) // Repaint Fixed badges and Averages promptly.
         }
         return fixedRecommendationStore.recommendations(today).count { it.status == "ACTIVE" }
     }
 
-    private fun updateFixedObservedOutcome(
+    private fun observedFixedOutcome(
         row: FixedRecommendationRecord, price: Double, atMs: Long, source: String
-    ) {
-        if (atMs <= row.lastObservedAtMs || atMs <= row.generatedAtMs) return
+    ): FixedRecommendationRecord? {
+        if (atMs <= row.lastObservedAtMs || atMs <= row.generatedAtMs) return null
         researchOutcomeChronologyJournal.observe("FIXED", row.symbol.uppercase(Locale.US),
             row.generatedAtMs, row.entryPrice, row.targetPrice, price, atMs, source)
         val move = maxOf(0.0, (price / row.entryPrice - 1.0) * 100.0)
@@ -10551,20 +10616,21 @@ class TradingRepository @Inject constructor(
         val targetHit = row.status == "TARGET_HIT" || price >= row.targetPrice ||
             maxMfe >= row.targetPct - 1e-9
         val nextStatus = if (targetHit) "TARGET_HIT" else row.status
-        fixedRecommendationStore.update(row.copy(
+        val updated = row.copy(
             status = nextStatus,
             targetHitAtMs = row.targetHitAtMs ?: if (targetHit) atMs else null,
             lastPrice = price,
             maxFavourablePct = maxMfe,
             maxAdversePct = maxOf(row.maxAdversePct, maxOf(0.0, (row.entryPrice - price) / row.entryPrice * 100.0)),
             lastObservedAtMs = atMs
-        ))
+        )
         if (targetHit && row.status != "TARGET_HIT") {
             auditLogger.log("FIXED_OUTCOME", "TARGET_HIT", mapOf(
                 "symbol" to row.symbol, "target_pct" to row.targetPct,
                 "mfe_pct" to maxMfe, "observed_price" to price, "source" to source
             ))
         }
+        return updated
     }
 
     private suspend fun fetchForecastOutcomeLtps(token: String, symbols: List<String>): Map<String, Double> {
@@ -11520,9 +11586,32 @@ class TradingRepository @Inject constructor(
             }
             return portfolioMonitorCount()
         }
-        val reconcileGap = if (!marketOpen && !managedOpen && confirmedEmpty) 5L * 60_000L
-            else CLOSED_SESSION_RECONCILE_MS
+        // Slow only a broker-confirmed empty after-hours portfolio. Any app-owned holding,
+        // external/manual exposure, pending entry or critical trade keeps the existing 60s reconciliation.
+        val emptyVerifiedAfterHours = !marketOpen && !managedOpen && confirmedEmpty &&
+            !pendingEntry && !marketCriticalTradeInFlight
+        val reconcileGap = com.multify.traderpro.engine.IdleBrokerPollingPolicy.afterHoursRecheckIntervalMs(
+            marketOpen = marketOpen,
+            appOwnedHolding = managedOpen,
+            brokerInventoryAndGttsVerifiedEmpty = confirmedEmpty,
+            pendingEntry = pendingEntry,
+            criticalTradeInFlight = marketCriticalTradeInFlight,
+            normalIntervalMs = CLOSED_SESSION_RECONCILE_MS
+        )
         if (!marketOpen && now - lastClosedSessionReconcileAtMs < reconcileGap) {
+            if (emptyVerifiedAfterHours && now - lastIdlePortfolioAuditAtMs >= 60_000L) {
+                lastIdlePortfolioAuditAtMs = now
+                auditLogger.logAsync("PORTFOLIO_MONITOR", "AFTER_HOURS_VERIFIED_EMPTY_POLL_DEFERRED", mapOf(
+                    "next_reverify_after_ms" to reconcileGap,
+                    "app_owned_holdings" to 0,
+                    "pending_entries" to 0,
+                    "broker_inventory_verified_empty" to true,
+                    "active_gtts_verified_empty" to true,
+                    "existing_server_gtt_left_untouched" to true,
+                    "per_buy_fresh_inventory_check_preserved" to true,
+                    "protection_monitor_cadence_changed" to false
+                ))
+            }
             return portfolioMonitorCount()
         }
         if (!marketOpen) lastClosedSessionReconcileAtMs = now
@@ -13769,6 +13858,13 @@ class TradingRepository @Inject constructor(
     }
 
     data class LogExportResult(val entries: Int, val signalCount: Int, val tradeCount: Int)
+    data class PreparedLogExport(
+        val file: File,
+        val fileName: String,
+        val sizeBytes: Long,
+        val result: LogExportResult,
+        val includesResearchBackup: Boolean
+    )
 
     data class LearningRestoreResult(
         val learningCalls: Int,
@@ -13778,10 +13874,15 @@ class TradingRepository @Inject constructor(
         val reports: Int,
         val positiveEvidence: Int = 0,
         val archivedFixedOutcomes: Int = 0,
-        val fixedFactorSnapshots: Int = 0
+        val fixedFactorSnapshots: Int = 0,
+        val eodResearchRows: Int = 0,
+        val eodResearchSessions: Int = 0,
+        val otherResearchRows: Int = 0,
+        val workingRangeStats: Int = 0
     ) {
         val total: Int get() = learningCalls + researchSnapshots + forecasts + champions + reports +
-            positiveEvidence + archivedFixedOutcomes + fixedFactorSnapshots
+            positiveEvidence + archivedFixedOutcomes + fixedFactorSnapshots + eodResearchRows +
+            eodResearchSessions + otherResearchRows + workingRangeStats
     }
 
     /**
@@ -13791,20 +13892,36 @@ class TradingRepository @Inject constructor(
      */
     /** User-driven ZIP import runs entirely on IO, never on the UI or Fixed scanner thread. */
     suspend fun restoreLearningFromLogs(uri: Uri): LearningRestoreResult = withContext(Dispatchers.IO) {
+        requireResearchMaintenanceWindow()
         learningRestoreMutex.withLock { restoreLearningFromLogsOnIo(uri) }
+    }
+
+    private fun researchMaintenanceWindowAvailable(): Boolean {
+        val now = ZonedDateTime.now(INDIA)
+        val premarketWarmup = now.dayOfWeek.value in 1..5 &&
+            ((now.hour == 8 && now.minute >= 30) || (now.hour == 9 && now.minute < 15))
+        return !com.multify.traderpro.engine.NseEquitySessionCalendar.isOpen(now) && !premarketWarmup
+    }
+
+    private fun requireResearchMaintenanceWindow() {
+        check(researchMaintenanceWindowAvailable()) {
+            "Full research backup/restore is paused during NSE market hours and 08:30-09:15 pre-open warmup to protect Fixed scan performance"
+        }
     }
 
     private suspend fun restoreLearningFromLogsOnIo(uri: Uri): LearningRestoreResult {
         var restoreStage = "opening learning ZIP"
         try {
         val entries = linkedMapOf<String, String>()
+        val researchDatabaseEntries = linkedMapOf<String, ByteArray>()
         var totalBytes = 0L
         appContext.contentResolver.openInputStream(uri)?.use { raw ->
             ZipInputStream(raw).use { zip ->
                 while (true) {
                     val entry = zip.nextEntry ?: break
                     val name = entry.name.substringAfterLast('/')
-                    if (name in LEARNING_RESTORE_FILES) {
+                    if (name in LEARNING_RESTORE_FILES || name in RESEARCH_BACKUP_TEXT_FILES ||
+                        name in RESEARCH_BACKUP_BINARY_FILES) {
                         val out = ByteArrayOutputStream()
                         val buffer = ByteArray(8192)
                         var entryBytes = 0L
@@ -13817,17 +13934,32 @@ class TradingRepository @Inject constructor(
                             require(totalBytes <= MAX_RESTORE_TOTAL_BYTES) { "Restore ZIP is too large" }
                             out.write(buffer, 0, read)
                         }
-                        entries[name] = out.toString(Charsets.UTF_8.name())
+                        if (name in RESEARCH_BACKUP_BINARY_FILES) researchDatabaseEntries[name] = out.toByteArray()
+                        else entries[name] = out.toString(Charsets.UTF_8.name())
                     }
                     zip.closeEntry()
                 }
             }
         } ?: error("Unable to open restore ZIP")
 
-        require(entries.isNotEmpty()) { "This ZIP does not contain Multify learning files" }
+        require(entries.isNotEmpty() || researchDatabaseEntries.isNotEmpty()) {
+            "This ZIP does not contain Multify learning or research backup files"
+        }
         val gson = GsonBuilder().disableHtmlEscaping().create()
-        restoreStage = "Fixed baseline snapshot"
+        restoreStage = "Portable NSE EOD research databases"
+        val portableResearch = equityEodResearch.restorePortableResearchBackup(
+            researchDatabaseEntries,
+            mapOf(
+                "eod_research_state_prefs.json" to entries["eod_research_state_prefs.json"],
+                "institutional_disclosure_prefs.json" to entries["institutional_disclosure_prefs.json"]
+            ).filterValues { it != null }.mapValues { it.value!! },
+            entries["research_backup_manifest.json"]
+        )
+        val restoredWorkingRangeStats = entries["working_range_recommendations_v9021.json"]?.let {
+            workingRangeRecommendationStore.restorePortableStatsFromExport(it)
+        } ?: 0
         var restoredFixedSnapshot = false
+        restoreStage = "Fixed baseline snapshot"
         entries["fixed_engine_snapshot.json"]?.let { json ->
             if (fixedEngineSnapshotStore.loadOrNull() == null) {
                 val payload = gson.fromJson(json, FixedEngineSnapshotPayload::class.java)
@@ -14134,6 +14266,11 @@ class TradingRepository @Inject constructor(
             "positive_evidence" to restoredPositiveEvidence,
             "archived_fixed_outcomes" to restoredFixedOutcomes,
             "archived_fixed_factor_rows" to restoredFixedFactors,
+            "eod_research_rows_merged" to portableResearch.eodRowsMerged,
+            "eod_research_sessions_merged" to portableResearch.eodSessionsMerged,
+            "other_research_rows_merged" to portableResearch.otherResearchRowsMerged,
+            "research_preferences_merged" to portableResearch.preferenceKeysMerged,
+            "working_range_stats_merged" to restoredWorkingRangeStats,
             "verified_completed_calibration_sessions" to verifiedCompletedSessions.size,
             "fixed_snapshot_restored_or_captured" to restoredFixedSnapshot,
             "fixed_factor_rows_never_used_for_trading" to true,
@@ -14148,7 +14285,11 @@ class TradingRepository @Inject constructor(
             reports = restoredReports,
             positiveEvidence = restoredPositiveEvidence,
             archivedFixedOutcomes = restoredFixedOutcomes,
-            fixedFactorSnapshots = restoredFixedFactors
+            fixedFactorSnapshots = restoredFixedFactors,
+            eodResearchRows = portableResearch.eodRowsMerged,
+            eodResearchSessions = portableResearch.eodSessionsMerged,
+            otherResearchRows = portableResearch.otherResearchRowsMerged,
+            workingRangeStats = restoredWorkingRangeStats
         )
         } catch (error: Exception) {
             if (error is CancellationException) throw error
@@ -14163,10 +14304,16 @@ class TradingRepository @Inject constructor(
         }
     }
 
-    suspend fun exportCompleteLogs(
-        uri: Uri,
+    /** Local checkpoint readiness only; never reserves or blocks broker execution. */
+    fun diagnosticCheckpointReady(): Boolean = !fixedApiPriorityRequested && !marketCriticalTradeInFlight
+    fun diagnosticCheckpointCount(): Int = fixedRecommendationStore.recommendations(LocalDate.now(INDIA).toString()).size
+
+    suspend fun prepareCompleteLogs(
+        includeResearchBackup: Boolean = researchMaintenanceWindowAvailable(),
         progress: ((String, Int) -> Unit)? = null
-    ): LogExportResult = withContext(Dispatchers.IO) {
+    ): PreparedLogExport = withContext(Dispatchers.IO) {
+        diagnosticExportMutex.withLock {
+            if (includeResearchBackup) requireResearchMaintenanceWindow()
         // Serialization and SAF writes must not run on Android's main dispatcher.
         // This export does not change trading or Fixed publication.
         val gson = GsonBuilder().setPrettyPrinting().create()
@@ -14216,8 +14363,20 @@ class TradingRepository @Inject constructor(
             "version" to BuildConfig.VERSION_NAME
         )
         var fileCount = 0
-        appContext.contentResolver.openOutputStream(uri, "w")?.use { raw ->
-            ZipOutputStream(java.io.BufferedOutputStream(raw, 64 * 1024)).use { zip ->
+        val exportDate = LocalDate.now(INDIA).toString()
+        val exportStamp = System.currentTimeMillis()
+        val exportDirectory = File(appContext.cacheDir, "diagnostic_exports").apply {
+            check(mkdirs() || isDirectory) { "Unable to create diagnostic export staging directory" }
+        }
+        exportDirectory.listFiles()?.filter {
+            it.name.endsWith(".part") &&
+                System.currentTimeMillis() - it.lastModified() > 24L * 60L * 60L * 1000L
+        }?.forEach { it.delete() }
+        val stagingFile = File(exportDirectory, "Phayra-$exportDate-$exportStamp.zip.part")
+        val completedFile = File(exportDirectory, "Phayra-$exportDate-$exportStamp.zip")
+        try {
+            FileOutputStream(stagingFile).buffered(64 * 1024).use { raw ->
+                ZipOutputStream(raw).use { zip ->
                 fun written(name: String) {
                     fileCount++
                     progress?.invoke(name, fileCount)
@@ -14241,6 +14400,14 @@ class TradingRepository @Inject constructor(
                     zip.closeEntry()
                     written(name)
                 }
+                fun addBytes(name: String, value: ByteArray) {
+                    zip.putNextEntry(ZipEntry(name))
+                    zip.write(value)
+                    zip.closeEntry()
+                    written(name)
+                }
+                val dailyShadowReview=File(appContext.filesDir,"daily_shadow_review_v1.json")
+                if(dailyShadowReview.isFile) addText("daily_shadow_review_v1.json",dailyShadowReview.readText())
                 add("settings.json", safeSettings)
                 add("signals.json", signals)
                 add("holdings.json", positions)
@@ -14329,6 +14496,24 @@ class TradingRepository @Inject constructor(
                         .exportOperatorTransitions(appContext))
                 add("working_range_recommendations_v9021.json",
                     workingRangeRecommendationStore.export())
+                val shadowPrefs=appContext.getSharedPreferences("portfolio_shadow_v1",android.content.Context.MODE_PRIVATE)
+                add("portfolio_shadow_research_v9060.json",mapOf(
+                    "research_only" to true,"broker_fills_or_gtt_verified" to false,
+                    "shared_budget" to shadowPrefs.getString("step","0"),
+                    "states" to shadowPrefs.all.filterKeys{it.startsWith("state_")}.mapValues{
+                        runCatching{com.google.gson.JsonParser.parseString(it.value.toString())}.getOrNull()},
+                    "latest_decisions" to shadowPrefs.getString("latest_decisions",""),
+                    "restoring_this_file_does_not_activate_trading" to true))
+                if (includeResearchBackup) {
+                    val portableResearchBackup = equityEodResearch.exportPortableResearchBackup()
+                    portableResearchBackup.databaseEntries.forEach { (name, bytes) ->
+                        addBytes("research_db/" + name, bytes)
+                    }
+                    portableResearchBackup.preferenceEntries.forEach { (name, value) ->
+                        addText("research_prefs/" + name, value)
+                    }
+                    addText("research_backup_manifest.json", portableResearchBackup.manifestJson)
+                }
                 add("fixed_shadow_hypotheses_manifest.json", mapOf(
                     "schema" to "fixed_hypotheses_v8322",
                     "purpose" to "OBSERVATIONAL_ONLY",
@@ -14472,16 +14657,87 @@ class TradingRepository @Inject constructor(
                     "version" to BuildConfig.VERSION_NAME,
                     "completed_at_ms" to System.currentTimeMillis(),
                     "files_including_manifest" to (fileCount + 1),
-                    "status" to "WRITTEN_COMPLETE_ZIP_STREAM",
+                    "status" to "VERIFIED_COMPLETE_STAGED_ZIP",
+                    "export_mode" to if (includeResearchBackup) "FULL_RESEARCH_BACKUP" else "DAILY_DIAGNOSTICS_ONLY",
+                    "research_backup_included" to includeResearchBackup,
+                    "research_backup_omission_reason" to if (includeResearchBackup) "" else "MARKET_HOURS_OR_PREOPEN_SAFETY_WINDOW",
                     "historical_research_only" to true,
                     "broker_orders_not_inferred_from_prices" to true,
                     "fixed_selection_or_trailing_changed_by_export" to false,
                     "no_automatic_delete_or_truncate" to true
                 ))
                 zip.finish()
+                }
             }
-        } ?: error("Unable to open export destination")
-        LogExportResult(fileCount, signals.size, trades.size)
+            check(stagingFile.isFile && stagingFile.length() > 22L) { "Diagnostic ZIP is empty" }
+            val expectedEntries = fileCount
+            val stagedValidation = DiagnosticZipIntegrity.verify(stagingFile, expectedEntries)
+            check(stagedValidation.entries == expectedEntries) { "Diagnostic ZIP entry count mismatch" }
+            if (!stagingFile.renameTo(completedFile)) {
+                stagingFile.copyTo(completedFile, overwrite = true)
+                check(stagingFile.delete()) { "Unable to finalize diagnostic ZIP" }
+            }
+            val finalValidation = DiagnosticZipIntegrity.verify(completedFile, expectedEntries)
+            check(finalValidation.entries == expectedEntries && completedFile.length() > 22L) {
+                "Final diagnostic ZIP validation failed"
+            }
+            PreparedLogExport(
+                file = completedFile,
+                fileName = if (includeResearchBackup) "Phayra-$exportDate-research-backup.zip"
+                    else "Phayra-$exportDate-daily-diagnostics.zip",
+                sizeBytes = completedFile.length(),
+                result = LogExportResult(fileCount, signals.size, trades.size),
+                includesResearchBackup = includeResearchBackup
+            )
+        } catch (error: Throwable) {
+            stagingFile.delete()
+            completedFile.delete()
+            throw error
+        }
+        }
+    }
+
+    suspend fun writePreparedLogs(uri: Uri, prepared: PreparedLogExport): LogExportResult =
+        withContext(Dispatchers.IO) {
+            val source = prepared.file
+            check(source.isFile && source.length() > 0L && source.length() == prepared.sizeBytes) {
+                "Prepared diagnostic ZIP is missing or incomplete"
+            }
+            val destination = appContext.contentResolver.openOutputStream(uri, "w")
+                ?: error("Unable to open selected ZIP destination")
+            val copied = source.inputStream().buffered().use { input ->
+                destination.buffered().use { output -> input.copyTo(output, 64 * 1024) }
+            }
+            check(copied == prepared.sizeBytes) {
+                "ZIP destination write incomplete: $copied/${prepared.sizeBytes} bytes"
+            }
+            val storedSize = runCatching {
+                appContext.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else null
+                }
+            }.getOrNull()
+            if (storedSize != null) {
+                check(storedSize == copied) { "ZIP destination size mismatch: $storedSize/$copied bytes" }
+            }
+            auditLogger.logAsync("DIAGNOSTIC_EXPORT", "ZIP_DESTINATION_WRITE_VERIFIED", mapOf(
+                "bytes" to copied,
+                "entries" to prepared.result.entries,
+                "research_backup_included" to prepared.includesResearchBackup
+            ))
+            prepared.result
+        }
+
+    /** Compatibility wrapper; staging and validation happen before destination bytes are written. */
+    suspend fun exportCompleteLogs(
+        uri: Uri,
+        progress: ((String, Int) -> Unit)? = null
+    ): LogExportResult {
+        val prepared = prepareCompleteLogs(progress = progress)
+        return try {
+            writePreparedLogs(uri, prepared)
+        } finally {
+            prepared.file.delete()
+        }
     }
 
     suspend fun shouldCapturePackage(packageName: String): Boolean {
@@ -15086,7 +15342,22 @@ class TradingRepository @Inject constructor(
             "forecast_univest_same_day.jsonl",
             "research_outcome_chronology.jsonl",
             "decision_evidence.jsonl",
-            "system_audit.jsonl"
+            "system_audit.jsonl",
+            "research_backup_manifest.json",
+            "eod_research_state_prefs.json",
+            "institutional_disclosure_prefs.json",
+            "working_range_recommendations_v9021.json"
+        )
+        private val RESEARCH_BACKUP_TEXT_FILES = setOf(
+            "research_backup_manifest.json",
+            "eod_research_state_prefs.json",
+            "institutional_disclosure_prefs.json"
+        )
+        private val RESEARCH_BACKUP_BINARY_FILES = setOf(
+            "suhas_shree_eod_research_v1.db",
+            "equity_pe_research_v1.db",
+            "large_watch_learning_v1.db",
+            "adaptive_low_research_v1.db", "single_low_research_v1.db"
         )
         private const val MAX_RESTORE_ENTRY_BYTES = 128L * 1024L * 1024L
         private const val MAX_RESTORE_TOTAL_BYTES = 256L * 1024L * 1024L

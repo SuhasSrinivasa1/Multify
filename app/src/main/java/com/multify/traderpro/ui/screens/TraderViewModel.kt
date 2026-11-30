@@ -39,6 +39,7 @@ data class TraderUiState(
     val credentialsConfigured: Boolean = false,
     val betaConfigured: Boolean = false,
     val betaAuthenticated: Boolean = false,
+    val brokerReconnectRequired: Boolean = false,
     val message: String? = null,
     val error: String? = null
 )
@@ -48,11 +49,14 @@ class TraderViewModel @Inject constructor(
     private val repository: TradingRepository,
     private val preferences: AppPreferences,
     private val nseSymbols: NseSymbolRepository,
-    private val equityEodResearch: EquityEodResearchRepository
+    private val equityEodResearch: EquityEodResearchRepository,
+    private val liveNews: com.multify.traderpro.data.repository.LiveNewsIntelligence,
+    private val portfolioShadow: com.multify.traderpro.data.repository.PortfolioShadowResearch
 ) : ViewModel() {
     private val remote = MutableStateFlow(RemoteState())
     private val equityResearch = MutableStateFlow(EquityResearchSnapshot())
     private val researchScanning = MutableStateFlow(false)
+    private var pendingLogExport: TradingRepository.PreparedLogExport? = null
 
     val uiState: StateFlow<TraderUiState> = combine(
         repository.settings,
@@ -71,6 +75,7 @@ class TraderViewModel @Inject constructor(
             credentialsConfigured = repository.hasBrokerCredentials(),
             betaConfigured = repository.betaCredentialsConfigured(),
             betaAuthenticated = repository.betaResearchAuthenticated(),
+            brokerReconnectRequired = repository.brokerReconnectRequired(),
             message = r.message,
             error = r.error
         )
@@ -87,9 +92,10 @@ class TraderViewModel @Inject constructor(
         // Screens read local NSE EOD database only. No broker or exchange HTTP request on UI refresh.
         viewModelScope.launch {
             while (isActive) {
-                runCatching { withContext(Dispatchers.IO) { equityEodResearch.snapshot() } }
+                if(!researchScanning.value) runCatching { withContext(Dispatchers.IO) { equityEodResearch.snapshot() } }
                     .onSuccess { equityResearch.value=it }
-                delay(60_000L)
+                val now=ZonedDateTime.now(ZoneId.of("Asia/Kolkata"))
+                delay(if(EquityEodResearchRepository.afterHours(now)) 15*60_000L else 60*60_000L)
             }
         }
         viewModelScope.launch {
@@ -114,6 +120,11 @@ class TraderViewModel @Inject constructor(
             }
         }
     }
+
+    suspend fun liveNewsSnapshot()=withContext(Dispatchers.IO){liveNews.snapshot()}
+    suspend fun portfolioPreview()=withContext(Dispatchers.IO){repository.portfolioPreview()}
+    suspend fun portfolioShadowSnapshot()=withContext(Dispatchers.IO){portfolioShadow.cycle()}
+    suspend fun savePortfolioStepBudget(v:Double)=withContext(Dispatchers.IO){portfolioShadow.setBudget(v)}
 
     /** Does not call broker dashboard, quotes, holdings, or archive backfill. */
     fun refreshInstitutionalResearch() {
@@ -169,7 +180,7 @@ class TraderViewModel @Inject constructor(
                         "$prefix support scan complete · ${run.qualifiedPatterns} confirmed patterns · $sessions sessions · no Groww calls." +
                             (if(progress!=null) " Imported ${progress.importedDays} NSE sessions." else " Local cached results.")
                     progress?.sourceFailure==true ->
-                        "$prefix NSE archive source unavailable · $sessions sessions stored. Existing evidence retained."
+                        "$prefix archive paused · $sessions sessions stored. ${snapshot.lastError.take(180)}. Existing evidence retained."
                     ready ->
                         "$prefix archive ready · support scan pending after hours; no candidate count claimed."
                     else ->
@@ -181,6 +192,36 @@ class TraderViewModel @Inject constructor(
             } catch (e: Exception) {
                 remote.value = remote.value.copy(
                     error = "${selectedMonths}M low scan failed: ${e.userMessage()}",
+                    message = null
+                )
+            } finally {
+                researchScanning.value = false
+            }
+        }
+    }
+
+    /** Import one or more user-selected official NSE UDiFF ZIP / Full Bhavcopy CSV files locally. */
+    fun importNseArchives(uris: List<Uri>) {
+        viewModelScope.launch {
+            if (researchScanning.value) return@launch
+            researchScanning.value = true
+            remote.value = remote.value.copy(message = null, error = null)
+            try {
+                val result = withContext(Dispatchers.IO) { equityEodResearch.importLocalArchives(uris) }
+                equityResearch.value = withContext(Dispatchers.IO) { equityEodResearch.snapshot() }
+                val detail = result.failedFiles.take(2).joinToString(" · ")
+                remote.value = remote.value.copy(
+                    message = "Manual NSE import · " + result.importedSessions + " sessions · " +
+                        result.importedRows + " EQ rows · " + result.skippedFiles + " skipped · " +
+                        result.failedFiles.size + " rejected. Zero Groww/network calls." +
+                        if (detail.isBlank()) "" else " " + detail,
+                    error = null
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                remote.value = remote.value.copy(
+                    error = "NSE file import failed: " + error.userMessage(),
                     message = null
                 )
             } finally {
@@ -504,27 +545,59 @@ class TraderViewModel @Inject constructor(
         }
     }
 
-    fun exportLogs(uri: Uri) {
+    fun prepareLogExport(onReady: (String) -> Unit) {
         viewModelScope.launch {
             remote.value = remote.value.copy(
-                loading = true, error = null, message = "Exporting diagnostics in background…")
+                loading = true, error = null, message = "Preparing and validating diagnostics ZIP…")
             runCatching {
-                repository.exportCompleteLogs(uri) { file, count ->
+                repository.prepareCompleteLogs(progress = { file, count ->
                     remote.value = remote.value.copy(
                         loading = true,
-                        message = "Exporting diagnostics · $count files · $file",
+                        message = "Preparing diagnostics · $count files · $file",
                         error = null)
-                }
+                })
             }
-                .onSuccess { result ->
+                .onSuccess { prepared ->
+                    pendingLogExport?.file?.delete()
+                    pendingLogExport = prepared
+                    val mode = if (prepared.includesResearchBackup) "Full research backup" else "Market-hours diagnostics"
                     remote.value = remote.value.copy(
                         loading = false,
-                        message = "Long-only logs exported · ${result.signalCount} signals · ${result.tradeCount} closed holdings · ${result.entries} files",
+                        message = "$mode ready · ${prepared.sizeBytes / 1024L} KB · choose a destination",
+                        error = null
+                    )
+                    onReady(prepared.fileName)
+                }
+                .onFailure { remote.value = remote.value.copy(loading = false, error = it.userMessage()) }
+        }
+    }
+
+    fun writePreparedLogExport(uri: Uri) {
+        val prepared = pendingLogExport
+        if (prepared == null) {
+            remote.value = remote.value.copy(loading = false, error = "No prepared ZIP is waiting. Tap Export again.")
+            return
+        }
+        viewModelScope.launch {
+            remote.value = remote.value.copy(
+                loading = true, error = null, message = "Writing verified ZIP to selected destination…")
+            runCatching { repository.writePreparedLogs(uri, prepared) }
+                .onSuccess { result ->
+                    prepared.file.delete()
+                    pendingLogExport = null
+                    remote.value = remote.value.copy(
+                        loading = false,
+                        message = "ZIP saved and size-verified · ${result.signalCount} signals · ${result.tradeCount} closed holdings · ${result.entries} files",
                         error = null
                     )
                 }
                 .onFailure { remote.value = remote.value.copy(loading = false, error = it.userMessage()) }
         }
+    }
+
+    fun cancelPreparedLogExport() {
+        pendingLogExport?.file?.delete()
+        pendingLogExport = null
     }
 
     fun restoreLearning(uri: Uri) {
@@ -534,7 +607,7 @@ class TraderViewModel @Inject constructor(
                 .onSuccess { result ->
                     remote.value = remote.value.copy(
                         loading = false,
-                        message = "Learning restored · ${result.learningCalls} Multify rows · ${result.researchSnapshots} research snapshots · ${result.forecasts} forecasts · ${result.champions} champions · ${result.reports} reports · ${result.positiveEvidence} positive examples · ${result.archivedFixedOutcomes} archived Fixed outcomes · ${result.fixedFactorSnapshots} Fixed factor snapshots. Trading state was not restored.",
+                        message = "Research restored · ${result.eodResearchSessions} EOD sessions · ${result.eodResearchRows} EOD rows · ${result.otherResearchRows} other research rows · ${result.workingRangeStats} Working Range stats · ${result.learningCalls} learning calls · ${result.researchSnapshots} snapshots · ${result.forecasts} forecasts · ${result.champions} champions · ${result.reports} reports · ${result.positiveEvidence} positive examples · ${result.archivedFixedOutcomes} Fixed outcomes · ${result.fixedFactorSnapshots} factor snapshots. Credentials, holdings, orders, GTTs and Auto-Buy permissions were not restored.",
                         error = null
                     )
                     refresh(silent = true)

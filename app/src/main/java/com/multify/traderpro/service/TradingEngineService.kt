@@ -47,6 +47,8 @@ import javax.inject.Inject
 @AndroidEntryPoint
 class TradingEngineService : Service() {
     @Inject lateinit var repository: TradingRepository
+    @Inject lateinit var portfolioShadow: com.multify.traderpro.data.repository.PortfolioShadowResearch
+    @Inject lateinit var liveNews: com.multify.traderpro.data.repository.LiveNewsIntelligence
     @Inject lateinit var auditLogger: AuditLogger
     @Inject lateinit var recoveryGate: GrowwRecoveryGate
     @Inject lateinit var betaResearchGate: BetaResearchGate
@@ -55,6 +57,7 @@ class TradingEngineService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var engineJob: Job? = null
     private var mobileHealthJob: Job? = null
+    private var alphaAuthReminderJob: Job? = null
     private var positionMonitorJob: Job? = null
     private var fixedScanJob: Job? = null
     // V902_PREFETCH_FIELD_BEGIN
@@ -72,6 +75,8 @@ class TradingEngineService : Service() {
     private val fixedScanIdSequence = java.util.concurrent.atomic.AtomicLong(0L)
     private var forecastScanJob: Job? = null
     private var forecastNewsJob: Job? = null
+    private var liveNewsJob: Job? = null
+    private var portfolioShadowJob: Job? = null
     private var positionMonitoringWakeLock: PowerManager.WakeLock? = null
     @Volatile private var lastKnownManagedCount = 0
     @Volatile private var lastManagedMonitorSucceeded = true
@@ -263,8 +268,12 @@ class TradingEngineService : Service() {
         fixedScanJob?.cancel()
         forecastScanJob?.cancel()
         forecastNewsJob?.cancel()
+        liveNewsJob?.cancel()
+        portfolioShadowJob?.cancel()
         engineJob?.cancel()
         mobileHealthJob?.cancel()
+        alphaAuthReminderJob?.cancel()
+        getSystemService(NotificationManager::class.java).cancel(ALPHA_AUTH_REMINDER_NOTIFICATION_ID)
         scope.cancel()
         auditLogger.log("RUNTIME", "FOREGROUND_ENGINE_DESTROYED")
         super.onDestroy()
@@ -296,8 +305,30 @@ class TradingEngineService : Service() {
         }
     }
 
+    private fun startLiveNewsWorker() {
+        if(liveNewsJob?.isActive==true)return
+        liveNewsJob=scope.launch(Dispatchers.IO.limitedParallelism(1)) {
+            while(isActive) {
+                try { liveNews.cycle() } catch(e:CancellationException) { throw e }
+                catch(e:Exception) { auditLogger.logAsync("LIVE_NEWS","CYCLE_FAILED",mapOf("type" to e.javaClass.simpleName)) }
+                val open=com.multify.traderpro.engine.NseEquitySessionCalendar.isOpen(ZonedDateTime.now(ZoneId.of("Asia/Kolkata")))
+                delay(if(open)60_000L else 15*60_000L)
+            }
+        }
+    }
+
     private fun startEngineLoop() {
+        startLiveNewsWorker()
+        if(portfolioShadowJob?.isActive!=true) portfolioShadowJob=scope.launch(Dispatchers.IO.limitedParallelism(1)) {
+            while(kotlinx.coroutines.currentCoroutineContext().isActive) {
+                try { portfolioShadow.cycle() } catch(e:CancellationException){throw e} catch(e:Exception) {
+                    auditLogger.logAsync("PORTFOLIO_SHADOW","CYCLE_FAILED",mapOf("type" to e.javaClass.simpleName,"no_orders" to true))
+                }
+                delay(120_000L)
+            }
+        }
         startMobileHealthWorker()
+        startAlphaAuthReminderWorker()
         startPositionMonitorWorker()
         startFixedScanWorker()
         // Forecast is completely frozen in v8.3. Alpha/Beta belong to Fixed;
@@ -537,6 +568,73 @@ class TradingEngineService : Service() {
         }
     }
 
+    /**
+     * Premarket warning only. Never attempts TOTP or broker authentication automatically.
+     * Repository authentication gates continue to block new orders until Alpha is reauthenticated.
+     */
+    private fun startAlphaAuthReminderWorker() {
+        if (alphaAuthReminderJob?.isActive == true) return
+        alphaAuthReminderJob = scope.launch(Dispatchers.IO) {
+            val reminderPrefs = getSharedPreferences(ALPHA_AUTH_REMINDER_PREFS, Context.MODE_PRIVATE)
+            while (isActive) {
+                try {
+                    val now = ZonedDateTime.now(INDIA)
+                    val settings = preferences.settings.first()
+                    val needsAlpha = settings.fixedScannerEnabled || settings.armEnabled ||
+                        settings.fixedAutoBuyEnabled || settings.workingRangeEnabled
+                    val premarket = now.dayOfWeek.value in 1..5 &&
+                        ((now.hour == 8 && now.minute >= 30) || (now.hour == 9 && now.minute < 15))
+                    val authRequired = recoveryGate.requiresReconnect() ||
+                        !settings.brokerAuthenticated || !settings.staticIpMatched
+                    if (premarket && needsAlpha && authRequired) {
+                        val day = now.toLocalDate().toString()
+                        if (reminderPrefs.getString("last_day", "") != day) {
+                            val manager = getSystemService(NotificationManager::class.java)
+                            val message = if (!settings.staticIpMatched)
+                                "Alpha static-IP verification is missing. Verify the registered IP in Settings before enabling live execution."
+                            else
+                                "Alpha authentication is required. Open Phayra → Settings → Authenticate Alpha. New BUYs remain blocked until the broker session is verified."
+                            runCatching {
+                                manager.notify(ALPHA_AUTH_REMINDER_NOTIFICATION_ID,
+                                    NotificationCompat.Builder(this@TradingEngineService, ALPHA_AUTH_CHANNEL_ID)
+                                        .setSmallIcon(R.drawable.ic_stat_trader)
+                                        .setContentTitle("Alpha needs attention before NSE open")
+                                        .setContentText(message)
+                                        .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+                                        .setPriority(NotificationCompat.PRIORITY_HIGH)
+                                        .setCategory(NotificationCompat.CATEGORY_STATUS)
+                                        .setAutoCancel(true)
+                                        .build())
+                            }.onFailure {
+                                auditLogger.logAsync("AUTH", "PREMARKET_REMINDER_POST_FAILED",
+                                    mapOf("reason" to it.javaClass.simpleName))
+                            }
+                            reminderPrefs.edit().putString("last_day", day).commit()
+                            auditLogger.logAsync("AUTH", "PREMARKET_ALPHA_AUTH_REQUIRED", mapOf(
+                                "date_ist" to day,
+                                "reconnect_required" to recoveryGate.requiresReconnect(),
+                                "broker_authenticated_setting" to settings.brokerAuthenticated,
+                                "static_ip_matched" to settings.staticIpMatched,
+                                "new_buy_blocked_until_reauthenticated" to true,
+                                "automatic_totp_attempted" to false
+                            ))
+                        }
+                    } else if (!authRequired) {
+                        getSystemService(NotificationManager::class.java)
+                            .cancel(ALPHA_AUTH_REMINDER_NOTIFICATION_ID)
+                        reminderPrefs.edit().remove("last_day").apply()
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Throwable) {
+                    auditLogger.logAsync("AUTH", "PREMARKET_AUTH_GUARD_ERROR",
+                        mapOf("reason" to error.javaClass.simpleName))
+                }
+                delay(60_000L)
+            }
+        }
+    }
+
     private fun startPositionMonitorWorker() {
         if (positionMonitorJob?.isActive == true) return
         positionMonitorJob = scope.launch {
@@ -758,6 +856,16 @@ class TradingEngineService : Service() {
                             delay(if (remaining > 0L) remaining.coerceAtMost(30_000L) else SCAN_WORKER_POLL_MS)
                             continue
                         }
+                        if (!repository.fixedSweepQuotaFeasible()) {
+                            if(nowMs-lastFixedPauseAuditMs>=30_000L){
+                                auditLogger.logAsync("FIXED_DATA_PIPELINE","DEGRADED_SWEEP_DEFERRED_V9060",
+                                    mapOf("reason" to "BETA_ONLY_FULL_UNIVERSE_INFEASIBLE",
+                                        "no_new_sweep_requests" to true,"protection_priority" to true))
+                                lastFixedPauseAuditMs=nowMs
+                            }
+                            delay(30_000L)
+                            continue
+                        }
                         if (previousFixedPause != null) {
                             val alphaRecovered = readiness == FixedDataPipelinePolicy.Readiness.READY
                             auditLogger.log("FIXED_DATA_PIPELINE",
@@ -859,8 +967,15 @@ class TradingEngineService : Service() {
                                 return (after - before).coerceAtLeast(0L)
                             }
                             val historicalAfter = repository.fixedHistoricalRequestCounters()
+                            val cadence = com.multify.traderpro.engine.FixedScanScheduleDiagnostics.classify(actualStartSpacingMs)
+                            val durationBucket = com.multify.traderpro.engine.FixedScanScheduleDiagnostics.durationBucket(elapsed)
                             auditLogger.logAsync("RUNTIME", "FIXED_SCAN_PROFILE", mapOf(
                                 "elapsed_ms" to elapsed,
+                                "duration_bucket" to durationBucket,
+                                "duration_warning_only" to true,
+                                "cadence_status" to cadence.status,
+                                "estimated_skipped_scan_intervals" to cadence.estimatedSkippedIntervals,
+                                "cadence_is_observational_not_causal" to true,
                                 "scan_id" to scanId,
                                 "scan_started_at_ms" to startedAt,
                                 "scan_completed_at_ms" to (startedAt + elapsed),
@@ -895,6 +1010,20 @@ class TradingEngineService : Service() {
                                 "evaluation_concurrency_high_end" to 8,
                                 "fixed_formula_changed" to false
                             ))
+                            if (cadence.status == "LATE" || cadence.status == "INTERVAL_GAP") {
+                                auditLogger.logAsync("FIXED_PERFORMANCE", "FIXED_SCAN_CADENCE_GAP", mapOf(
+                                    "scan_id" to scanId,
+                                    "scan_started_at_ms" to startedAt,
+                                    "target_spacing_ms" to cadence.targetSpacingMs,
+                                    "actual_spacing_ms" to cadence.actualSpacingMs,
+                                    "status" to cadence.status,
+                                    "estimated_skipped_intervals" to cadence.estimatedSkippedIntervals,
+                                    "elapsed_ms" to elapsed,
+                                    "duration_bucket" to durationBucket,
+                                    "reason_not_inferred" to true,
+                                    "fixed_strategy_changed" to false
+                                ))
+                            }
                         }
                         if (scanned) {
                             // Research-only cohort audit: no broker request, no
@@ -1332,6 +1461,13 @@ class TradingEngineService : Service() {
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply { description = "Production-qualified PRIMARY forecast opportunities only." }
         )
+        manager.createNotificationChannel(
+            NotificationChannel(
+                ALPHA_AUTH_CHANNEL_ID,
+                "Alpha premarket authentication",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply { description = "Warns when Alpha authentication or registered static-IP verification is required before the NSE session." }
+        )
     }
 
     companion object {
@@ -1339,6 +1475,9 @@ class TradingEngineService : Service() {
         private const val ENGINE_CHANNEL_ID = "production_engine"
         private const val FIXED_CHANNEL_ID = "fixed_buy_recommendations_v773"
         private const val FORECAST_CHANNEL_ID = "forecast_opportunities"
+        private const val ALPHA_AUTH_CHANNEL_ID = "alpha_auth_premarket_v9052"
+        private const val ALPHA_AUTH_REMINDER_PREFS = "alpha_auth_reminder_v9052"
+        private const val ALPHA_AUTH_REMINDER_NOTIFICATION_ID = 68091
         private const val FIXED_NOTIFICATION_PREFS = "fixed_notification_v773"
         private const val FIXED_NOTIFICATION_DATE_KEY = "date"
         private const val FIXED_NOTIFICATION_KEYS_KEY = "keys"

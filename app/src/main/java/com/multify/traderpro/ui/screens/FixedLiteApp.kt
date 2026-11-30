@@ -60,7 +60,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-internal enum class LitePage { FIXED, WORKING_RANGE, MANUAL, LARGE_CAP, SIX_MONTH_LOW, INSTITUTIONAL, AVERAGES, SETTINGS }
+internal enum class LitePage { FIXED, WORKING_RANGE, MANUAL, LARGE_CAP, SIX_MONTH_LOW, INSTITUTIONAL, PORTFOLIO, AVERAGES, SETTINGS }
 private enum class LiteTone { POSITIVE, WARNING, NEGATIVE, INFO, NEUTRAL }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -73,7 +73,13 @@ fun FixedLiteApp(viewModel: TraderViewModel = hiltViewModel()) {
     var confirmHaltReset by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) {
-        if (it != null) viewModel.exportLogs(it)
+        if (it != null) viewModel.writePreparedLogExport(it) else viewModel.cancelPreparedLogExport()
+    }
+    val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
+        if (it != null) viewModel.restoreLearning(it)
+    }
+    val importNseFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) viewModel.importNseArchives(uris)
     }
 
     LaunchedEffect(state.message, state.error) {
@@ -109,7 +115,8 @@ fun FixedLiteApp(viewModel: TraderViewModel = hiltViewModel()) {
                                     LitePage.MANUAL -> "Intraday MIS BUY / SELL"
                                     LitePage.LARGE_CAP -> "Large-cap research"
                                     LitePage.SIX_MONTH_LOW -> "3M / 6M lows"
-                                    LitePage.INSTITUTIONAL -> "Institutional intelligence"
+                                    LitePage.INSTITUTIONAL -> "Institutional & news intelligence"
+                                    LitePage.PORTFOLIO -> "Portfolio profit ladder"
                                     LitePage.AVERAGES -> "Observed Fixed outcomes"
                                     LitePage.SETTINGS -> "Accounts and controls"
                                 },
@@ -122,6 +129,7 @@ fun FixedLiteApp(viewModel: TraderViewModel = hiltViewModel()) {
                         }
                     },
                     actions = {
+                        IconButton(onClick={page=LitePage.PORTFOLIO}){Icon(Icons.Default.TrendingUp,contentDescription="Open portfolio intelligence")}
                         IconButton(onClick = { page = LitePage.AVERAGES }) {
                             Icon(Icons.Default.Analytics, contentDescription = "Open Fixed averages")
                         }
@@ -146,14 +154,18 @@ fun FixedLiteApp(viewModel: TraderViewModel = hiltViewModel()) {
                 LitePage.WORKING_RANGE -> LiteRangeScreen(state)
                 LitePage.MANUAL -> LiteManualScreen(state, viewModel)
                 LitePage.LARGE_CAP -> LargeCapResearchScreen(state,viewModel::refreshResearchView)
-                LitePage.SIX_MONTH_LOW -> SixMonthLowResearchScreen(state,viewModel::scanLowRangeNow)
-                LitePage.INSTITUTIONAL -> InstitutionalResearchScreen(state,viewModel::refreshInstitutionalResearch)
+                LitePage.SIX_MONTH_LOW -> SixMonthLowResearchScreen(state,viewModel::scanLowRangeNow) {
+                    importNseFiles.launch(arrayOf("*/*"))
+                }
+                LitePage.INSTITUTIONAL -> InstitutionalResearchScreen(state,viewModel::refreshInstitutionalResearch,viewModel)
+                LitePage.PORTFOLIO -> PortfolioIntelligenceScreen(viewModel)
                 LitePage.AVERAGES -> LiteAveragesScreen(state)
                 LitePage.SETTINGS -> LiteSettingsScreen(
                     state, viewModel,
                     onEnableRequested = { confirmEnable = it },
                     onResetRequested = { confirmHaltReset = true },
-                    onExport = { export.launch("Phayra-v9046-institutional-diagnostics.zip") }
+                    onExport = { viewModel.prepareLogExport { fileName -> export.launch(fileName) } },
+                    onRestore = { restore.launch(arrayOf("application/zip", "application/octet-stream")) }
                 )
             }
         }
@@ -261,7 +273,8 @@ internal fun LiteBottomBar(page: LitePage, onNavigate: (LitePage) -> Unit) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AccountStatusStrip(state: TraderUiState) {
-    val alphaReady = state.settings.brokerAuthenticated && state.settings.staticIpMatched
+    val alphaReady = state.settings.brokerAuthenticated && state.settings.staticIpMatched &&
+        !state.brokerReconnectRequired
     val alphaStatus = when {
         alphaReady -> "CONNECTED"
         state.credentialsConfigured -> "AUTH REQUIRED"
@@ -428,6 +441,9 @@ internal fun LiteFixedScreen(
     val health = dashboard?.fixedHealth ?: EngineHealthDto()
     val recommendations = dashboard?.fixedForecasts.orEmpty()
         .sortedWith(compareBy<ForecastDto> { it.rank }.thenByDescending { it.generatedAtMs })
+    var showAllRecommendations by rememberSaveable { mutableStateOf(false) }
+    val visibleRecommendations = if (showAllRecommendations) recommendations else
+        recommendations.sortedByDescending { it.generatedAtMs }.take(20).sortedBy { it.rank }
     val positions = dashboard?.positions.orEmpty().filter { it.quantity > 0 }
     val discoveryTone = when (health.discovery.uppercase(Locale.US)) {
         "READY", "HEALTHY", "COMPLETE" -> LiteTone.POSITIVE
@@ -442,7 +458,7 @@ internal fun LiteFixedScreen(
     val discoveryLabel = when {
         !state.settings.fixedScannerEnabled -> "PAUSED"
         !marketOpen -> "MARKET CLOSED"
-        !state.settings.brokerAuthenticated -> "AUTH REQUIRED"
+        (!state.settings.brokerAuthenticated || state.brokerReconnectRequired) -> "AUTH REQUIRED"
         health.discoveryBaselineReady -> health.discovery.ifBlank { "READY" }
         else -> health.discovery.ifBlank { "WAITING" }
     }
@@ -491,7 +507,7 @@ internal fun LiteFixedScreen(
                         when {
                             !marketOpen -> "Live discovery starts during the NSE session. Coverage is not measured while closed."
                             !state.settings.fixedScannerEnabled -> "Scanning paused. Broker-side SELL/GTT monitoring remains separate."
-                            !state.settings.brokerAuthenticated -> "Authenticate Alpha before checking market coverage."
+                            (!state.settings.brokerAuthenticated || state.brokerReconnectRequired) -> "Authenticate Alpha before checking market coverage."
                             else -> "Waiting for a complete market sweep. No coverage percentage is inferred."
                         },
                         style = MaterialTheme.typography.bodySmall,
@@ -590,21 +606,24 @@ internal fun LiteFixedScreen(
         }
 
         item(key = "fixed-recommendations-title") {
-            SectionTitle("Fixed recommendations", recommendations.size.toString() + " published · original rank order")
+            SectionTitle("Fixed recommendations", recommendations.size.toString() + " published · daily totals retained")
+            if (recommendations.size > 20) TextButton(onClick = { showAllRecommendations = !showAllRecommendations }) {
+                Text(if (showAllRecommendations) "Show latest 20" else "Show all ${recommendations.size} recommendations")
+            }
         }
         if (recommendations.isEmpty()) {
             item(key = "fixed-empty") {
                 EmptyStateCard(
                     "No published recommendations",
-                    if (!state.settings.brokerAuthenticated) "Connect Alpha and verify the registered static IP to enable market data."
+                    if (!state.settings.brokerAuthenticated || state.brokerReconnectRequired) "Connect Alpha and verify the registered static IP to enable market data."
                     else "No qualifying PRIMARY has been published yet. WAITING is not a failed scan."
                 ) { Icon(Icons.Default.TrendingUp, contentDescription = null) }
             }
         } else {
-            items(recommendations, key = { "fixed-" + it.symbol + "-" + it.generatedAtMs }) { row ->
+            items(visibleRecommendations, key = { "fixed-" + it.symbol + "-" + it.generatedAtMs }) { row ->
                 FixedRecommendationCard(
                     row, onBuy, nowMs,
-                    state.settings.brokerAuthenticated && state.settings.staticIpMatched &&
+                    state.settings.brokerAuthenticated && !state.brokerReconnectRequired && state.settings.staticIpMatched &&
                         !state.settings.safetyHalt && dashboard?.halted != true
                 )
             }
@@ -703,7 +722,7 @@ internal fun LiteManualScreen(state: TraderUiState, viewModel: TraderViewModel) 
     val matches = if (ready) viewModel.manualStockMatches(query) else emptyList()
     val activeSelection = selected?.let { id -> matches.firstOrNull { it.symbol == id } }
     val authenticated = state.settings.brokerAuthenticated &&
-        state.settings.staticIpMatched
+        !state.brokerReconnectRequired && state.settings.staticIpMatched
     val istNow = java.time.ZonedDateTime.now(ZoneId.of("Asia/Kolkata"))
     val marketOpen = com.multify.traderpro.engine.MisIntradayLongPolicy.mayEnter(istNow)
     val shortWindow = ManualShortIntradayPolicy.mayOpen(istNow)
@@ -1061,7 +1080,8 @@ internal fun LiteSettingsScreen(
     vm: TraderViewModel,
     onEnableRequested: (String) -> Unit,
     onResetRequested: () -> Unit,
-    onExport: () -> Unit
+    onExport: () -> Unit,
+    onRestore: () -> Unit
 ) {
     var alphaKey by remember { mutableStateOf("") }
     var alphaTotp by remember { mutableStateOf("") }
@@ -1076,7 +1096,8 @@ internal fun LiteSettingsScreen(
     val allProtected = positions.all {
         GttProtectionReadinessPolicy.verified(it.smartOrderMode, it.smartOrderId, it.smartOrderStatus)
     }
-    val alphaReady = state.settings.brokerAuthenticated && state.settings.staticIpMatched
+    val alphaReady = state.settings.brokerAuthenticated && state.settings.staticIpMatched &&
+        !state.brokerReconnectRequired
     val canEnableAutoBuy = alphaReady && state.dashboard != null && !state.settings.safetyHalt && state.dashboard?.halted != true && allProtected
 
     Column(
@@ -1179,7 +1200,7 @@ internal fun LiteSettingsScreen(
                 ) { Text("Authenticate") }
             }
             Text(
-                "Authentication: " + (if (state.settings.brokerAuthenticated) "verified" else "not verified") +
+                "Authentication: " + (if (state.settings.brokerAuthenticated && !state.brokerReconnectRequired) "verified" else "not verified") +
                     " · Static IP: " + (if (state.settings.staticIpMatched) "matched" else "not matched"),
                 style = MaterialTheme.typography.labelMedium,
                 color = if (alphaReady) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
@@ -1255,6 +1276,10 @@ internal fun LiteSettingsScreen(
 
         LiteCard {
             SectionTitle("Safety and diagnostics", "Review before changing protection state")
+            val shadowPrefs=LocalContext.current.getSharedPreferences("phayra_shadow_review",android.content.Context.MODE_PRIVATE)
+            val reviewSummary=shadowPrefs.getString("summary","").orEmpty()
+            Text("Daily shadow review · at most one new parameter per validated session · 3 consecutive improved matured sessions for provisional research review only. No automatic live changes.",style=MaterialTheme.typography.bodySmall)
+            Text(reviewSummary.ifBlank{"Awaiting the first verified nightly diagnostic archive."},style=MaterialTheme.typography.labelSmall)
             if (state.settings.safetyHalt || state.dashboard?.halted == true) {
                 StatusPill("SAFETY HALT ACTIVE", LiteTone.NEGATIVE)
                 OutlinedButton(onClick = onResetRequested, modifier = Modifier.fillMaxWidth()) {
@@ -1268,7 +1293,19 @@ internal fun LiteSettingsScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            OutlinedButton(onClick = onExport, modifier = Modifier.fillMaxWidth()) { Text("Export diagnostics ZIP") }
+            Text(
+                "Portable research backup includes NSE EOD, valuation, support-retest, large-watch and institutional research. Restore merges missing rows only. Credentials, holdings, broker orders, GTTs and Auto-Buy permissions are never restored.",
+                style = MaterialTheme.typography.bodySmall
+            )
+            Text(
+                "Export is safe during NSE hours: it creates a diagnostics-only ZIP and defers the SQLite research backup until after hours. An automatic full diagnostic/research archive is scheduled around 21:30 IST (best effort), with 14 recent archives retained on this device.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(onClick = onExport, modifier = Modifier.weight(1f)) { Text("Export diagnostics / backup ZIP") }
+                OutlinedButton(onClick = onRestore, modifier = Modifier.weight(1f)) { Text("Restore research ZIP") }
+            }
         }
         Spacer(Modifier.height(8.dp))
     }

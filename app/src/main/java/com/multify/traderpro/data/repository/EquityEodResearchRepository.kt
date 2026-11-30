@@ -2,6 +2,7 @@ package com.multify.traderpro.data.repository
 
 import android.content.ContentValues
 import android.content.Context
+import android.net.Uri
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import com.multify.traderpro.data.logging.AuditLogger
@@ -19,11 +20,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
+import com.multify.traderpro.engine.NseArchiveRecoveryPolicy
+import android.os.SystemClock
+import java.io.IOException
+import java.security.MessageDigest
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.time.DayOfWeek
@@ -68,6 +74,7 @@ data class EquityResearchSnapshot(
     val threeMonthHistoryComplete: Boolean = false,
     val sixMonthHistoryComplete: Boolean = false,
     val lastError: String = "",
+    val archiveProgress: String = "",
     val memberSource: String = "",
     val currentPulseAtMs: Long = 0L,
     val refreshAtMs: Long = 0L,
@@ -96,13 +103,44 @@ data class EquityResearchSnapshot(
     val liveLargeCapBreadthProxyPct: Double? = null,
     val institutional: com.multify.traderpro.engine.InstitutionalSnapshot = com.multify.traderpro.engine.InstitutionalSnapshot(),
     val lowCapAudit3: String = "",
-    val lowCapAudit6: String = ""
+    val lowCapAudit6: String = "",
+    val lastSource: String = "",
+    val lastSuccessfulImportAtMs: Long = 0L,
+    val researchMarketCaps: Map<String,String> = emptyMap(),
+    val researchSnapshotAtMs: Long = 0L,
+    val historicalLow3: List<com.multify.traderpro.engine.HistoricalLowDiscovery> = emptyList(),
+    val historicalLow6: List<com.multify.traderpro.engine.HistoricalLowDiscovery> = emptyList(),
+    val singleRebound3: List<AdaptiveLowCandidate> = emptyList(),
+    val singleRebound6: List<AdaptiveLowCandidate> = emptyList(),
+    val singleReboundLearning3: List<AdaptiveLowResearchSummary> = emptyList(),
+    val singleReboundLearning6: List<AdaptiveLowResearchSummary> = emptyList(),
+    val lowDiscoveryReady3: Boolean = false,
+    val lowDiscoveryReady6: Boolean = false
 )
 data class EquityEodRefreshProgress(
     val importedDays: Int,
     val missingWeekdays: Int,
     val sourceFailure: Boolean,
-    val requestedDays: Int = 0
+    val requestedDays: Int = 0,
+    val retryPending: Boolean = false
+)
+data class EquityEodLocalImportResult(
+    val importedSessions: Int,
+    val importedRows: Int,
+    val skippedFiles: Int,
+    val failedFiles: List<String>
+)
+data class PortableResearchBackup(
+    val databaseEntries: Map<String, ByteArray>,
+    val preferenceEntries: Map<String, String>,
+    val manifestJson: String
+)
+data class PortableResearchRestoreResult(
+    val eodRowsMerged: Int = 0,
+    val eodSessionsMerged: Int = 0,
+    val otherResearchRowsMerged: Int = 0,
+    val preferenceKeysMerged: Int = 0,
+    val databasesMerged: Int = 0
 )
 
 /**
@@ -123,6 +161,8 @@ class EquityEodResearchRepository @Inject constructor(
         private val INDIA = ZoneId.of("Asia/Kolkata")
         private val BASIC = DateTimeFormatter.BASIC_ISO_DATE
         private val SYMBOL_REGEX = Regex("[A-Z0-9&._-]{1,32}")
+        private const val EOD_DATABASE_NAME = "suhas_shree_eod_research_v1.db"
+        private const val MAX_PORTABLE_RESEARCH_BACKUP_BYTES = 128L * 1024L * 1024L
         private const val MAX_ARCHIVE_ROWS = 12000
         private const val MIN_VALID_EQ_ROWS = 1500
         private const val MAX_BARS_PER_SYMBOL = 200
@@ -192,7 +232,7 @@ class EquityEodResearchRepository @Inject constructor(
     }
 
     private class Store(context: Context) : SQLiteOpenHelper(
-        context, "suhas_shree_eod_research_v1.db", null, 2
+        context, EOD_DATABASE_NAME, null, 2
     ) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL("CREATE TABLE eod(day TEXT NOT NULL, symbol TEXT NOT NULL, low REAL NOT NULL, close REAL NOT NULL, volume INTEGER NOT NULL, open REAL, high REAL, PRIMARY KEY(day,symbol))")
@@ -215,6 +255,13 @@ class EquityEodResearchRepository @Inject constructor(
     private val valuationStore = EquityLowValuationStore(context)
     private val largeWatchStore = LargeWatchLearningStore(context)
     private val adaptiveLowStore = AdaptiveLowResearchStore(context)
+    private val singleLowStore = AdaptiveLowResearchStore(context,"single_low_research_v1.db")
+    private val lowDiscoveryGson = com.google.gson.Gson()
+    private fun readDiscovery(months:Int,day:String):List<com.multify.traderpro.engine.HistoricalLowDiscovery> {
+        if(prefs.getString("low_discovery_${months}_day","")!=day)return emptyList()
+        val raw=prefs.getString("low_discovery_${months}_rows",null)?:return emptyList()
+        return runCatching{lowDiscoveryGson.fromJson(raw,Array<com.multify.traderpro.engine.HistoricalLowDiscovery>::class.java).toList()}.getOrDefault(emptyList())
+    }
     private val institutionalStore = InstitutionalDisclosureStore(context)
     private var lastUniverseCapturedDay = ""
     private val prefs = context.getSharedPreferences("suhas_shree_eod_state", Context.MODE_PRIVATE)
@@ -263,6 +310,7 @@ class EquityEodResearchRepository @Inject constructor(
         .connectTimeout(Duration.ofSeconds(8))
         .readTimeout(Duration.ofSeconds(18))
         .followRedirects(true)
+        .retryOnConnectionFailure(false)
         .build()
     private val lock = Any()
     private val refreshMutex = Mutex()
@@ -288,13 +336,75 @@ class EquityEodResearchRepository @Inject constructor(
         .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36")
         .build()
 
+    private val archiveHost="nsearchives.nseindia.com"
+    private val lastWire=mutableMapOf<String,Long>()
+    private fun cooldownUntil(host:String)=prefs.getLong("nse_cooldown_until_"+host,0L)
+    private fun cooldownReason(host:String)=prefs.getString("nse_cooldown_reason_"+host,"").orEmpty()
+    private fun cooldownText(host:String):String {
+        val until=cooldownUntil(host)
+        val time=java.time.Instant.ofEpochMilli(until).atZone(INDIA).toLocalDateTime().toString().replace('T',' ')
+        return "${cooldownReason(host)} · retry after $time IST"
+    }
+    private fun recordSourceFailure(host:String,code:Int,retryAfter:String?,reason:String) {
+        val now=System.currentTimeMillis()
+        val failureKey="nse_403_failures_"+host
+        val failures=if(code==403)(prefs.getInt(failureKey,0)+1).coerceAtMost(9) else 1
+        val wait=NseArchiveRecoveryPolicy.cooldownMs(code,retryAfter,now,failures)
+        if(wait<=0)return
+        val until=maxOf(cooldownUntil(host),NseArchiveRecoveryPolicy.deadline(now,wait))
+        val editor=prefs.edit().putLong("nse_cooldown_until_"+host,until)
+            .putString("nse_cooldown_reason_"+host,reason)
+        if(code==403)editor.putInt(failureKey,failures)
+        val saved=editor.commit()
+        audit.logAsync("EOD_RESEARCH","SOURCE_COOLDOWN",mapOf("host" to host,"reason" to reason,
+            "retry_after" to retryAfter,"consecutive_403_failures" to if(code==403)failures else null,
+            "cooldown_ms" to wait,"until_ms" to until,"persisted" to saved,"groww_requests" to 0))
+    }
+
+    private fun recordSourceSuccess(host:String) {
+        val failureKey="nse_403_failures_"+host
+        if(prefs.getInt(failureKey,0)>0 || cooldownUntil(host)>0L) {
+            prefs.edit().putInt(failureKey,0)
+                .remove("nse_cooldown_until_"+host).remove("nse_cooldown_reason_"+host).commit()
+        }
+    }
+    private fun sourceGet(url:String,promoterOnly:Boolean=false):okhttp3.Response {
+        fun allowedWindow(){
+            if(!promoterOnly)requireAfterHours()
+            else {
+                val u=url.toHttpUrl()
+                check(u.scheme=="https" && ((u.host=="www.nseindia.com" && u.encodedPath=="/api/corporates-pit-gg") ||
+                    (u.host=="nsearchives.nseindia.com" && u.encodedPath.startsWith("/corporate/") && u.encodedPath.endsWith(".xml",true))))
+                check(afterHours(ZonedDateTime.now(INDIA))||NseEquitySessionCalendar.isOpen(ZonedDateTime.now(INDIA))){"PIT_REFRESH_OUTSIDE_WINDOW"}
+            }
+        }
+        allowedWindow()
+        val host=url.toHttpUrl().host
+        if(!NseArchiveRecoveryPolicy.allowed(System.currentTimeMillis(),cooldownUntil(host)))
+            throw IOException("NSE_SOURCE_COOLDOWN "+cooldownText(host))
+        val gap=(NseArchiveRecoveryPolicy.MIN_GAP_MS-(SystemClock.elapsedRealtime()-(lastWire[host]?:0L))).coerceAtLeast(0L)
+        if(gap>0)Thread.sleep(gap)
+        allowedWindow()
+        lastWire[host]=SystemClock.elapsedRealtime()
+        val response=try{
+            val req=if(promoterOnly)request(url).newBuilder().header("Accept","application/json, application/xml, text/xml")
+                .header("Referer","https://www.nseindia.com/companies-listing/corporate-filings-insider-trading").build() else request(url)
+            (if(promoterOnly)client.newBuilder().followRedirects(false).followSslRedirects(false).build() else client).newCall(req).execute()
+        }catch(e:IOException){
+            recordSourceFailure(host,0,null,"NETWORK "+e.javaClass.simpleName)
+            throw e
+        }
+        if(!response.isSuccessful)recordSourceFailure(host,response.code,response.header("Retry-After"),"HTTP "+response.code)
+        else recordSourceSuccess(host)
+        return response
+    }
     private fun warmNseSession() {
         requireAfterHours()
         val today=LocalDate.now(INDIA).toString()
         if(warmedNseDate==today) return
         warmedNseDate=today
         runCatching {
-            client.newCall(request("https://www.nseindia.com/")).execute().use { response ->
+            sourceGet("https://www.nseindia.com/").use { response ->
                 check(response.isSuccessful) { "NSE_HOME_HTTP_${response.code}" }
             }
         }.onFailure { audit.logAsync("EOD_RESEARCH","NSE_COOKIE_PREWARM_UNAVAILABLE",mapOf(
@@ -310,18 +420,19 @@ class EquityEodResearchRepository @Inject constructor(
     private fun importArchive(date: LocalDate): Int {
         requireAfterHours()
         val url = SOURCE_URL.format(date.format(BASIC))
-        val rows = client.newCall(request(url)).execute().use { response ->
+        val rows = sourceGet(url).use { response ->
             if (!response.isSuccessful) error("NSE_BHAVCOPY_HTTP_${response.code}")
             val body = response.body ?: error("NSE_BHAVCOPY_EMPTY")
             val zip = ZipInputStream(body.byteStream())
             zip.use { stream ->
                 val entry = stream.nextEntry ?: error("NSE_BHAVCOPY_ZIP_EMPTY")
-                check(entry.name.endsWith(".csv", true) && !entry.name.contains("..")) {
+                check(entry.name.endsWith(".csv", true) && !entry.name.contains("..") && entry.name.contains(date.format(BASIC))) {
                     "NSE_BHAVCOPY_ZIP_ENTRY_INVALID"
                 }
                 val reader = BufferedReader(InputStreamReader(stream, Charsets.UTF_8))
                 val headings = csvCells(reader.readLine() ?: error("NSE_BHAVCOPY_HEADER_EMPTY"))
                     .map { it.removePrefix("\uFEFF").trim() }
+                val dateIndex=headings.indexOf("TradDt")
                 val indices = listOf("TckrSymb", "SctySrs", "OpnPric", "HghPric", "LwPric", "ClsPric", "TtlTradgVol")
                     .associateWith { field ->
                         headings.indexOf(field).takeIf { it >= 0 }
@@ -343,6 +454,7 @@ class EquityEodResearchRepository @Inject constructor(
                     val values = csvCells(line)
                     if (values.size <= maxOf(sym,series,open,high,low,close,vol)) continue
                     if (values[series] != "EQ") continue
+                    if(dateIndex>=0)check(values.getOrNull(dateIndex)==date.toString()){"NSE_BHAVCOPY_DATE_MISMATCH"}
                     val symbol = values[sym].uppercase(Locale.US)
                     if (!SYMBOL_REGEX.matches(symbol)) continue
                     val o = values[open].toDoubleOrNull() ?: continue
@@ -352,8 +464,10 @@ class EquityEodResearchRepository @Inject constructor(
                     val v = values[vol].toLongOrNull() ?: 0L
                     if (!l.isFinite() || !c.isFinite() || !o.isFinite() || !h.isFinite() ||
                         l <= 0.0 || o < l || h < maxOf(o,c) || c < l || v < 0L) continue
+                    check(symbol !in map){"NSE_BHAVCOPY_DUPLICATE_EQ_SYMBOL"}
                     map[symbol] = EquityEodBar(date, symbol, l, c, v, open=o, high=h)
                 }
+                stream.closeEntry() // finish CRC validation before committing any rows
                 check(map.size >= MIN_VALID_EQ_ROWS) { "NSE_BHAVCOPY_INCOMPLETE_EQ_${map.size}" }
                 map.values.toList()
             }
@@ -381,9 +495,99 @@ class EquityEodResearchRepository @Inject constructor(
         return rows.size
     }
 
+    /**
+     * Manual, user-selected NSE report fallback for archive-host 403s.
+     * Files are parsed and validated locally; this path makes zero Groww/network requests.
+     */
+    suspend fun importLocalArchives(uris:List<Uri>):EquityEodLocalImportResult=withContext(Dispatchers.IO) {
+        require(uris.isNotEmpty()) { "Select at least one NSE report file" }
+        require(uris.size<=100) { "Select at most 100 NSE report files per import" }
+        val localNow=ZonedDateTime.now(INDIA)
+        val premarketWarmup=localNow.dayOfWeek.value in 1..5 &&
+            ((localNow.hour==8 && localNow.minute>=30) || (localNow.hour==9 && localNow.minute<15))
+        require(!NseEquitySessionCalendar.isOpen(localNow) && !premarketWarmup) {
+            "Manual NSE archive import is paused during market hours and 08:30-09:15 pre-open warmup to protect Fixed scan performance"
+        }
+        val imported=linkedMapOf<LocalDate,Int>()
+        var skipped=0
+        val failures=mutableListOf<String>()
+        val latest=latestEligibleDate(ZonedDateTime.now(INDIA))
+        val oldest=LocalDate.now(INDIA).minusDays(400)
+        for(uri in uris) {
+            val parsed=runCatching { NseBhavcopyFileImporter.parse(context,uri) }
+            if(parsed.isFailure) {
+                failures += NseBhavcopyFileImporter.displayName(context,uri) + ": " +
+                    (parsed.exceptionOrNull()?.message ?: "Invalid NSE report").take(100)
+                continue
+            }
+            val file=parsed.getOrThrow()
+            try {
+                check(!file.date.isAfter(latest)) { "Report date is newer than latest eligible exchange EOD" }
+                check(!file.date.isBefore(oldest)) { "Report is older than the supported 400-day import window" }
+                val accepted=persistManualArchive(file.date,file.rows)
+                if(accepted) imported[file.date]=maxOf(imported[file.date] ?: 0,file.rows.size)
+                else skipped++
+            } catch(error:Exception) {
+                failures += file.fileName + ": " + (error.message ?: error.javaClass.simpleName).take(100)
+            }
+        }
+        val rowsImported=imported.values.sum()
+        if(imported.isNotEmpty()) {
+            prefs.edit()
+                .putString("last_eod_source","USER_SELECTED_NSE_REPORT")
+                .putLong("last_eod_success_at_ms",System.currentTimeMillis())
+                .putString("last_eod_progress","Manual NSE import · " + imported.size + " sessions · " +
+                    rowsImported + " EQ rows · " + skipped + " skipped · " + failures.size + " rejected")
+                .apply()
+        }
+        audit.logAsync("EOD_RESEARCH","MANUAL_NSE_REPORT_IMPORT",mapOf(
+            "imported_sessions" to imported.size,
+            "imported_eq_rows" to rowsImported,
+            "skipped_files" to skipped,
+            "failed_files" to failures.take(12),
+            "network_requests" to 0,
+            "groww_requests" to 0,
+            "trading_state_changed" to false
+        ))
+        EquityEodLocalImportResult(imported.size,rowsImported,skipped,failures.take(12))
+    }
+
+    private fun persistManualArchive(date:LocalDate,rows:List<EquityEodBar>):Boolean=synchronized(lock) {
+        val sql=db.writableDatabase
+        val existing=sql.rawQuery("SELECT symbols FROM eod_days WHERE day=?",arrayOf(date.toString())).use {
+            if(it.moveToFirst())it.getInt(0) else 0
+        }
+        // Never replace a larger already-validated session with a smaller manual file.
+        if(existing>=rows.size)return@synchronized false
+        sql.beginTransaction()
+        try {
+            sql.delete("eod","day=?",arrayOf(date.toString()))
+            for(bar in rows) {
+                sql.insertOrThrow("eod",null,ContentValues().apply {
+                    put("day",bar.date.toString())
+                    put("symbol",bar.symbol)
+                    put("low",bar.low)
+                    put("close",bar.close)
+                    put("volume",bar.volume)
+                    bar.open?.let { put("open",it) }
+                    bar.high?.let { put("high",it) }
+                })
+            }
+            sql.insertWithOnConflict("eod_days",null,ContentValues().apply {
+                put("day",date.toString())
+                put("symbols",rows.size)
+                put("updated_ms",System.currentTimeMillis())
+            },SQLiteDatabase.CONFLICT_REPLACE)
+            sql.setTransactionSuccessful()
+        } finally {
+            sql.endTransaction()
+        }
+        true
+    }
+
     private fun symbolsFromIndex(url: String): Map<String,String> {
         requireAfterHours()
-        return client.newCall(request(url)).execute().use { r ->
+        return sourceGet(url).use { r ->
             check(r.isSuccessful) { "NIFTY_INDEX_HTTP_${r.code}" }
             val raw = r.body?.string().orEmpty()
             check(raw.length in 100..100_000) { "NIFTY_INDEX_INVALID_SIZE" }
@@ -448,8 +652,21 @@ class EquityEodResearchRepository @Inject constructor(
         try {
             if (!afterHours(ZonedDateTime.now(INDIA))) return@withContext EquityEodRefreshProgress(0,0,false)
         // NSE's archive domain sometimes needs an NSE homepage cookie session.
-        // Warm once nightly, not for every requested day, and never during the market.
-        warmNseSession()
+        // A source cooldown suppresses only remote archive attempts; local EOD replay and
+        // independent research stages must still run on already-validated history.
+        val archiveSourceReady=NseArchiveRecoveryPolicy.allowed(
+            System.currentTimeMillis(),cooldownUntil(archiveHost))
+        if(archiveSourceReady) warmNseSession()
+        else {
+            val message=cooldownText(archiveHost)
+            prefs.edit().putString("last_eod_error",message).apply()
+            audit.logAsync("EOD_RESEARCH","ARCHIVE_SOURCE_COOLDOWN_LOCAL_RESEARCH_CONTINUES",mapOf(
+                "retry_at_ms" to cooldownUntil(archiveHost),
+                "network_requests" to 0,
+                "groww_requests" to 0,
+                "local_support_retest_allowed" to true
+            ))
+        }
         refreshMembers()
         val today = LocalDate.now(INDIA)
         val last = latestEligibleDate(ZonedDateTime.now(INDIA))
@@ -478,34 +695,55 @@ class EquityEodResearchRepository @Inject constructor(
         val missing = valid.filter { it.toString() !in present }
         var imported = 0
         var wireRequests = 0
-        var consecutiveNotFound = 0
-        var blocked = false
+        var blocked = !archiveSourceReady
+        var lastFailure = if(archiveSourceReady) "" else cooldownText(archiveHost)
+        var retryPending = false
+        var missingFiles = 0
+        var skipped = 0
         for (day in missing) {
             if (wireRequests >= maxFiles || !afterHours(ZonedDateTime.now(INDIA))) break
             val previous = attempts[day.toString()]
-            // One attempt per date per calendar day: avoids 403/holiday retry storms.
-            if (previous?.first == today.toString()) continue
-            // Absent files older than seven days are likely exchange holidays. Retest
-            // weekly rather than refetching the same missing archive every evening.
-            if (previous?.second == "NSE_BHAVCOPY_HTTP_404" &&
-                day.isBefore(today.minusDays(7)) &&
-                (previous.first.let { LocalDate.parse(it) }).isAfter(today.minusDays(7))) continue
+            if(!NseArchiveRecoveryPolicy.allowed(System.currentTimeMillis(),cooldownUntil(archiveHost))) {
+                blocked=true; retryPending=true; lastFailure=cooldownText(archiveHost);break
+            }
+            val retryKey="nse_day_retry_"+day
+            val next=prefs.getLong(retryKey,0L)
+            if(next>System.currentTimeMillis()) {
+                skipped++
+                if(!day.isBefore(today.minusDays(2)))retryPending=true
+                continue
+            }
+            if(next==0L && previous?.first==today.toString()){skipped++;continue}
+            if(next==0L && previous?.second=="NSE_BHAVCOPY_HTTP_404" && day.isBefore(today.minusDays(7)) &&
+                LocalDate.parse(previous.first).isAfter(today.minusDays(7))){skipped++;continue}
             var failure = ""
             wireRequests++
             try {
                 val rows=importArchive(day)
                 imported++
-                consecutiveNotFound = 0
+                prefs.edit().remove(retryKey).putString("last_eod_source","NSE_ARCHIVE_HTTP")
+                    .putLong("last_eod_success_at_ms",System.currentTimeMillis()).apply()
                 audit.logAsync("EOD_RESEARCH","BHAVCOPY_IMPORTED",mapOf(
                     "date" to day.toString(),"equity_rows" to rows,"groww_api_calls" to 0
                 ))
             } catch (e:Exception) {
                 failure=(e.message ?: e.javaClass.simpleName).take(90)
-                consecutiveNotFound = if(failure=="NSE_BHAVCOPY_HTTP_404") consecutiveNotFound+1 else 0
-                if(consecutiveNotFound>=3) blocked=true
-                if (failure.contains("403") || failure.contains("429") ||
-                    failure.contains("INVALID") || failure.contains("MISSING_COLUMN") ||
-                    failure.contains("INCOMPLETE")) blocked = true
+                val recent=!day.isBefore(today.minusDays(2))
+                val missingFile=failure=="NSE_BHAVCOPY_HTTP_404"
+                if(missingFile)missingFiles++
+                val now=System.currentTimeMillis()
+                val wait=if(missingFile)NseArchiveRecoveryPolicy.missingRetryMs(recent)
+                    else if(cooldownUntil(archiveHost)>now)cooldownUntil(archiveHost)-now
+                    else NseArchiveRecoveryPolicy.TRANSIENT_COOLDOWN_MS
+                prefs.edit().putLong(retryKey,NseArchiveRecoveryPolicy.deadline(now,wait)).apply()
+                lastFailure="$day · $failure"
+                if(!missingFile || recent)retryPending=true
+                if(!missingFile) {
+                    blocked=true
+                    if(cooldownUntil(archiveHost)<=now)
+                        recordSourceFailure(archiveHost,0,null,lastFailure)
+                    lastFailure="$lastFailure · "+cooldownText(archiveHost)
+                }
                 audit.logAsync("EOD_RESEARCH","BHAVCOPY_UNAVAILABLE",mapOf(
                     "date" to day.toString(),"reason" to failure,"groww_api_calls" to 0
                 ))
@@ -517,22 +755,27 @@ class EquityEodResearchRepository @Inject constructor(
             }
             if (blocked) break
         }
-        // Read-only NSE PE and index-industry imports, after hours only, independent of Groww.
-        // Neither data source changes the frozen Fixed selection/BUY path.
-        refreshValuationAfterHours()
-        refreshLargeIndexEodAfterHours()
-        // Daily support-retest research is sourced from COMPLETE, saved NSE EQ
-        // day files. The Lows screen never issues a trading-hours market request.
-        refreshExistingOhlcAfterHours(maxDays = 6)
-        refreshAdaptiveLowsAfterHours()
-        // Missing bhavcopy files (404) are not a disclosure outage; keep the bounded independent import.
-        // Last, isolated research task: never delay the existing archive/scan work
-        // and never make a broker call.
-        if((!blocked || consecutiveNotFound>=3) && afterHours(ZonedDateTime.now(INDIA))) refreshInstitutionalAfterHours()
+        // Independent after-hours research stages run even when the bhavcopy archive is blocked.
+        // Each host has its own persisted cooldown, so a 403 on one source never gates another.
+        // These stages are read-only and add zero Groww calls; Fixed scoring/BUY inputs remain frozen.
+        fun offHoursStep(name:String,task:()->Unit) {
+            if(!afterHours(ZonedDateTime.now(INDIA)))return
+            runCatching{task()}.onFailure{err->audit.logAsync("EOD_RESEARCH","RESEARCH_STAGE_FAILED",
+                mapOf("stage" to name,"reason" to (err.message?:err.javaClass.simpleName).take(180),"groww_requests" to 0))}
+        }
+        offHoursStep("VALUATION"){refreshValuationAfterHours()}
+        offHoursStep("INDEX"){refreshLargeIndexEodAfterHours()}
+        offHoursStep("OHLC"){refreshExistingOhlcAfterHours(maxDays = 6)}
+        offHoursStep("INSTITUTIONAL"){refreshInstitutionalAfterHours();refreshPromoterLocked(false)}
+        offHoursStep("SUPPORT_RETEST"){refreshAdaptiveLowsAfterHours()}
+        val summary="Imported $imported · archive attempts $wireRequests · missing files $missingFiles · deferred $skipped"
         prefs.edit().putLong("last_eod_attempt_ms",System.currentTimeMillis())
-            .putString("last_eod_error",if(blocked) "Exchange archive temporarily unavailable" else "")
-            .apply()
-            EquityEodRefreshProgress(imported,missing.size,blocked,wireRequests)
+            .putString("last_eod_error",lastFailure)
+            .putString("last_eod_progress",summary).apply()
+        audit.logAsync("EOD_RESEARCH","ARCHIVE_PASS_SUMMARY",mapOf("imported" to imported,"attempts" to wireRequests,
+            "missing_files" to missingFiles,"deferred" to skipped,"source_failure" to blocked,"retry_pending" to retryPending,
+            "last_failure" to lastFailure,"groww_requests" to 0))
+        EquityEodRefreshProgress(imported,missing.size,blocked,wireRequests,retryPending)
         } finally {
             refreshMutex.unlock()
         }
@@ -542,8 +785,54 @@ class EquityEodResearchRepository @Inject constructor(
     suspend fun refreshInstitutionalOnly() = withContext(Dispatchers.IO) {
         refreshMutex.lock()
         try {
-            if(afterHours(ZonedDateTime.now(INDIA))) refreshInstitutionalAfterHours()
+            val now=ZonedDateTime.now(INDIA)
+            if(afterHours(now)){refreshInstitutionalAfterHours();refreshPromoterLocked(false)}
+            else if(NseEquitySessionCalendar.isOpen(now))refreshPromoterLocked(true)
         } finally { refreshMutex.unlock() }
+    }
+
+    /** One live-hour check; off-hours bounded catch-up, same host cooldown and mutex. */
+    private fun refreshPromoterLocked(live:Boolean) {
+        val now=ZonedDateTime.now(INDIA)
+        val slot=now.toLocalDate().toString()+"-"+now.hour+(if(live)"" else "-"+now.minute/30)
+        val key=if(live)"pit_live_slot" else "pit_off_slot"
+        if(prefs.getString(key,"")==slot)return
+        prefs.edit().putString(key,slot).apply()
+        val at=System.currentTimeMillis()
+        var parsed=0
+        var pending=0
+        try {
+            val today=now.toLocalDate()
+            // Live: recent filings only. Off-hours: alternate recent and older weekly windows.
+            val bucket=if(live)0 else ((now.hour*2+now.minute/30)%7)
+            val through=today.minusDays(bucket*7L)
+            val from=through.minusDays(6)
+            val fmt=DateTimeFormatter.ofPattern("dd-MM-uuuu")
+            val url="https://www.nseindia.com/api/corporates-pit-gg?index=equities&from_date="+from.format(fmt)+"&to_date="+through.format(fmt)
+            val body=sourceGet(url,true).use{r->
+                check(r.isSuccessful){"PIT_INDEX_HTTP_"+r.code}
+                val input=r.body?.source()?:error("PIT_EMPTY_BODY")
+                check(!input.request(4_000_001L)){"PIT_INDEX_OVERSIZE"};input.readUtf8()
+            }
+            val files=com.multify.traderpro.engine.PromoterDisclosurePolicy.parseList(body,from,through)
+            institutionalStore.recordPromoterIndex(files)
+            val known=institutionalStore.promoterIds()
+            val todo=files.filter{it.id !in known && it.id !in files.map{f->f.previousId}.toSet()}.sortedByDescending{it.filingDay}
+            pending=todo.size
+            for(f in todo.take(if(live)3 else 12)){
+                val xml=sourceGet(f.xmlUrl,true).use{r->
+                    check(r.isSuccessful){"PIT_XML_HTTP_"+r.code}
+                    val input=r.body?.source()?:error("PIT_XML_EMPTY_BODY")
+                    check(!input.request(2_000_001L)){"PIT_XML_OVERSIZE"};input.readUtf8()
+                }
+                val result=com.multify.traderpro.engine.PromoterDisclosurePolicy.parseXml(f,xml,System.currentTimeMillis())
+                institutionalStore.savePromoter(result);parsed++;pending--
+            }
+            institutionalStore.promoterStatus("Checked $from to $through · ${files.size} indexed filings · $parsed new parsed · $pending pending in this window; not full market coverage",at)
+        }catch(e:Exception){
+            institutionalStore.promoterStatus("Partial/unavailable · "+(e.message?:e.javaClass.simpleName).take(140)+" · $parsed new parsed; cached filings retained",at)
+        }
+        audit.logAsync("INSTITUTIONAL_RESEARCH","PROMOTER_REFRESH",mapOf("live" to live,"parsed" to parsed,"pending" to pending,"groww_api_calls" to 0))
     }
 
     private fun refreshInstitutionalAfterHours() {
@@ -565,7 +854,7 @@ class EquityEodResearchRepository @Inject constructor(
             val file=source.lowercase(Locale.US)
             runCatching {
                 val url="https://nsearchives.nseindia.com/content/equities/$file.csv"
-                val csv=client.newCall(request(url)).execute().use{resp->
+                val csv=sourceGet(url).use{resp->
                     check(resp.isSuccessful){"NSE_DEAL_HTTP_${resp.code}"}
                     val body=resp.body?:error("NSE_DEAL_EMPTY_BODY")
                     val input=body.source()
@@ -695,8 +984,8 @@ class EquityEodResearchRepository @Inject constructor(
             three.first,three.second.takeIf{it.isNotBlank()}?.let(LocalDate::parse),today)
         val sixReady=meta.first>=105 && meta.second.isNotBlank() &&
             LocalDate.parse(meta.second).isBefore(today.minusMonths(5).plusDays(14))
-        val do3=threeReady && (!adaptiveLowStore.hasRun(latest,3) || prefs.getString("low_cap_audit_3_day","")!=latest || prefs.getInt("low_cap_audit_3_version",0)!=2)
-        val do6=sixReady && (!adaptiveLowStore.hasRun(latest,6) || prefs.getString("low_cap_audit_6_day","")!=latest || prefs.getInt("low_cap_audit_6_version",0)!=2)
+        val do3=threeReady && (!adaptiveLowStore.hasRun(latest,3) || prefs.getString("low_cap_audit_3_day","")!=latest || prefs.getInt("low_cap_audit_3_version",0)!=2 || !singleLowStore.hasRun(latest,3) || prefs.getString("low_discovery_3_day","")!=latest)
+        val do6=sixReady && (!adaptiveLowStore.hasRun(latest,6) || prefs.getString("low_cap_audit_6_day","")!=latest || prefs.getInt("low_cap_audit_6_version",0)!=2 || !singleLowStore.hasRun(latest,6) || prefs.getString("low_discovery_6_day","")!=latest)
         if(!do3 && !do6) {
             resolveMaturedAdaptiveLowOutcomes()
             return
@@ -711,6 +1000,15 @@ class EquityEodResearchRepository @Inject constructor(
         val nRegime=LargeIndexResearchPolicy.regime(nPct)
         val rows3=mutableListOf<AdaptiveLowCandidate>()
         val rows6=mutableListOf<AdaptiveLowCandidate>()
+        val single3=mutableListOf<AdaptiveLowCandidate>()
+        val single6=mutableListOf<AdaptiveLowCandidate>()
+        val discovery3=mutableListOf<com.multify.traderpro.engine.HistoricalLowDiscovery>()
+        val discovery6=mutableListOf<com.multify.traderpro.engine.HistoricalLowDiscovery>()
+        fun discover(symbol:String,months:Int,bars:List<EquityEodBar>,minimum:Int):com.multify.traderpro.engine.HistoricalLowDiscovery? =
+            com.multify.traderpro.engine.HistoricalLowDiscoveryPolicy.evaluate(symbol,months,day,bars,minimum)
+                ?.copy(marketCapCategory=capData.labels[symbol]?.category?:"UNCLASSIFIED",
+                    companyName=instrumentNames[symbol].orEmpty(),
+                    sector=(valData.industryBySymbol[symbol]?:members[symbol]).orEmpty())
         var eligible3=0
         var eligible6=0
         var processed=0
@@ -753,6 +1051,8 @@ class EquityEodResearchRepository @Inject constructor(
                 mark(audit3,cap,"UNIVERSE")
                 if(subset.size>=min3) {
                     eligible3++
+                    discover(symbol,3,subset,(min3-1).coerceAtLeast(1))?.let{discovery3+=it}
+                    AdaptiveLowPatternPolicy.evaluateSingleRebound(symbol,3,day,subset)?.let{single3+=enrich(it)}
                     mark(audit3,cap,"HISTORY_ELIGIBLE")
                     AdaptiveLowPatternPolicy.evaluate(symbol,3,day,subset){reason->
                         mark(audit3,cap,reason)
@@ -767,6 +1067,8 @@ class EquityEodResearchRepository @Inject constructor(
                 mark(audit6,cap,"UNIVERSE")
                 if(bars.size>=min6) {
                     eligible6++
+                    discover(symbol,6,bars,(min6-1).coerceAtLeast(1))?.let{discovery6+=it}
+                    AdaptiveLowPatternPolicy.evaluateSingleRebound(symbol,6,day,bars)?.let{single6+=enrich(it)}
                     mark(audit6,cap,"HISTORY_ELIGIBLE")
                     AdaptiveLowPatternPolicy.evaluate(symbol,6,day,bars){reason->
                         mark(audit6,cap,reason)
@@ -829,8 +1131,22 @@ class EquityEodResearchRepository @Inject constructor(
             audit.logAsync("ADAPTIVE_LOWS","CAP_REJECTION_FUNNEL",mapOf(
                 "day" to latest,"months" to months,"by_cap" to stats,"large_cap_by_symbol" to completeDetails,"groww_api_calls" to 0))
         }
-        if(do3){adaptiveLowStore.saveDay(latest,3,exchangeUniverse,eligible3,rows3);persistCapAudit(3,audit3,large3)}
-        if(do6){adaptiveLowStore.saveDay(latest,6,exchangeUniverse,eligible6,rows6);persistCapAudit(6,audit6,large6)}
+        fun publishDiscovery(months:Int,eligible:Int,strict:List<AdaptiveLowCandidate>,single:List<AdaptiveLowCandidate>,
+            discovery:List<com.multify.traderpro.engine.HistoricalLowDiscovery>) {
+            // Separate stores: the challenger never contaminates original outcomes.
+            singleLowStore.saveDay(latest,months,exchangeUniverse,eligible,single)
+            check(prefs.edit().putString("low_discovery_${months}_rows",lowDiscoveryGson.toJson(discovery))
+                .putString("low_discovery_${months}_day",latest).commit()){"Low discovery cache write failed"}
+            audit.logAsync("ADAPTIVE_LOWS","LOW_DISCOVERY_AND_SINGLE_SHADOW",mapOf(
+                "day" to latest,"months" to months,"near_by_cap" to discovery.filter{it.distancePct>=0}.groupingBy{it.marketCapCategory}.eachCount(),
+                "breakdown_by_cap" to discovery.filter{it.distancePct<0}.groupingBy{it.marketCapCategory}.eachCount(),
+                "strict_by_cap" to strict.groupingBy{it.marketCapCategory}.eachCount(),
+                "single_by_cap" to single.groupingBy{it.marketCapCategory}.eachCount(),"groww_api_calls" to 0))
+        }
+        if(do3){adaptiveLowStore.saveDay(latest,3,exchangeUniverse,eligible3,rows3);persistCapAudit(3,audit3,large3)
+            publishDiscovery(3,eligible3,rows3,single3,discovery3)}
+        if(do6){adaptiveLowStore.saveDay(latest,6,exchangeUniverse,eligible6,rows6);persistCapAudit(6,audit6,large6)
+            publishDiscovery(6,eligible6,rows6,single6,discovery6)}
         resolveMaturedAdaptiveLowOutcomes()
         audit.logAsync("ADAPTIVE_LOWS","FULL_NSE_EOD_SUPPORT_SCAN_COMPLETE",mapOf(
             "day" to latest,"nse_eq_universe" to exchangeUniverse,
@@ -846,7 +1162,8 @@ class EquityEodResearchRepository @Inject constructor(
 
     private fun resolveMaturedAdaptiveLowOutcomes() {
         requireAfterHours()
-        val unresolved=adaptiveLowStore.pending()
+        for(store in listOf(adaptiveLowStore,singleLowStore)) {
+        val unresolved=store.pending()
         synchronized(lock) {
             for(event in unresolved) {
                 val future=mutableListOf<Pair<String,Double>>()
@@ -855,8 +1172,9 @@ class EquityEodResearchRepository @Inject constructor(
                     arrayOf(event.symbol,event.day)).use{c->
                     while(c.moveToNext())future+=c.getString(0) to c.getDouble(1)
                 }
-                adaptiveLowStore.resolve(event,future)
+                store.resolve(event,future)
             }
+        }
         }
     }
 
@@ -879,7 +1197,7 @@ class EquityEodResearchRepository @Inject constructor(
             runCatching {
                 val date = LocalDate.parse(latestDay)
                 val path = NSE_PE_URL.format(date.format(DateTimeFormatter.ofPattern("ddMMyy")))
-                val csv = client.newCall(request(path)).execute().use { r ->
+                val csv = sourceGet(path).use { r ->
                     check(r.isSuccessful) { "NSE_PE_HTTP_${r.code}" }
                     r.body?.string()?.takeIf { it.length in 5_000..500_000 }
                         ?: error("NSE_PE_EMPTY_OR_OVERSIZE")
@@ -902,7 +1220,7 @@ class EquityEodResearchRepository @Inject constructor(
         if (System.currentTimeMillis() - industryAttempt < 7L * 24L * 60L * 60_000L) return
         prefs.edit().putLong("nse_industry_last_attempt_ms", System.currentTimeMillis()).apply()
         runCatching {
-            val raw = client.newCall(request(NSE_TOTAL_MARKET_INDUSTRIES_URL)).execute().use { r ->
+            val raw = sourceGet(NSE_TOTAL_MARKET_INDUSTRIES_URL).use { r ->
                 check(r.isSuccessful) { "NSE_INDUSTRY_HTTP_${r.code}" }
                 r.body?.string()?.takeIf { it.length in 10_000..500_000 }
                     ?: error("NSE_INDUSTRY_EMPTY_OR_OVERSIZE")
@@ -952,7 +1270,7 @@ class EquityEodResearchRepository @Inject constructor(
                 val localDate=LocalDate.parse(day)
                 val url=NSE_INDICES_EOD_URL.format(
                     localDate.format(DateTimeFormatter.ofPattern("ddMMyyyy",Locale.US)))
-                val csv=client.newCall(request(url)).execute().use{resp->
+                val csv=sourceGet(url).use{resp->
                     check(resp.isSuccessful){"NSE_INDEX_EOD_HTTP_${resp.code}"}
                     resp.body?.string()?.takeIf{it.length in 1_500..500_000}
                         ?: error("NSE_INDEX_EOD_PAYLOAD_MISSING")
@@ -1006,7 +1324,9 @@ class EquityEodResearchRepository @Inject constructor(
             else if(com.multify.traderpro.engine.InstitutionalHistoryPolicy.slot(at)!=null && !institutionalStore.hasTrackedSymbols())
                 audit.logAsync("INSTITUTIONAL_RESEARCH","HOURLY_NO_TRACKED_DISCLOSURES",mapOf("hour_ist" to at.hour,"groww_api_calls_added" to 0))
         }
-        val memberSet = members().keys
+        if(prefs.getString("pulse_date","")==at.toLocalDate().toString() &&
+            at.toInstant().toEpochMilli()-prefs.getLong("pulse_at_ms",0L) in 0L until 300_000L) return
+        val memberSet = members().keys + amfiMarketCapDataset.labels.keys
         val live = current.filter { (symbol,price) ->
             symbol in memberSet && price.isFinite() && price > 0.0
         }
@@ -1037,6 +1357,160 @@ class EquityEodResearchRepository @Inject constructor(
                 it.isFinite() && it>0.0
             }?.let { row.substring(0,i) to it }
         }.toMap()
+
+    /** Export only the independent NSE/institutional research stores; never broker, Room or order state. */
+    fun exportPortableResearchBackup():PortableResearchBackup=synchronized(lock) {
+        val databases=linkedMapOf<String,ByteArray>()
+        ResearchDatabaseBackup.exportBytes(context,db,EOD_DATABASE_NAME)?.let {
+            databases[EOD_DATABASE_NAME]=it
+        }
+        valuationStore.exportBackupBytes()?.let { databases["equity_pe_research_v1.db"]=it }
+        largeWatchStore.exportBackupBytes()?.let { databases["large_watch_learning_v1.db"]=it }
+        adaptiveLowStore.exportBackupBytes()?.let { databases["adaptive_low_research_v1.db"]=it }
+        singleLowStore.exportBackupBytes()?.let { databases["single_low_research_v1.db"]=it }
+        val preferences=linkedMapOf(
+            "eod_research_state_prefs.json" to SharedPrefsBackupCodec.encode(prefs),
+            "institutional_disclosure_prefs.json" to institutionalStore.exportBackupJson()
+        )
+        val totalBackupBytes=databases.values.sumOf { it.size.toLong() } +
+            preferences.values.sumOf { it.toByteArray(Charsets.UTF_8).size.toLong() }
+        check(totalBackupBytes<=MAX_PORTABLE_RESEARCH_BACKUP_BYTES) {
+            "Portable research backup exceeds safe export size limit"
+        }
+        val files=com.google.gson.JsonObject()
+        databases.forEach { (name,bytes) ->
+            files.add(name,com.google.gson.JsonObject().apply {
+                addProperty("kind","sqlite")
+                addProperty("size",bytes.size)
+                addProperty("sha256",sha256(bytes))
+            })
+        }
+        preferences.forEach { (name,value) ->
+            val bytes=value.toByteArray(Charsets.UTF_8)
+            files.add(name,com.google.gson.JsonObject().apply {
+                addProperty("kind","preferences")
+                addProperty("size",bytes.size)
+                addProperty("sha256",sha256(bytes))
+            })
+        }
+        val manifest=com.google.gson.JsonObject().apply {
+            addProperty("schema","PHAYRA_RESEARCH_BACKUP_V1")
+            addProperty("created_at_ms",System.currentTimeMillis())
+            addProperty("scope","NSE_EOD_AND_RESEARCH_ONLY_NO_TRADING_STATE")
+            add("files",files)
+        }
+        PortableResearchBackup(databases,preferences,com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(manifest))
+    }
+
+    /**
+     * Check every manifest checksum before merging. Existing rows win; only absent research rows
+     * are inserted. This never imports credentials, holdings, orders, Auto-Buy switches or GTT state.
+     */
+    fun restorePortableResearchBackup(
+        databaseEntries:Map<String,ByteArray>,
+        preferenceEntries:Map<String,String>,
+        manifestJson:String?
+    ):PortableResearchRestoreResult {
+        if(manifestJson.isNullOrBlank())return PortableResearchRestoreResult()
+        val manifest=com.google.gson.JsonParser.parseString(manifestJson).asJsonObject
+        require(manifest.get("schema")?.asString=="PHAYRA_RESEARCH_BACKUP_V1") {
+            "Unsupported portable research backup schema"
+        }
+        val files=manifest.getAsJsonObject("files")?:error("Research backup manifest has no files")
+        val verifiedDatabases=linkedMapOf<String,ByteArray>()
+        val verifiedPreferences=linkedMapOf<String,String>()
+        for((name,metaElement) in files.entrySet()){
+            val meta=metaElement.asJsonObject
+            val kind=meta.get("kind").asString
+            val expectedSize=meta.get("size").asLong
+            val expectedHash=meta.get("sha256").asString
+            when(kind){
+                "sqlite"->{
+                    val bytes=databaseEntries[name]?:error("Research backup is missing database "+name)
+                    require(bytes.size.toLong()==expectedSize && sha256(bytes)==expectedHash) {
+                        "Research database checksum mismatch: "+name
+                    }
+                    verifiedDatabases[name]=bytes
+                }
+                "preferences"->{
+                    val value=preferenceEntries[name]?:error("Research backup is missing preferences "+name)
+                    val bytes=value.toByteArray(Charsets.UTF_8)
+                    require(bytes.size.toLong()==expectedSize && sha256(bytes)==expectedHash) {
+                        "Research preference checksum mismatch: "+name
+                    }
+                    verifiedPreferences[name]=value
+                }
+                else->error("Unknown research backup entry kind")
+            }
+        }
+        val beforeRows=countResearchRows("eod")
+        val beforeSessions=countResearchRows("eod_days")
+        var otherRows=0
+        var databasesMerged=0
+        verifiedDatabases[EOD_DATABASE_NAME]?.let {
+            ResearchDatabaseBackup.mergeBytes(context,db,EOD_DATABASE_NAME,it)
+            databasesMerged++
+        }
+        verifiedDatabases["equity_pe_research_v1.db"]?.let {
+            otherRows+=valuationStore.mergeBackupBytes(it).insertedRows
+            databasesMerged++
+        }
+        verifiedDatabases["large_watch_learning_v1.db"]?.let {
+            otherRows+=largeWatchStore.mergeBackupBytes(it).insertedRows
+            databasesMerged++
+        }
+        verifiedDatabases["adaptive_low_research_v1.db"]?.let {
+            otherRows+=adaptiveLowStore.mergeBackupBytes(it).insertedRows
+            databasesMerged++
+        }
+        verifiedDatabases["single_low_research_v1.db"]?.let {
+            otherRows+=singleLowStore.mergeBackupBytes(it).insertedRows
+            databasesMerged++
+        }
+        var preferenceCount=0
+        verifiedPreferences["eod_research_state_prefs.json"]?.let {
+            preferenceCount+=SharedPrefsBackupCodec.restoreMerge(prefs,it)
+        }
+        verifiedPreferences["institutional_disclosure_prefs.json"]?.let {
+            preferenceCount+=institutionalStore.restoreBackupJson(it)
+        }
+        val eodRows=(countResearchRows("eod")-beforeRows).coerceAtLeast(0)
+        val eodSessions=(countResearchRows("eod_days")-beforeSessions).coerceAtLeast(0)
+        audit.logAsync("MIGRATION","PORTABLE_EOD_RESEARCH_RESTORED",mapOf(
+            "eod_rows_merged" to eodRows,
+            "eod_sessions_merged" to eodSessions,
+            "other_research_rows_merged" to otherRows,
+            "preference_keys_merged" to preferenceCount,
+            "databases_merged" to databasesMerged,
+            "trading_state_restored" to false,
+            "credentials_restored" to false,
+            "broker_orders_restored" to false
+        ))
+        return PortableResearchRestoreResult(eodRows,eodSessions,otherRows,preferenceCount,databasesMerged)
+    }
+
+    private fun countResearchRows(table:String):Int {
+        return synchronized(lock) {
+            require(table in setOf("eod","eod_days"))
+            db.readableDatabase.rawQuery("SELECT COUNT(*) FROM "+table,null).use { cursor ->
+                if(cursor.moveToFirst()) cursor.getInt(0) else 0
+            }
+        }
+    }
+
+    private fun sha256(bytes:ByteArray):String =
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    /** Local-only, bounded holdings research. Missing OHLC rows are not fabricated. */
+    fun portfolioDailyBars(symbol:String):List<com.multify.traderpro.engine.PortfolioShadowPolicy.Bar> = synchronized(lock) {
+        val latest=latestEligibleDate(ZonedDateTime.now(INDIA)).toString()
+        val rows=mutableListOf<com.multify.traderpro.engine.PortfolioShadowPolicy.Bar>()
+        db.readableDatabase.rawQuery("SELECT day,close,high,low,volume FROM eod WHERE symbol=? AND day<=? ORDER BY day DESC LIMIT 100",arrayOf(symbol,latest)).use { c ->
+            while(c.moveToNext()) if(!c.isNull(2)&&!c.isNull(3))
+                rows+=com.multify.traderpro.engine.PortfolioShadowPolicy.Bar(c.getString(0),c.getDouble(1),c.getDouble(2),c.getDouble(3),c.getLong(4))
+        }
+        rows.reversed()
+    }
 
     fun snapshot(): EquityResearchSnapshot = synchronized(lock) {
         val marketCaps = amfiMarketCapDataset
@@ -1166,7 +1640,10 @@ class EquityEodResearchRepository @Inject constructor(
         val adaptive6Run=adaptiveLowStore.latestRun(6)
         val adaptive3Learning=adaptiveLowStore.learning(3)
         val adaptive6Learning=adaptiveLowStore.learning(6)
-        val memberMap=members()
+        val originalMembers=members()
+        val researchCaps=marketCaps.labels.mapValues{it.value.category}
+        val memberMap=originalMembers + researchCaps.keys.filter{it !in originalMembers}
+            .associateWith{valuation.industryBySymbol[it].orEmpty()}
         val history=linkedMapOf<String,MutableList<EquityEodBar>>()
         val members=memberMap.keys.toList()
         for (chunk in members.chunked(80)) {
@@ -1188,31 +1665,45 @@ class EquityEodResearchRepository @Inject constructor(
         val pulse=if(fresh) unpackPulse("pulse_prices") else emptyMap()
         val opens=if(fresh) unpackPulse("pulse_open") else emptyMap()
         val five=history.mapValues { (_,bars) ->
-            if(bars.size>=6) (bars.last().close/bars[bars.lastIndex-5].close-1)*100 else Double.NaN
+            if(bars.size>=6 && bars.last().date.toString()==latest) (bars.last().close/bars[bars.lastIndex-5].close-1)*100 else Double.NaN
         }
         val peerIntraday=memberMap.keys.mapNotNull { sym ->
             val price=pulse[sym];val open=opens[sym]
             if(price!=null && open!=null && open>0) sym to ((price/open-1)*100) else null
         }.toMap()
-        val allFive=memberMap.keys.mapNotNull { five[it]?.takeIf(Double::isFinite) }
-        val allIntraday=memberMap.keys.mapNotNull { peerIntraday[it] }
+        val originalKeys=originalMembers.keys
+        val allFive=originalKeys.mapNotNull { five[it]?.takeIf(Double::isFinite) }
+        val allIntraday=originalKeys.mapNotNull { peerIntraday[it] }
+        val capGroups=members.filter{it !in originalKeys}.groupBy{researchCaps[it].orEmpty()}
+        val capSectorGroups=members.filter{it !in originalKeys}.groupBy{
+            researchCaps[it].orEmpty()+"|"+memberMap[it].orEmpty()
+        }
+        val capFive=capGroups.mapValues{(_,keys)->keys.mapNotNull{five[it]?.takeIf(Double::isFinite)}}
+        val capIntraday=capGroups.mapValues{(_,keys)->keys.mapNotNull{peerIntraday[it]}}
+        val originalSectorGroups=originalKeys.groupBy{memberMap[it].orEmpty()}
         // This is equal-weighted constituent pulse breadth; it is NOT the live Nifty index.
         val liveLargeBreadth=allIntraday.takeIf{it.size>=10}
             ?.let {moves -> moves.count { it>0.0 }.toDouble()/moves.size*100.0 }
         val result=members.mapNotNull { symbol ->
             val sector=memberMap[symbol].orEmpty()
-            val sectorKeys=memberMap.filterValues { it==sector }.keys
+            val original=symbol in originalKeys
+            val cap=researchCaps[symbol].orEmpty()
+            if(!original && history[symbol]?.lastOrNull()?.date?.toString()!=latest) return@mapNotNull null
+            val sectorKeys=if(original)originalSectorGroups[sector].orEmpty()
+                else if(sector.isBlank())emptyList() else capSectorGroups[cap+"|"+sector].orEmpty()
             val sectorFive=sectorKeys.mapNotNull { five[it]?.takeIf(Double::isFinite) }
             val sectorIntraday=sectorKeys.mapNotNull { peerIntraday[it] }
+            val broadFive=if(original)allFive else capFive[cap].orEmpty()
+            val broadIntraday=if(original)allIntraday else capIntraday[cap].orEmpty()
             // Some sectors contain only 1–2 stocks in a fallback universe. Use
             // the BROAD peer proxy, explicitly labeled, rather than excluding
             // the constituent from all research opportunities.
             val broad=sectorFive.size<3 || (pulse.isNotEmpty() && sectorIntraday.size<3)
             LargeCapEquityResearchPolicy.scoreLargeCap(symbol,sector,history[symbol].orEmpty(),
-                if(broad)allFive else sectorFive,
-                if(broad)allIntraday else sectorIntraday,
+                if(broad)broadFive else sectorFive,
+                if(broad)broadIntraday else sectorIntraday,
                 pulse[symbol],opens[symbol],
-                comparisonBasis=if(broad)"LARGE_CAP_PEER_PROXY" else "SECTOR_PEERS")
+                comparisonBasis=if(broad)if(original)"LARGE_CAP_PEER_PROXY" else "CAP_PEER_PROXY" else "SECTOR_PEERS")
         }.sortedWith(compareByDescending<LargeCapEquityObservation> { it.swingResearch }
             .thenByDescending { it.intradayResearch }.thenByDescending { it.relativeFiveDayPct ?: -999.0 })
         // Stock, Nifty and sector features use only data that existed as of the
@@ -1257,6 +1748,7 @@ class EquityEodResearchRepository @Inject constructor(
         // EOD day, even when they are not actionable. Without this denominator,
         // precision-only learning cannot reveal false negatives and selection bias.
         if(latest.isNotBlank() && lastUniverseCapturedDay != latest &&
+            afterHours(ZonedDateTime.now(INDIA)) &&
             !LocalDate.parse(latest).isBefore(today.minusDays(4))) {
             for(row in result) {
                 val item=evidence[row.symbol] ?: continue
@@ -1292,6 +1784,8 @@ class EquityEodResearchRepository @Inject constructor(
             threeMonthLowRows=threeMonthRows,
             sixMonthLowRows=sixMonthRows,
             largeCaps=result,
+            researchMarketCaps=researchCaps,
+            researchSnapshotAtMs=System.currentTimeMillis(),
             completedDays=totalDays,
             firstDay=first,
             threeMonthCompletedDays=three.sessions,
@@ -1304,6 +1798,9 @@ class EquityEodResearchRepository @Inject constructor(
             threeMonthHistoryComplete=threeMonthHistoryComplete,
             sixMonthHistoryComplete=spanComplete,
             lastError=prefs.getString("last_eod_error","").orEmpty(),
+            archiveProgress=prefs.getString("last_eod_progress","").orEmpty(),
+            lastSource=prefs.getString("last_eod_source","").orEmpty(),
+            lastSuccessfulImportAtMs=prefs.getLong("last_eod_success_at_ms",0L),
             memberSource=prefs.getString("members_source","CURATED_SEEDS_UNVERIFIED").orEmpty(),
             currentPulseAtMs=if(fresh)prefs.getLong("pulse_at_ms",0L) else 0L,
             refreshAtMs=prefs.getLong("last_eod_attempt_ms",0L),
@@ -1314,6 +1811,14 @@ class EquityEodResearchRepository @Inject constructor(
             officialPeSymbols=valuation.peBySymbol.size,
             industryClassifiedSymbols=valuation.industryBySymbol.size,
             fullIndustryPeCoverage=fullIndustryPeCoverage,
+            historicalLow3=if(threeMonthHistoryComplete)readDiscovery(3,latest) else emptyList(),
+            historicalLow6=if(spanComplete)readDiscovery(6,latest) else emptyList(),
+            singleRebound3=if(threeMonthHistoryComplete)classifyCached(singleLowStore.rows(3,latest)) else emptyList(),
+            singleRebound6=if(spanComplete)classifyCached(singleLowStore.rows(6,latest)) else emptyList(),
+            singleReboundLearning3=singleLowStore.learning(3),
+            singleReboundLearning6=singleLowStore.learning(6),
+            lowDiscoveryReady3=threeMonthHistoryComplete && prefs.getString("low_discovery_3_day","")==latest && singleLowStore.hasRun(latest,3),
+            lowDiscoveryReady6=spanComplete && prefs.getString("low_discovery_6_day","")==latest && singleLowStore.hasRun(latest,6),
             adaptiveLowThreeRows=adaptive3,
             adaptiveLowSixRows=adaptive6,
             adaptiveLowThreeRun=adaptive3Run,
@@ -1338,7 +1843,8 @@ class EquityEodResearchRepository @Inject constructor(
                     val days=mutableListOf<String>()
                     while(c.moveToNext())days+=c.getString(0)
                     val disclosure= institutionalStore.snapshot()
-                    (days+disclosure.history.map{it.day}+listOfNotNull(disclosure.bulk?.day,disclosure.block?.day))
+                    (days+disclosure.history.filter{it.source!="PROMOTER"}.map{it.day}+listOfNotNull(disclosure.bulk?.day,disclosure.block?.day)+
+                        if(NseEquitySessionCalendar.isOpen(ZonedDateTime.now(INDIA)))listOf(LocalDate.now(INDIA).toString()) else emptyList())
                         .distinct().sorted().takeLast(30)
                 },
                 sectors=memberMap + valuation.industryBySymbol,
