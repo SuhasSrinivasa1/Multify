@@ -103,7 +103,10 @@ class ForecastNewsMonitor @Inject constructor(
                         if (old.symbol.isBlank() && symbol.isNotBlank()) {
                             val reassessed = ForecastNewsPatternPolicy.assess(entry.title, entry.summary,
                                 ((now - published) / 60_000L).coerceAtLeast(0), 1, 1, 1, sourceVerified = true)
+                            val updatedLabel=LiveNewsSentimentPolicy.classify(entry.title,entry.summary)
                             journal.update(old.copy(
+                                liveNews=old.liveNews?.copy(sentiment=updatedLabel.sentiment,evidence=updatedLabel.evidence,
+                                    reportedPercentages=updatedLabel.reportedPercentages),
                                 symbol = symbol,
                                 category = reassessed.category, direction = reassessed.direction,
                                 classificationConfidence = reassessed.confidence,
@@ -148,7 +151,7 @@ class ForecastNewsMonitor @Inject constructor(
                         newlyStored++
                         newInFeed++
                         if(symbol.isNotBlank())recentBySymbol.getOrPut(symbol){mutableListOf()}.add(event)
-                        if(newInFeed%10==0)onProgress()
+                        if(liveLabel.sentiment in setOf("POSITIVE","NEGATIVE") || newInFeed%10==0)onProgress()
                         audit.logAsync("FORECAST_NEWS", "EVENT_CAPTURED", mapOf(
                             "id" to id, "symbol" to symbol, "category" to assess.category,
                             "direction" to assess.direction, "published_at_ms" to published,

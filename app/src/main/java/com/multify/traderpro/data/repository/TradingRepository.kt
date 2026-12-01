@@ -1150,9 +1150,19 @@ class TradingRepository @Inject constructor(
         val totp = secretStore.getBetaTotpSecret() ?: error("Beta TOTP secret missing")
         require(key != secretStore.getApiKey()) { "Alpha and Beta API keys must differ" }
         // Authentication is explicitly initiated by the user; never auto-retry credentials.
-        val payload = apiFactory.betaGroww.createAccessToken(
-            "Bearer $key", TokenRequest(keyType = "totp", totp = TotpGenerator.generate(totp))
-        )
+        val payload = try {
+            apiFactory.betaGroww.createAccessToken(
+                "Bearer $key", TokenRequest(keyType = "totp", totp = TotpGenerator.generate(totp)))
+        } catch(e:HttpException) {
+            if(e.code()==401||e.code()==403){
+                betaSessionInvalid=true
+                cachedBetaResearchToken=null
+                secretStore.clearBetaAccessToken()
+            }
+            auditLogger.logAsync("BETA_RESEARCH","MANUAL_AUTH_REJECTED_V9061",mapOf(
+                "http_code" to e.code(),"automatic_retry" to false,"alpha_credentials_unchanged" to true))
+            throw IllegalStateException(com.multify.traderpro.engine.ReliabilityEvidencePolicy.betaAuthMessage(e.code()),e)
+        }
         val token = payload.token?.takeIf { it.isNotBlank() } ?: error("Beta token was not returned")
         val profile = apiFactory.betaGroww.userProfile(bearer(token)).requirePayload("Beta research profile")
         val ucc = profile.ucc.orEmpty()
@@ -11543,10 +11553,10 @@ class TradingRepository @Inject constructor(
             // The broker-side GTT remains the active protection; do not spam retries or logs.
             return portfolioMonitorCount()
         }
-        val confirmedEmpty = brokerInventorySnapshot?.takeIf { now - it.atMs < 5L * 60_000L }
-            ?.let { it.holdings.isEmpty() && it.positions.isEmpty() } == true &&
-            activeGttSnapshot?.takeIf { now - it.atMs < 5L * 60_000L }
-                ?.bySymbol?.values?.all { it.isEmpty() } == true
+        val confirmedEmpty = com.multify.traderpro.engine.ReliabilityEvidencePolicy.verifiedEmpty(
+            now,brokerInventorySnapshot?.atMs,activeGttSnapshot?.atMs,
+            brokerInventorySnapshot?.let{it.holdings.isEmpty()&&it.positions.isEmpty()}==true,
+            activeGttSnapshot?.bySymbol?.values?.all{it.isEmpty()}==true)
         // A verified empty portfolio can use a slower inventory heartbeat. If an
         // external/manual holding or GTT is present, retain the previous 45s cadence
         // so external-GTT quarantine is not delayed. App-owned protection never uses
@@ -14419,6 +14429,14 @@ class TradingRepository @Inject constructor(
                 addText("forecast_news_events.jsonl", forecastNewsJournal.archive())
                 addText("forecast_univest_same_day.jsonl", forecastUnivestJournal.archive())
                 addText("research_outcome_chronology.jsonl", researchOutcomeChronologyJournal.archive())
+                val firstTouchRows=researchOutcomeChronologyJournal.recent(10000).filter{it.source=="FIXED"}
+                add("fixed_first_touch_summary_v9061.json",mapOf(
+                    "scope" to "latest_10000_chronology_records_filtered_to_FIXED",
+                    "sampled_only_not_realized_pnl" to true,
+                    "counts" to com.multify.traderpro.engine.ReliabilityEvidencePolicy.firstTouchCounts(firstTouchRows),
+                    "by_ist_day" to firstTouchRows.groupBy{
+                        java.time.Instant.ofEpochMilli(it.entryAtMs).atZone(INDIA).toLocalDate().toString()
+                    }.mapValues{com.multify.traderpro.engine.ReliabilityEvidencePolicy.firstTouchCounts(it.value)}))
                 addText("forecast_univest_notification_capture.jsonl", forecastSourceNotificationJournal.archive())
                 decisionEvidenceJournal.appendExportEntry(zip)
                 written("decision_evidence.jsonl")
@@ -15377,7 +15395,7 @@ class TradingRepository @Inject constructor(
         private const val BULK_MARKET_DATA_MIN_GAP_MS = 210L
         private const val BULK_MARKET_DATA_429_COOLDOWN_MS = 1_500L
         private const val BROKER_INVENTORY_REFRESH_MS = 5_000L
-        private const val EMPTY_PORTFOLIO_BROKER_RECHECK_MS = 180_000L
+        private const val EMPTY_PORTFOLIO_BROKER_RECHECK_MS = com.multify.traderpro.engine.ReliabilityEvidencePolicy.VERIFIED_EMPTY_HEARTBEAT_MS
         private const val NONEMPTY_EXTERNAL_BROKER_RECHECK_MS = 45_000L
         private const val ACTIVE_GTT_REFRESH_MS = 30_000L
         private const val ACTIVE_GTT_PAGE_SIZE = 50

@@ -30,6 +30,7 @@ class LiveNewsIntelligence @Inject constructor(
     private val india=ZoneId.of("Asia/Kolkata")
     @Volatile private var lastPollMs=0L
     private var lastSweepMs=0L
+    private var lastPermissionAuditAtMs=0L
     private val prefs=context.getSharedPreferences("live_news_intelligence_v1",Context.MODE_PRIVATE)
     suspend fun cycle() {
         fun processAvailable(){
@@ -90,8 +91,21 @@ class LiveNewsIntelligence @Inject constructor(
     private fun alertFresh(now:ZonedDateTime) {
         val at=System.currentTimeMillis()
         val manager=context.getSystemService(NotificationManager::class.java)
-        if(!manager.areNotificationsEnabled())return
+        if(!manager.areNotificationsEnabled()){
+            if(at-lastPermissionAuditAtMs>=15*60_000L){
+                lastPermissionAuditAtMs=at
+                audit.logAsync("LIVE_NEWS","NOTIFICATIONS_DISABLED_V9061",mapOf("no_orders" to true))
+            }
+            return
+        }
         manager.createNotificationChannel(NotificationChannel("live_stock_news_v1","Stock news · sentiment alerts",NotificationManager.IMPORTANCE_HIGH))
+        if(manager.getNotificationChannel("live_stock_news_v1")?.importance==NotificationManager.IMPORTANCE_NONE){
+            if(at-lastPermissionAuditAtMs>=15*60_000L){
+                lastPermissionAuditAtMs=at
+                audit.logAsync("LIVE_NEWS","CHANNEL_DISABLED_V9061",mapOf("no_orders" to true))
+            }
+            return
+        }
         val intent=PendingIntent.getActivity(context,9058,Intent(context,MainActivity::class.java),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         for(row in journal.recent(1000).filter{r->
             val m=r.liveNews
