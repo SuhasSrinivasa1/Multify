@@ -60,7 +60,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-internal enum class LitePage { FIXED, WORKING_RANGE, MANUAL, LARGE_CAP, SIX_MONTH_LOW, INSTITUTIONAL, PORTFOLIO, AVERAGES, SETTINGS }
+internal enum class LitePage { FIXED, WORKING_RANGE, MANUAL, LARGE_CAP, SIX_MONTH_LOW, INSTITUTIONAL, PORTFOLIO, AVERAGES, SETTINGS, RESEARCH }
 private enum class LiteTone { POSITIVE, WARNING, NEGATIVE, INFO, NEUTRAL }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -72,6 +72,8 @@ fun FixedLiteApp(viewModel: TraderViewModel = hiltViewModel()) {
     var confirmEnable by remember { mutableStateOf<String?>(null) }
     var confirmHaltReset by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
+    val pageState=androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    androidx.activity.compose.BackHandler(page != LitePage.FIXED){page=if(page in listOf(LitePage.LARGE_CAP,LitePage.SIX_MONTH_LOW,LitePage.INSTITUTIONAL,LitePage.AVERAGES))LitePage.RESEARCH else LitePage.FIXED}
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) {
         if (it != null) viewModel.writePreparedLogExport(it) else viewModel.cancelPreparedLogExport()
     }
@@ -102,7 +104,18 @@ fun FixedLiteApp(viewModel: TraderViewModel = hiltViewModel()) {
                             verticalArrangement = Arrangement.spacedBy(0.dp)
                         ) {
                             Text(
-                                "Phayra",
+                                when(page){
+                                    LitePage.FIXED->"Fixed"
+                                    LitePage.WORKING_RANGE->"Working Range"
+                                    LitePage.MANUAL->"Manual trade"
+                                    LitePage.LARGE_CAP->"Equity watch"
+                                    LitePage.SIX_MONTH_LOW->"Historical lows"
+                                    LitePage.INSTITUTIONAL->"Market intelligence"
+                                    LitePage.PORTFOLIO->"Portfolio"
+                                    LitePage.AVERAGES->"Performance"
+                                    LitePage.SETTINGS->"Settings"
+                                    LitePage.RESEARCH->"Research"
+                                },
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -119,6 +132,7 @@ fun FixedLiteApp(viewModel: TraderViewModel = hiltViewModel()) {
                                     LitePage.PORTFOLIO -> "Portfolio profit ladder"
                                     LitePage.AVERAGES -> "Observed Fixed outcomes"
                                     LitePage.SETTINGS -> "Accounts and controls"
+                                    LitePage.RESEARCH -> "Phayra · research tools"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -129,10 +143,6 @@ fun FixedLiteApp(viewModel: TraderViewModel = hiltViewModel()) {
                         }
                     },
                     actions = {
-                        IconButton(onClick={page=LitePage.PORTFOLIO}){Icon(Icons.Default.TrendingUp,contentDescription="Open portfolio intelligence")}
-                        IconButton(onClick = { page = LitePage.AVERAGES }) {
-                            Icon(Icons.Default.Analytics, contentDescription = "Open Fixed averages")
-                        }
                         IconButton(onClick = { page = LitePage.SETTINGS }) {
                             Icon(Icons.Default.Settings, contentDescription = "Open settings")
                         }
@@ -149,7 +159,8 @@ fun FixedLiteApp(viewModel: TraderViewModel = hiltViewModel()) {
         bottomBar = { LiteBottomBar(page) { page = it } }
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
-            when (page) {
+            pageState.SaveableStateProvider(page.name) { when (page) {
+                LitePage.RESEARCH -> ResearchHub { page=it }
                 LitePage.FIXED -> LiteFixedScreen(state, viewModel::generateFixed) { confirmBuy = it }
                 LitePage.WORKING_RANGE -> LiteRangeScreen(state)
                 LitePage.MANUAL -> LiteManualScreen(state, viewModel)
@@ -167,7 +178,7 @@ fun FixedLiteApp(viewModel: TraderViewModel = hiltViewModel()) {
                     onExport = { viewModel.prepareLogExport { fileName -> export.launch(fileName) } },
                     onRestore = { restore.launch(arrayOf("application/zip", "application/octet-stream")) }
                 )
-            }
+            } }
         }
     }
 
@@ -229,44 +240,30 @@ fun FixedLiteApp(viewModel: TraderViewModel = hiltViewModel()) {
 }
 
 @Composable
-internal fun LiteBottomBar(page: LitePage, onNavigate: (LitePage) -> Unit) {
-    NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
-        NavigationBarItem(
-            selected = page == LitePage.FIXED,
-            onClick = { onNavigate(LitePage.FIXED) },
-            icon = { Icon(Icons.Default.Shield, contentDescription = null) },
-            label = { Text("Fixed") }
-        )
-        NavigationBarItem(
-            selected = page == LitePage.WORKING_RANGE,
-            onClick = { onNavigate(LitePage.WORKING_RANGE) },
-            icon = { Icon(Icons.Default.Timeline, contentDescription = null) },
-            label = { Text("Range", maxLines = 1) }
-        )
-        NavigationBarItem(
-            selected = page == LitePage.MANUAL,
-            onClick = { onNavigate(LitePage.MANUAL) },
-            icon = { Icon(Icons.Default.TrendingUp, contentDescription = null) },
-            label = { Text("Manual") }
-        )
-        NavigationBarItem(
-            selected = page == LitePage.LARGE_CAP,
-            onClick = { onNavigate(LitePage.LARGE_CAP) },
-            icon = { Icon(Icons.Default.TrendingUp, contentDescription = null) },
-            label = { Text("Large", maxLines = 1) }
-        )
-        NavigationBarItem(
-            selected = page == LitePage.SIX_MONTH_LOW,
-            onClick = { onNavigate(LitePage.SIX_MONTH_LOW) },
-            icon = { Icon(Icons.Default.Analytics, contentDescription = null) },
-            label = { Text("Lows", maxLines = 1) }
-        )
-        NavigationBarItem(
-            selected = page == LitePage.INSTITUTIONAL,
-            onClick = { onNavigate(LitePage.INSTITUTIONAL) },
-            icon = { Icon(Icons.Default.Analytics, contentDescription = null) },
-            label = { Text("FII/DII", maxLines = 1, softWrap = false) }
-        )
+internal fun LiteBottomBar(page:LitePage,onNavigate:(LitePage)->Unit){
+    val researchPages=listOf(LitePage.RESEARCH,LitePage.LARGE_CAP,LitePage.SIX_MONTH_LOW,LitePage.INSTITUTIONAL,LitePage.AVERAGES)
+    NavigationBar(containerColor=MaterialTheme.colorScheme.surface,tonalElevation=0.dp){
+        NavigationBarItem(selected=page==LitePage.FIXED,onClick={onNavigate(LitePage.FIXED)},icon={Icon(Icons.Default.Shield,null)},label={Text("Fixed")})
+        NavigationBarItem(selected=page==LitePage.WORKING_RANGE,onClick={onNavigate(LitePage.WORKING_RANGE)},icon={Icon(Icons.Default.Timeline,null)},label={Text("Range")})
+        NavigationBarItem(selected=page==LitePage.MANUAL,onClick={onNavigate(LitePage.MANUAL)},icon={Icon(Icons.Default.TrendingUp,null)},label={Text("Trade")})
+        NavigationBarItem(selected=page==LitePage.PORTFOLIO,onClick={onNavigate(LitePage.PORTFOLIO)},icon={Icon(Icons.Default.Shield,null)},label={Text("Portfolio",maxLines=1)})
+        NavigationBarItem(selected=page in researchPages,onClick={onNavigate(LitePage.RESEARCH)},icon={Icon(Icons.Default.Analytics,null)},label={Text("Research",maxLines=1)})
+    }
+}
+@Composable
+private fun ResearchHub(onNavigate:(LitePage)->Unit){
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+        SectionTitle("Research tools","Separate from live trading")
+        val destinations=listOf(
+            Triple(LitePage.LARGE_CAP,"Equity watch","Intraday and swing research"),
+            Triple(LitePage.SIX_MONTH_LOW,"Historical lows","3-month and 6-month support research"),
+            Triple(LitePage.INSTITUTIONAL,"Market intelligence","Disclosures and live news"),
+            Triple(LitePage.AVERAGES,"Fixed performance","Sampled outcomes, not broker profit"))
+        destinations.forEach{(dest,title,subtitle)->
+            Card(onClick={onNavigate(dest)},modifier=Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)){
+                ListItem(headlineContent={Text(title)},supportingContent={Text(subtitle)},trailingContent={Text("›")})
+            }
+        }
     }
 }
 
@@ -292,7 +289,8 @@ private fun AccountStatusStrip(state: TraderUiState) {
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         AccountPill("ALPHA", alphaStatus, if (alphaReady) LiteTone.POSITIVE else LiteTone.WARNING)
-        AccountPill("BETA", betaStatus, if (state.betaAuthenticated) LiteTone.INFO else LiteTone.NEUTRAL)
+        if(state.betaEnabled) AccountPill("BETA", betaStatus, if (state.betaAuthenticated) LiteTone.INFO else LiteTone.NEUTRAL)
+        else Text("Alpha only",style=MaterialTheme.typography.labelMedium,modifier=Modifier.padding(vertical=8.dp))
         if (state.settings.safetyHalt || state.dashboard?.halted == true) {
             AccountPill("TRADING", "SAFETY HALT", LiteTone.NEGATIVE)
         }
@@ -347,12 +345,11 @@ private fun StatusPill(text: String, tone: LiteTone = LiteTone.NEUTRAL) {
 private fun LiteCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
     }
 }
 
@@ -374,7 +371,7 @@ private fun MetricTile(
     modifier: Modifier = Modifier,
     tone: LiteTone = LiteTone.NEUTRAL
 ) {
-    LiteCard(modifier) {
+    Column(modifier.fillMaxWidth().padding(vertical=4.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(
             value,
@@ -539,27 +536,6 @@ internal fun LiteFixedScreen(
             }
         }
 
-        item(key = "fixed-scan-performance") {
-            LiteCard {
-                SectionTitle("Scan performance", "Last 30 completed · local logs only")
-                MetricPair(
-                    { MetricTile("Median scan",
-                        scanMedianMs?.let { fmt(it / 1000.0) + " s" } ?: "—",
-                        recentScans.size.toString() + " completed") },
-                    { MetricTile("P90 scan",
-                        scanP90Ms?.let { fmt(it / 1000.0) + " s" } ?: "—",
-                        "Actual elapsed · not a target") }
-                )
-            }
-        }
-
-        item(key = "fixed-metrics") {
-            MetricPair(
-                { MetricTile("Recommendations", recommendations.size.toString(), "Published today", tone = if (recommendations.isNotEmpty()) LiteTone.INFO else LiteTone.NEUTRAL) },
-                { MetricTile("Open holdings", positions.size.toString(), "App-owned CNC positions", tone = if (positions.isEmpty()) LiteTone.NEUTRAL else LiteTone.INFO) }
-            )
-        }
-
         item(key = "fixed-protection") {
             LiteCard {
                 SectionTitle("Position protection", "Broker GTT status · independent of scanner")
@@ -578,6 +554,30 @@ internal fun LiteFixedScreen(
             }
         }
 
+        item(key = "fixed-scan-performance") {
+            LiteCard {
+                SectionTitle("Scan performance", "Last 30 completed · local logs only")
+            DisclosureSection("scan diagnostics",initiallyExpanded=false) {
+                MetricPair(
+                    { MetricTile("Median scan",
+                        scanMedianMs?.let { fmt(it / 1000.0) + " s" } ?: "—",
+                        recentScans.size.toString() + " completed") },
+                    { MetricTile("P90 scan",
+                        scanP90Ms?.let { fmt(it / 1000.0) + " s" } ?: "—",
+                        "Actual elapsed · not a target") }
+                )
+            }
+
+            }
+        }
+
+        item(key = "fixed-metrics") {
+            MetricPair(
+                { MetricTile("Recommendations", recommendations.size.toString(), "Published today", tone = if (recommendations.isNotEmpty()) LiteTone.INFO else LiteTone.NEUTRAL) },
+                { MetricTile("Open holdings", positions.size.toString(), "App-owned CNC positions", tone = if (positions.isEmpty()) LiteTone.NEUTRAL else LiteTone.INFO) }
+            )
+        }
+
         item(key = "fixed-opening-watch") {
             val pulses = dashboard?.fixedPulseResearch.orEmpty()
             LiteCard {
@@ -586,6 +586,7 @@ internal fun LiteFixedScreen(
                     SectionTitle("Opening momentum watch", "Read-only · existing NSE scans")
                     StatusPill("NO BUY", LiteTone.NEUTRAL)
                 }
+            DisclosureSection("opening momentum evidence",initiallyExpanded=false) {
                 Text(
                     "From 09:15 IST: two complete market sweeps are needed for an LTP movement sample. " +
                         "Official Fixed still needs completed current-session 15m candles, usually available after 09:30.",
@@ -603,6 +604,8 @@ internal fun LiteFixedScreen(
                 Text("Client receipt times are not exchange tick timestamps. Zero extra discovery requests.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+
             }
         }
 
@@ -677,6 +680,7 @@ private fun FixedRecommendationCard(
             { MetricTile("Reference", rupees(row.entryPrice), "Original Fixed entry") },
             { MetricTile("Fixed target", rupees(row.targetPrice), "+" + pct(row.targetPct), tone = LiteTone.POSITIVE) }
         )
+            DisclosureSection("signal evidence",initiallyExpanded=false) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("Score " + fmt(row.score) + " · confidence " + fmt(row.confidence * 100.0) + "%", style = MaterialTheme.typography.labelSmall)
             Text("MFE " + pct(row.maxFavourablePct) + " · MAE " + pct(row.maxAdversePct), style = MaterialTheme.typography.labelSmall)
@@ -690,6 +694,8 @@ private fun FixedRecommendationCard(
         }
         Text("Scan " + timeLabel(row.generatedAtMs) + " · published " + timeLabel(row.fixedActualPublishedAtMs ?: 0L), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(row.reason, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+
+            }
         if (row.executionEligible) {
             val allowedNow = FixedBuyAvailabilityPolicy.canBuy(
                 nowMs, brokerReady, row.status, row.executionEligible
@@ -733,8 +739,11 @@ internal fun LiteManualScreen(state: TraderUiState, viewModel: TraderViewModel) 
     ) {
         LiteCard {
             SectionTitle("Manual", "Alpha · NSE CASH · operator-directed trades")
+            DisclosureSection("trade mechanics",initiallyExpanded=false) {
             Text("All new trades use Alpha MIS intraday positions: BUY opens a long; SELL opens a short. Both use the same existing Alpha budget; no delivery holdings are created.",
                 style = MaterialTheme.typography.bodySmall)
+
+            }
             Box {
                 OutlinedButton(
                     onClick = { actionsExpanded = true },
@@ -986,6 +995,7 @@ private fun WorkingRangeCard(row: WorkingRangeRecommendationDto) {
             Text("Target +" + pct(row.targetPct), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
             Text("Drift " + pct(row.driftFromFirstQualifiedPct), style = MaterialTheme.typography.labelMedium)
         }
+            DisclosureSection("technical evidence",initiallyExpanded=false) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("RSI " + num(row.rsi) + " · RVOL " + num(row.rvol), style = MaterialTheme.typography.bodySmall)
             Text("VWAP " + num(row.vwapExtensionAtr) + " ATR", style = MaterialTheme.typography.bodySmall)
@@ -1001,6 +1011,8 @@ private fun WorkingRangeCard(row: WorkingRangeRecommendationDto) {
             maxLines = 3,
             overflow = TextOverflow.Ellipsis
         )
+
+            }
         if (row.autoBuyOrderId != null || row.autoBuyQuantity > 0) {
             Text(
                 "Broker order " + (row.autoBuyOrderId ?: row.autoBuyReference) + " · " + row.autoBuyQuantity +
@@ -1054,6 +1066,7 @@ internal fun LiteAveragesScreen(state: TraderUiState) {
         }
         LiteCard {
             SectionTitle("Frozen Fixed reference", "Production strategy baseline")
+            DisclosureSection("frozen strategy reference",initiallyExpanded=false) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Target reference", style = MaterialTheme.typography.bodyMedium)
                 Text(pct(snapshot?.fixedTargetPct), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -1063,6 +1076,8 @@ internal fun LiteAveragesScreen(state: TraderUiState) {
                 Text((snapshot?.learningCalls ?: 107).toString(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             }
             Text("Working Range research cannot change Fixed scoring, ranking or targets.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+
         }
     }
 }
@@ -1155,6 +1170,7 @@ internal fun LiteSettingsScreen(
                 SectionTitle("Alpha · execution account", "Groww credentials encrypted on device")
                 StatusPill(if (alphaReady) "READY" else if (state.credentialsConfigured) "VERIFY" else "SETUP", if (alphaReady) LiteTone.POSITIVE else LiteTone.WARNING)
             }
+            DisclosureSection("Alpha credentials and budget",initiallyExpanded=!alphaReady) {
             OutlinedTextField(
                 alphaKey, { alphaKey = it },
                 label = { Text("Alpha API key") },
@@ -1206,6 +1222,8 @@ internal fun LiteSettingsScreen(
                 style = MaterialTheme.typography.labelMedium,
                 color = if (alphaReady) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
             )
+            }
+
         }
 
         LiteCard {
@@ -1213,6 +1231,7 @@ internal fun LiteSettingsScreen(
                 SectionTitle("Optional Beta research", "Alpha-only by default · never executes")
                 StatusPill(if (!state.betaEnabled) "OFF" else if (state.betaAuthenticated) "READ-ONLY READY" else "VERIFY", if (state.betaAuthenticated) LiteTone.INFO else LiteTone.NEUTRAL)
             }
+            DisclosureSection("optional Beta settings",initiallyExpanded=state.betaEnabled) {
             OutlinedTextField(
                 betaKey, { betaKey = it },
                 label = { Text("Beta API key") },
@@ -1252,10 +1271,13 @@ internal fun LiteSettingsScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            }
+
         }
 
         LiteCard {
             SectionTitle("Portfolio limits", "Execution guardrails")
+            DisclosureSection("portfolio limits",initiallyExpanded=false) {
             OutlinedTextField(
                 capital, { capital = it },
                 label = { Text("Maximum deployed capital (₹)") },
@@ -1277,14 +1299,19 @@ internal fun LiteSettingsScreen(
                 },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             ) { Text("Save portfolio limits") }
+            }
+
         }
 
         LiteCard {
             SectionTitle("Safety and diagnostics", "Review before changing protection state")
             val shadowPrefs=LocalContext.current.getSharedPreferences("phayra_shadow_review",android.content.Context.MODE_PRIVATE)
             val reviewSummary=shadowPrefs.getString("summary","").orEmpty()
+            DisclosureSection("daily research review",initiallyExpanded=false) {
             Text("Daily shadow review · at most one new parameter per validated session · 3 consecutive improved matured sessions for provisional research review only. No automatic live changes.",style=MaterialTheme.typography.bodySmall)
             Text(reviewSummary.ifBlank{"Awaiting the first verified nightly diagnostic archive."},style=MaterialTheme.typography.labelSmall)
+
+            }
             if (state.settings.safetyHalt || state.dashboard?.halted == true) {
                 StatusPill("SAFETY HALT ACTIVE", LiteTone.NEGATIVE)
                 OutlinedButton(onClick = onResetRequested, modifier = Modifier.fillMaxWidth()) {
@@ -1298,6 +1325,7 @@ internal fun LiteSettingsScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            DisclosureSection("backup details",initiallyExpanded=false) {
             Text(
                 "Portable research backup includes NSE EOD, valuation, support-retest, large-watch and institutional research. Restore merges missing rows only. Credentials, holdings, broker orders, GTTs and Auto-Buy permissions are never restored.",
                 style = MaterialTheme.typography.bodySmall
@@ -1307,6 +1335,8 @@ internal fun LiteSettingsScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+
+            }
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(onClick = onExport, modifier = Modifier.weight(1f)) { Text("Export diagnostics / backup ZIP") }
                 OutlinedButton(onClick = onRestore, modifier = Modifier.weight(1f)) { Text("Restore research ZIP") }

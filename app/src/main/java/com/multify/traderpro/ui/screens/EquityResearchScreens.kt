@@ -66,6 +66,7 @@ internal fun LargeCapResearchScreen(state: TraderUiState, onRefresh: () -> Unit)
             Spacer(Modifier.height(8.dp))
             Text("Intraday momentum + multi-day swing opportunities",style=MaterialTheme.typography.titleMedium)
             Text("Swing: EOD trend watch for the next session. Intraday: fresh Fixed-sweep strength during the session. Nonqualifying stocks are monitored internally but hidden.",style=MaterialTheme.typography.bodySmall)
+            DisclosureSection("market context and archive details",initiallyExpanded=false) {
             Text("Universe: ${r.memberSource} · ${r.largeCaps.size} stocks with usable EOD history",
                 style=MaterialTheme.typography.bodySmall)
             Text("Daily prices: ${r.latestDay.ifBlank { "not loaded" }} · ${r.completedDays} available sessions",
@@ -84,6 +85,8 @@ internal fun LargeCapResearchScreen(state: TraderUiState, onRefresh: () -> Unit)
             Text("Live large-cap breadth PROXY ${r.liveLargeCapBreadthProxyPct?.let { String.format(Locale.US,"%.1f%% positive",it) } ?: "unavailable"}; not the live Nifty index. Live Nifty regime is not claimed without a verified index quote.",
                 style=MaterialTheme.typography.labelSmall)
             Spacer(Modifier.height(5.dp))
+
+            }
             OutlinedButton(onClick=onRefresh) { Text("Refresh local research view") }
             Text("No extra Groww requests. Intraday observations reuse Fixed's existing NSE-wide LTP sweep; the EOD history updates after-hours.",
                 style=MaterialTheme.typography.labelSmall)
@@ -112,6 +115,7 @@ internal fun LargeCapResearchScreen(state: TraderUiState, onRefresh: () -> Unit)
         }
         item {
             Text("Daily shadow-learning ledger",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+            DisclosureSection("learning methodology and outcomes",initiallyExpanded=false) {
             Text("Existing SWING/INTRADAY candidates are captured once per symbol/day with ${r.largeWatchEvidence.values.firstOrNull()?.features?.size ?: 0} evidence fields; missing P/B or Nifty data stays missing. Outcome: 3rd future EOD close for Swing, same-day EOD close for Intraday; +0.50% is a research label, NOT a fill/target-before-stop claim.",
                 style=MaterialTheme.typography.bodySmall)
             Text("Variants evolve by observed performance, not by changing Fixed. Shadow freeze eligibility requires ≥100 matured calls, ≥20 independent days, ≥90% observed success, ≥85% Wilson lower bound and separate chronological holdout evidence. Never automatically promote into trading.",
@@ -122,6 +126,8 @@ internal fun LargeCapResearchScreen(state: TraderUiState, onRefresh: () -> Unit)
             }
             if(r.largeWatchLearning.isEmpty()) Text("No matured forward-outcome observations yet; data collection starts as each next EOD becomes available.",
                 style=MaterialTheme.typography.bodySmall)
+            }
+
         }
         item {
             Text("These are research hypotheses, not broker instructions or verified profitable trading rules. No independent BUY, SELL, short or overnight-exit automation is enabled.",
@@ -133,8 +139,8 @@ internal fun LargeCapResearchScreen(state: TraderUiState, onRefresh: () -> Unit)
 @Composable
 private fun LargeCapRow(r: LargeCapEquityObservation, label: String, eodDate: String = "", evidence: LargeWatchEvidence? = null, cap: String = "UNCLASSIFIED") {
     var evidenceExpanded by rememberSaveable(r.symbol,label) { mutableStateOf(false) }
-    Card(shape=RoundedCornerShape(12.dp)) {
-        Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+    Card(shape=MaterialTheme.shapes.large,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)) {
+        Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
                 Text(r.symbol,fontWeight=FontWeight.Bold)
                 Text(label,style=MaterialTheme.typography.labelSmall,
@@ -143,10 +149,13 @@ private fun LargeCapRow(r: LargeCapEquityObservation, label: String, eodDate: St
             Text("${cap.replace('_',' ')} · ${r.sector.ifBlank{"sector unknown"}} · EOD ${price(r.close)}",style=MaterialTheme.typography.bodySmall)
             Text("5-day ${pc(r.fiveDayPct)} · 20-day ${pc(r.twentyDayPct)} · ${if(r.comparisonBasis=="SECTOR_PEERS")"sector peers" else "broad peers"} ${pc(r.sectorFiveDayPct)}",
                 style=MaterialTheme.typography.bodySmall)
+            DisclosureSection("technical indicators",initiallyExpanded=false) {
             Text("5-day relative strength ${pc(r.relativeFiveDayPct)} · ${if(r.comparisonBasis=="SECTOR_PEERS")"sector" else "broad peer"} breadth ${pc(r.sectorBreadthPct)}",
                 style=MaterialTheme.typography.bodySmall)
             Text("EMA20 ${price(r.ema20)} · EMA50 ${price(r.ema50)} · volume acceleration ${r.volumeAcceleration?.let { String.format(Locale.US,"%.2fx",it) } ?: "unknown"}",
                 style=MaterialTheme.typography.labelSmall)
+
+            }
             if(r.intradayPct!=null) Text("Intraday pulse ${pc(r.intradayPct)} · vs ${if(r.comparisonBasis=="SECTOR_PEERS")"sector" else "broad"} peers ${pc(r.intradayRelativePct)}",
                 style=MaterialTheme.typography.bodySmall)
             if(evidence!=null) {
@@ -272,6 +281,7 @@ internal fun SixMonthLowResearchScreen(state: TraderUiState, onScan: (Int) -> Un
                 "Latest validated exchange EOD: ${research.latestDay.ifBlank{"not imported"}} · ${if(isThree)research.threeMonthCompletedDays else research.completedDays} archive sessions",
                 style=MaterialTheme.typography.bodySmall
             )
+            DisclosureSection("archive provenance",initiallyExpanded=false) {
             val archiveStatus = research.lastError.ifBlank {
                 if (research.lastSuccessfulImportAtMs > 0L) "last import succeeded" else "no successful NSE archive import recorded"
             }
@@ -281,6 +291,8 @@ internal fun SixMonthLowResearchScreen(state: TraderUiState, onScan: (Int) -> Un
                 val sourceLabel=if(research.lastSource=="USER_SELECTED_NSE_REPORT")
                     "user-selected NSE report (local validation)" else "NSE archive HTTP"
                 Text("Last successful import source: $sourceLabel",style=MaterialTheme.typography.labelSmall)
+            }
+
             }
             if(scanFresh) {
                 Text(
@@ -302,6 +314,7 @@ internal fun SixMonthLowResearchScreen(state: TraderUiState, onScan: (Int) -> Un
                     style=MaterialTheme.typography.bodySmall
                 )
             }
+            DisclosureSection("market context and import schedule",initiallyExpanded=false) {
             Text(
                 "Last sourced Nifty EOD: ${research.niftyContextDay.ifBlank{"unknown"}} · ${research.niftyEodRegime} ${pc(research.niftyEodMovePct)}. Sector readings are attached only when an actual matching NSE index is available.",
                 style=MaterialTheme.typography.bodySmall
@@ -310,6 +323,8 @@ internal fun SixMonthLowResearchScreen(state: TraderUiState, onScan: (Int) -> Un
                 "NSE archives and optional legacy OHLC backfill run only during 18:30–08:00 IST. During market hours, Scan Now reads LOCAL results; Fixed and Working Range keep their Groww API bandwidth.",
                 style=MaterialTheme.typography.labelSmall
             )
+
+            }
             Button(onClick={onScan(selectedMonths)},enabled=!state.researchScanning,
                 modifier=Modifier.fillMaxWidth().testTag("six-month-low-scan-now")) {
                 if(state.researchScanning) {
@@ -323,10 +338,13 @@ internal fun SixMonthLowResearchScreen(state: TraderUiState, onScan: (Int) -> Un
                 modifier=Modifier.fillMaxWidth().testTag("import-official-nse-eod")) {
                 Text("Import official NSE EOD files")
             }
+            DisclosureSection("file import instructions",initiallyExpanded=false) {
             Text(
                 "Fallback when NSE archive access is blocked: download UDiFF ZIP or Full Bhavcopy CSV files from the official NSE All Reports page, then select multiple files here. Date, OHLC, duplicate-symbol and minimum 1,500 EQ-row checks are applied. File origin is not cryptographically verified. Import is paused during market hours and 08:30-09:15 pre-open warmup; zero Groww/network calls.",
                 style=MaterialTheme.typography.labelSmall
             )
+
+            }
             val storedSessions=if(isThree)research.threeMonthCompletedDays else research.completedDays
             val requiredSessions=if(isThree)55 else 105
             Text("Validated sessions: $storedSessions / $requiredSessions minimum · date span also required",style=MaterialTheme.typography.labelSmall)
@@ -389,7 +407,7 @@ internal fun SixMonthLowResearchScreen(state: TraderUiState, onScan: (Int) -> Un
         }
         items(discoveryVisible,key={"discovery_${selectedMonths}_${it.symbol}"}) { c ->
             Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                     Text(c.symbol,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
                     if(c.companyName.isNotBlank())Text(c.companyName,style=MaterialTheme.typography.bodySmall)
                     MarketCapBadge(c.marketCapCategory,null)
@@ -431,7 +449,7 @@ internal fun SixMonthLowResearchScreen(state: TraderUiState, onScan: (Int) -> Un
 @Composable
 private fun AdaptiveLowOpportunityRow(c: com.multify.traderpro.engine.AdaptiveLowCandidate, singleShadow:Boolean=false) {
     var expanded by rememberSaveable(c.symbol,c.months,c.asOfDay) { mutableStateOf(false) }
-    Card(shape=RoundedCornerShape(12.dp)) {
+    Card(shape=MaterialTheme.shapes.large,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)) {
         Column(Modifier.fillMaxWidth().padding(12.dp),
             verticalArrangement=Arrangement.spacedBy(5.dp)) {
             Text(c.symbol,fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleMedium)
@@ -439,9 +457,12 @@ private fun AdaptiveLowOpportunityRow(c: com.multify.traderpro.engine.AdaptiveLo
             if(c.companyName.isNotBlank() && !c.companyName.equals(c.symbol,true))
                 Text(c.companyName,style=MaterialTheme.typography.bodySmall)
             MarketCapBadge(c.marketCapCategory,null)
+            DisclosureSection("candle evidence",initiallyExpanded=false) {
             Text("Latest candle: ${c.currentCandlePattern?.replace('_',' ') ?: "OHLC evidence unavailable"} · prior bullish shapes: ${c.reactions.count{com.multify.traderpro.engine.AdaptiveLowCandleEvidence.bullish(it.candlePattern)}}/${c.reactions.size}",
                 style=MaterialTheme.typography.bodySmall)
             Text("Candle patterns are shadow evidence, not an entry trigger or a new veto.",style=MaterialTheme.typography.labelSmall)
+
+            }
             Text(
                 "${if(c.phase=="IN_ENTRY_ZONE")"IN HISTORICAL WATCH ZONE" else "APPROACHING SUPPORT — NOT IN ENTRY ZONE"} · ${c.months}M",
                 style=MaterialTheme.typography.labelMedium,
@@ -455,6 +476,7 @@ private fun AdaptiveLowOpportunityRow(c: com.multify.traderpro.engine.AdaptiveLo
                 "Latest ${c.asOfDay} close ${price(c.latestClose)} · ${String.format(Locale.US,"%.2f%%",c.distanceAboveSupportPct)} above historical support ${price(c.supportPrice)}",
                 style=MaterialTheme.typography.bodySmall
             )
+            DisclosureSection("support and valuation evidence",initiallyExpanded=false) {
             Text(
                 "${c.reactions.size} separate prior rebounds · median +${String.format(Locale.US,"%.2f%%",c.medianHistoricalReboundPct)} within ${String.format(Locale.US,"%.1f",c.medianSessionsToRebound)} sessions · recent descent ${String.format(Locale.US,"%.2f%%",c.approachDrawdown10Pct)} from 10-day peak",
                 style=MaterialTheme.typography.bodySmall
@@ -467,6 +489,8 @@ private fun AdaptiveLowOpportunityRow(c: com.multify.traderpro.engine.AdaptiveLo
                 "NSE P/E ${c.stockPe?.let{String.format(Locale.US,"%.2fx",it)}?:"unavailable"} · P/B unavailable · revenue/profit history unavailable",
                 style=MaterialTheme.typography.labelSmall
             )
+
+            }
             Text(
                 "Historical breakdown reference ${price(c.historicalBreakReference)} — NOT a placed stop. No partial BUY or averaging orders are submitted by this tab.",
                 style=MaterialTheme.typography.labelSmall

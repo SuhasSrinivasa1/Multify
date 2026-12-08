@@ -72,6 +72,7 @@ private fun InstitutionalDisclosuresContent(state:TraderUiState,onRefresh:()->Un
                 if(side=="SELL") Button(onClick={side="SELL"},modifier=Modifier.weight(1f).testTag("institutional-sells")){Text("Sells")}
                 else OutlinedButton(onClick={side="SELL"},modifier=Modifier.weight(1f).testTag("institutional-sells")){Text("Sells")}
             }
+            DisclosureSection("investor, source and period filters",initiallyExpanded=false) {
             Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
                 FilterChip(selected=filter=="OWNERSHIP",onClick={filter="OWNERSHIP"},label={Text("All verified owners")})
                 FilterChip(selected=filter=="MF",onClick={filter="MF"},label={Text("Mutual funds")})
@@ -107,6 +108,10 @@ private fun InstitutionalDisclosuresContent(state:TraderUiState,onRefresh:()->Un
                     for(name in sectors)DropdownMenuItem(text={Text(name)},onClick={sector=name;chooseSector=false})
                 }
             }
+
+            }
+            OutlinedButton(onClick=onRefresh,enabled=!state.researchScanning,modifier=Modifier.fillMaxWidth()){Text(if(state.researchScanning)"Refreshing…" else "Refresh disclosures")}
+            DisclosureSection("disclosure coverage and hourly data",initiallyExpanded=false) {
             Text("Window: ${ranked.requested} sessions · through ${ranked.through.ifBlank{"unknown"}} · dated reports by source: ${ranked.sourceCoverage.entries.joinToString { it.key+": "+it.value }}. Missing reports are not zero-flow days.",style=MaterialTheme.typography.bodySmall)
             Text("Bulk trade date: ${snapshot.bulk?.day?:"unavailable"} · block trade date: ${snapshot.block?.day?:"unavailable"} · latest parsed promoter filing: ${snapshot.promoter?.day?:"unavailable"}. Promoter filing date can differ from transaction date.",style=MaterialTheme.typography.labelSmall)
             Text("Promoter refresh: ${snapshot.promoterStatus} · ${if(snapshot.promoterCheckedAtMs>0)java.time.Instant.ofEpochMilli(snapshot.promoterCheckedAtMs).atZone(java.time.ZoneId.of("Asia/Kolkata")).toLocalDateTime().toString() else "not yet checked"} IST",style=MaterialTheme.typography.bodySmall)
@@ -140,15 +145,18 @@ private fun InstitutionalDisclosuresContent(state:TraderUiState,onRefresh:()->Un
                 Text(if(state.researchScanning)"Refreshing…" else "Refresh institutional research")
             }
             Text("Promoter filing checks hourly during trading, bounded off-hours catch-up every 30 minutes. Bulk/block import after hours. Prices reuse completed Fixed sweeps; no additional Groww requests. Mutual fund coverage is named exchange transactions only; full monthly scheme holdings are not imported. Neither is live stock-wise institutional flow.",style=MaterialTheme.typography.labelSmall)
+
+            }
             Text("Top ${rows.size} of 10 · ${if(side=="BUY")"net buying" else "net selling"}",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
             if(rows.isEmpty())Text("No net directional stocks match this selection. Balanced flows are excluded. If report coverage is incomplete, missing reports are not zero activity. Try All disclosures.",style=MaterialTheme.typography.bodySmall)
         }
         itemsIndexed(rows,key={_,r->r.symbol}){index,row->
-            Card(Modifier.fillMaxWidth()){
-                Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+            Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)){
+                Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                     Text("${index+1}. ${row.symbol}",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
                     if(row.company.isNotBlank())Text(row.company,style=MaterialTheme.typography.bodySmall)
                     Text((if(row.net>0)"NET BUY +" else "NET SELL −")+crores(kotlin.math.abs(row.net)),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+            DisclosureSection("transaction evidence",initiallyExpanded=false) {
                     Text("Gross selected side · verified FII ${crores(row.fiiSide)} · Other DII ${crores(row.diiSide)} · Mutual funds ${crores(row.mfSide)} · Promoters ${crores(row.promoterSide)} · Unclassified ${crores(((if(side=="BUY")row.grossBuy else row.grossSell)-row.fiiSide-row.diiSide-row.mfSide-row.promoterSide).coerceAtLeast(0.0))}",style=MaterialTheme.typography.bodySmall)
                     Text("Gross buys ${crores(row.grossBuy)} · gross sells ${crores(row.grossSell)} · net ${crores(row.net)}",style=MaterialTheme.typography.bodySmall)
                     Text("${String.format(Locale.US,"%,d",row.sideShares)} disclosed shares · ${row.investors.size} named clients · ${row.buyDays} buy dates · ${row.repeatedBuyers} repeated buyers",style=MaterialTheme.typography.bodySmall)
@@ -171,6 +179,8 @@ private fun InstitutionalDisclosuresContent(state:TraderUiState,onRefresh:()->Un
                     val outcome=snapshot.outcomes.filter{it.source==source&&it.symbol==row.symbol}.maxByOrNull{it.day}
                     if(outcome!=null)Text("Prior disclosure ${outcome.day}: subsequent 5-session close return ${String.format(Locale.US,"%+.2f%%",outcome.returnPct)} (${outcome.baselineDay}–${outcome.outcomeDay}); unadjusted research only.",style=MaterialTheme.typography.labelSmall)
                     Text(row.investors.take(3).joinToString(" · ")+(if(row.investors.size>3)" · +${row.investors.size-3} more" else ""),style=MaterialTheme.typography.labelSmall)
+            }
+
                 }
             }
         }

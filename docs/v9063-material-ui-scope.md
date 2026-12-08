@@ -1,0 +1,2 @@
+# v9.0.63 Material UI TEST
+Five primary destinations; research hub; preserved navigation state; fewer toolbar actions; consistent flat surfaces and shapes; expandable diagnostics and technical evidence across all feature screens; protection and halt warnings remain visible. No engine, broker, trading, strategy or research calculation changes. No claim of full accessibility or visual certification without device screenshots, font scaling and TalkBack checks. Separate test package. Research filters and evidence remain accessible.

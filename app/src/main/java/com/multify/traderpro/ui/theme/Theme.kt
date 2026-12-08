@@ -7,6 +7,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -53,7 +56,7 @@ fun MultifyTraderTheme(
 ) {
     val colors = if (darkTheme) DarkColors else LightColors
     val view = LocalView.current
-    if (!view.isInEditMode) {
+    if (!view.isInEditMode) SideEffect {
         val window = (view.context as Activity).window
         WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !darkTheme
         WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = !darkTheme
@@ -61,7 +64,7 @@ fun MultifyTraderTheme(
     MaterialTheme(
         colorScheme = colors,
         typography = androidx.compose.material3.Typography(),
-        shapes = androidx.compose.material3.Shapes(),
+        shapes = androidx.compose.material3.Shapes(small=RoundedCornerShape(8.dp),medium=RoundedCornerShape(12.dp),large=RoundedCornerShape(16.dp),extraLarge=RoundedCornerShape(24.dp)),
         content = content
     )
 }
