@@ -1124,8 +1124,13 @@ class TradingRepository @Inject constructor(
         }
     }
 
+    private val singleApiModePrefs by lazy {
+        appContext.getSharedPreferences("single_api_mode_v9062",Context.MODE_PRIVATE)
+    }
+    fun betaResearchEnabled(): Boolean = singleApiModePrefs.getBoolean("beta_opt_in",false)
+    private fun betaRoutingConfigured():Boolean = betaResearchEnabled() && secretStore.hasBetaCredentials()
     fun betaCredentialsConfigured(): Boolean = secretStore.hasBetaCredentials()
-    fun betaResearchAuthenticated(): Boolean = secretStore.hasBetaCredentials() &&
+    fun betaResearchAuthenticated(): Boolean = betaRoutingConfigured() &&
         !betaSessionInvalid && !secretStore.getBetaAccessToken().isNullOrBlank()
 
     /** Beta is research-only. Credentials never enter Alpha's token, orders or inventory. */
@@ -1174,10 +1179,22 @@ class TradingRepository @Inject constructor(
         secretStore.putBetaUcc(ucc)
         cachedBetaResearchToken = token
         betaSessionInvalid = false
+        singleApiModePrefs.edit().putBoolean("beta_opt_in",true).apply()
         auditLogger.log("BETA_RESEARCH", "AUTHENTICATED_READ_ONLY", mapOf(
             "ucc_present" to true, "alpha_ip_unchanged" to true, "orders_permitted" to false
         ))
         return "Beta authenticated for market-data research only; Alpha retains all orders"
+    }
+
+    /** User selects Alpha-only; never mutate Alpha credentials or any order/GTT. */
+    suspend fun disableBetaResearch() {
+        singleApiModePrefs.edit().putBoolean("beta_opt_in",false).apply()
+        betaSessionInvalid=true
+        cachedBetaResearchToken=null
+        secretStore.clearBetaAccessToken()
+        auditLogger.logAsync("API_MODE","ALPHA_ONLY_SELECTED_V9062",mapOf(
+            "beta_opt_in" to false,"alpha_credentials_unchanged" to true,
+            "existing_broker_protection_unchanged" to true))
     }
 
     /**
@@ -1186,7 +1203,7 @@ class TradingRepository @Inject constructor(
      * Alpha-only Fixed; no automatic Beta login or Alpha order-token borrowing.
      */
     private suspend fun fixedBetaMarketTokenOrNull(): String? {
-        if (!secretStore.hasBetaCredentials() || betaSessionInvalid) return null
+        if (!betaRoutingConfigured() || betaSessionInvalid) return null
         val betaToken = secretStore.getBetaAccessToken()?.takeIf { it.isNotBlank() } ?: return null
         val betaUcc = secretStore.getBetaUcc()?.takeIf { it.isNotBlank() } ?: return null
         val alphaUcc = preferences.settings.first().brokerUcc
@@ -1210,14 +1227,14 @@ class TradingRepository @Inject constructor(
     )
 
     private suspend fun forecastMarketToken(): String? {
-        if (!secretStore.hasBetaCredentials()) return ensureToken() // compatibility until Beta configured
+        if (!betaRoutingConfigured()) return ensureToken() // compatibility until Beta configured
         if (betaSessionInvalid) return null
         val token = cachedBetaResearchToken ?: secretStore.getBetaAccessToken()
         if (!token.isNullOrBlank()) cachedBetaResearchToken = token
         return token
     }
 
-    private fun forecastUsesBeta(token: String): Boolean = secretStore.hasBetaCredentials() &&
+    private fun forecastUsesBeta(token: String): Boolean = betaRoutingConfigured() &&
         cachedBetaResearchToken == token && !betaSessionInvalid
 
     private suspend fun <T> betaMarketRead(
@@ -1228,8 +1245,13 @@ class TradingRepository @Inject constructor(
         alphaCall: suspend () -> T,
         betaCall: suspend () -> T
     ): T {
+        if(!betaResearchEnabled()){
+            require(com.multify.traderpro.engine.SingleApiCapacityPolicy.alphaTokenMatches(
+                token,secretStore.getAccessToken())) {"Alpha-only research requires current Alpha token"}
+            return alphaCall()
+        }
         val tokenIsBeta = cachedBetaResearchToken == token || secretStore.getBetaAccessToken() == token
-        if (tokenIsBeta || secretStore.hasBetaCredentials()) {
+        if (tokenIsBeta || betaRoutingConfigured()) {
             if (!forecastUsesBeta(token)) {
                 auditLogger.logAsync("BETA_RESEARCH", "REQUEST_SKIPPED_SESSION_INVALID", mapOf(
                     "category" to type.name, "alpha_fallback" to false
@@ -3185,7 +3207,7 @@ class TradingRepository @Inject constructor(
         return false
         @Suppress("UNREACHABLE_CODE")
         if (postFixedOpportunity) forecastPostFixedOpportunity = true
-        if (secretStore.hasBetaCredentials() && fixedScanDeferredBroker &&
+        if (betaRoutingConfigured() && fixedScanDeferredBroker &&
             !fixedApiPriorityRequested && !marketCriticalTradeInFlight &&
             millisUntilNextFixedScan() <= forecastFixedGuardMs()) {
             auditLogger.logAsync("FORECAST_RESEARCH", "BETA_FIXED_COOLDOWN_RESEARCH_ALLOWED", mapOf(
@@ -3202,9 +3224,9 @@ class TradingRepository @Inject constructor(
         // With separate Beta credentials the long research scan is allowed its own mutex;
         // it no longer holds Fixed's scan mutex across Beta HTTP waits. New candidate
         // requests still yield to Fixed and SELL in the existing capacity guards.
-        val researchMutex = if (secretStore.hasBetaCredentials()) betaForecastCycleMutex else scanApiCycleMutex
+        val researchMutex = if (betaRoutingConfigured()) betaForecastCycleMutex else scanApiCycleMutex
         if (!researchMutex.tryLock()) {
-            logForecastCapacitySkip(if (secretStore.hasBetaCredentials()) "BETA_FORECAST_BUSY" else "SHARED_SCAN_MUTEX_BUSY")
+            logForecastCapacitySkip(if (betaRoutingConfigured()) "BETA_FORECAST_BUSY" else "SHARED_SCAN_MUTEX_BUSY")
             forecastPostFixedOpportunity = false
             return false
         }
@@ -3256,7 +3278,7 @@ class TradingRepository @Inject constructor(
      * Beta uses independent credentials and remains unaffected by Alpha cooldowns.
      */
     fun forecastBrokerCooldownRemainingMs(): Long {
-        if (secretStore.hasBetaCredentials()) return 0L
+        if (betaRoutingConfigured()) return 0L
         val status = recoveryGate.status()
         if (status.reconnectRequired) return 30_000L
         val now = System.currentTimeMillis()
@@ -3296,11 +3318,11 @@ class TradingRepository @Inject constructor(
     }.isSuccess
 
     private fun forecastFixedGuardMs(): Long =
-        if (secretStore.hasBetaCredentials()) BETA_FORECAST_FIXED_GUARD_MS else 35_000L
+        if (betaRoutingConfigured()) BETA_FORECAST_FIXED_GUARD_MS else 35_000L
 
     private fun forecastMarketCapacityAvailable(): Boolean {
         if (marketCriticalTradeInFlight) return false
-        if (secretStore.hasBetaCredentials()) {
+        if (betaRoutingConfigured()) {
             // Beta uses a separate credential, quota, and mutex. Permit a bounded research
             // tranche during an Alpha Fixed scan instead of starving Forecast for the whole cycle.
             return betaResearchAuthenticated() && ForecastBetaPriorityPolicy.canResearch(
@@ -3682,7 +3704,7 @@ class TradingRepository @Inject constructor(
         // v7.9.4: partial Forecast work must not be thrown away whenever Fixed starts.
         // Evaluate fresh quotes/candles, one bounded tranche per opportunistic cycle.
         // Any qualified/watching candidates are captured this cycle for after-market research.
-        val betaConcurrentWithFixed = secretStore.hasBetaCredentials() && fixedApiPriorityRequested
+        val betaConcurrentWithFixed = betaRoutingConfigured() && fixedApiPriorityRequested
         val normalTrancheSize = ForecastResearchWindowPolicy.trancheSize(
             forecastBoostActive(), forecastPostFixedOpportunity, FORECAST_EVALUATION_TRANCHE_SIZE
         )
@@ -3697,7 +3719,7 @@ class TradingRepository @Inject constructor(
         val priceSnapshot = fixedMarketDiscoveryStateStore.load(today)
         for (symbol in tranche) {
             if (marketCriticalTradeInFlight ||
-                (fixedApiPriorityRequested && !secretStore.hasBetaCredentials()) ||
+                (fixedApiPriorityRequested && !betaRoutingConfigured()) ||
                 !forecastMarketCapacityAvailable()
             ) {
                 auditLogger.log("FORECAST", "EVALUATION_PAUSED_FOR_FIXED", mapOf(
@@ -4035,7 +4057,7 @@ class TradingRepository @Inject constructor(
                 .filter { it.quality.tier != "PRIMARY" }.map { it.quality.reason.take(150) }
                 .take(6).toList(),
             "production_quality_relaxed" to false,
-            "research_account" to if (secretStore.hasBetaCredentials()) "BETA" else "ALPHA"
+            "research_account" to if (betaRoutingConfigured()) "BETA" else "ALPHA"
         ))
         val capturedResearchDates = learningDao.forecastResearchDates()
             .filter { it >= V7_RESEARCH_COHORT_START_DATE }
@@ -5231,7 +5253,7 @@ class TradingRepository @Inject constructor(
         // Beta becomes the primary read-only LIVE research lane regardless of
         // Fixed Auto Buy toggle. Alpha retains exclusive execution and a small
         // optional research share ONLY with independent spare LIVE capacity.
-        val initialBetaGapMs = BetaResearchGate.latestLiveStatus().activeGapMs
+        val initialBetaGapMs = if(betaToken!=null) BetaResearchGate.latestLiveStatus().activeGapMs else 0L
         val alphaLiveReadyForResearch = runCatching {
             recoveryGate.checkRequestAllowed(GrowwApiUsageLedger.Category.LIVE_DATA)
         }.isSuccess
@@ -5244,7 +5266,7 @@ class TradingRepository @Inject constructor(
                 "new_requests" to 0,"partial_publication" to false,"alpha_protection_unchanged" to true))
             return PrecomputedFixedSweep(emptyMap(),1,true,System.currentTimeMillis(),0)
         }
-        auditLogger.logAsync("FIXED_DUAL_ACCOUNT", "BETA_FIRST_SWEEP_PLAN_V908", mapOf(
+        if(betaResearchEnabled()) auditLogger.logAsync("FIXED_DUAL_ACCOUNT", "BETA_FIRST_SWEEP_PLAN_V908", mapOf(
             "preferred_beta_ltp_slots" to chunks.indices.count { index ->
                 val status = BetaResearchGate.latestLiveStatus()
                 com.multify.traderpro.engine.FixedResearchCapacityPolicy
@@ -5263,6 +5285,16 @@ class TradingRepository @Inject constructor(
             "alpha_order_account_unchanged" to true,
             "broker_limits_unchanged" to true
         ))
+        if(!betaResearchEnabled()) {
+            val plan=com.multify.traderpro.engine.SingleApiCapacityPolicy.plan(master.size,
+                FIXED_V741_DETAILED_FORECAST_UNIVERSE_LIMIT,FIXED_V741_FORECAST_SCAN_INTERVAL_MS)
+            auditLogger.logAsync("API_MODE","ALPHA_ONLY_SWEEP_PLAN_V9062",mapOf(
+                "symbols" to master.size,"ltp_batches" to plan.batches,"candidate_limit" to plan.candidates,
+                "nominal_live_per_min" to plan.livePerMinute,"nominal_history_per_min" to plan.historyPerMinute,
+                "nominal_budget_fits" to plan.fitsNominalBudget,
+                "reserved_live_per_min" to GrowwApiBudgetPolicy.SELL_MONITOR_RESERVED_PER_MINUTE,
+                "advisory_only" to true,"beta_enabled" to false))
+        }
         if (com.multify.traderpro.engine.FixedBetaFirstResearchPolicy
                 .shouldDeferBetaOnlySweep(betaToken != null,
                     alphaLiveReadyForResearch, initialBetaGapMs)) {
@@ -5307,13 +5339,11 @@ class TradingRepository @Inject constructor(
             val results = FixedDiscoveryWindowScheduler.fetchOrdered(
                 chunks, windowStart
             ) { index, chunk ->
-                val betaStatus = BetaResearchGate.latestLiveStatus()
-                val betaAssigned = betaToken != null &&
+                val betaAssigned = betaToken != null && BetaResearchGate.latestLiveStatus().let { betaStatus ->
                     com.multify.traderpro.engine.FixedResearchCapacityPolicy
-                        .betaDiscoveryPreferred(index, true,
-                            betaStatus.rollingMinuteRemaining,
-                            betaStatus.fixedMinuteRemaining,
-                            betaStatus.activeGapMs)
+                        .betaDiscoveryPreferred(index,true,betaStatus.rollingMinuteRemaining,
+                            betaStatus.fixedMinuteRemaining,betaStatus.activeGapMs)
+                }
                 // Re-check the ACTUAL category cooldown immediately before the
                 // network call. A 429 in another concurrent Alpha batch should
                 // redirect subsequent read-only batches to healthy Beta, not
@@ -5431,7 +5461,10 @@ class TradingRepository @Inject constructor(
                         }
                     }
                 }
-                if (index + 1 < chunks.size) delay(FIXED_V741_DISCOVERY_BATCH_PACING_MS)
+                // Alpha's central governor already spaces the starts of every batch.
+                // Preserve legacy dual-mode pacing; in Alpha-only mode avoid sleeping
+                // after each response of a completed concurrent window.
+                if (betaResearchEnabled() && index + 1 < chunks.size) delay(FIXED_V741_DISCOVERY_BATCH_PACING_MS)
             }
             // Previously every Beta HTTP 429 immediately discarded the entire
             // full-market sweep, even if Alpha had enough independently admitted
@@ -5449,6 +5482,8 @@ class TradingRepository @Inject constructor(
                     "alpha_order_and_gtt_priority_unchanged" to true))
             }
             if (aborted) break
+            if(!betaResearchEnabled() && windowStart+FixedDiscoveryWindowScheduler.WINDOW_SIZE<chunks.size)
+                delay(FIXED_V741_DISCOVERY_BATCH_PACING_MS)
         }
         // Reconcile only failed *read-only* Beta batches. No extra discovery
         // sweeps, no parallel cross-account fallback and no order API calls.
@@ -6276,7 +6311,7 @@ class TradingRepository @Inject constructor(
             capturePrefs.edit().putString("last_univest_order_status", outcome).apply()
         }
         val token = runCatching { forecastMarketToken() }.getOrNull()
-        val betaConfigured = secretStore.hasBetaCredentials()
+        val betaConfigured = betaRoutingConfigured()
         if (token.isNullOrBlank() || (betaConfigured && !forecastUsesBeta(token))) {
             auditLogger.logAsync("FORECAST_UNIVEST", "RESEARCH_QUOTE_DEFERRED", mapOf(
                 "symbol" to signal.symbol, "type" to signal.type.name,
@@ -6445,7 +6480,7 @@ class TradingRepository @Inject constructor(
     }
 
     private suspend fun recoverUnivestExitPrices(token: String): Int {
-        if (!secretStore.hasBetaCredentials() || !forecastUsesBeta(token)) return 0
+        if (!betaRoutingConfigured() || !forecastUsesBeta(token)) return 0
         var count = 0
         for (record in forecastUnivestJournal.pendingExitPricing()) {
             val exit = record.exitNotificationAtMs ?: continue
@@ -6501,12 +6536,12 @@ class TradingRepository @Inject constructor(
         // This is Forecast research, not Multify order/execution tracking.
         // Use the same Beta-first token routing as normal Forecast scans and news evaluation.
         // If Beta is configured but unavailable, never borrow Alpha's market-data quota.
-        val researchAccount = if (secretStore.hasBetaCredentials()) "BETA" else "ALPHA_FALLBACK"
+        val researchAccount = if (betaRoutingConfigured()) "BETA" else "ALPHA_FALLBACK"
         val token = forecastMarketToken()
         if (token.isNullOrBlank() || (researchAccount == "BETA" && !forecastUsesBeta(token))) {
             auditLogger.log("MULTIFY_RESEARCH", "FEATURE_CAPTURE_SKIPPED_NO_RESEARCH_ACCOUNT", mapOf(
                 "event_id" to eventId, "symbol" to symbol,
-                "research_account" to researchAccount, "beta_configured" to secretStore.hasBetaCredentials(),
+                "research_account" to researchAccount, "beta_configured" to betaRoutingConfigured(),
                 "alpha_fallback_used" to false
             ))
             return
@@ -6539,7 +6574,7 @@ class TradingRepository @Inject constructor(
             "event_id" to eventId,
             "symbol" to symbol,
             "research_account" to researchAccount,
-            "beta_configured" to secretStore.hasBetaCredentials(),
+            "beta_configured" to betaRoutingConfigured(),
             "regime" to evaluation.regime,
             "directional_score" to evaluation.directionalScore,
             "confidence" to evaluation.confidence,
@@ -7106,7 +7141,7 @@ class TradingRepository @Inject constructor(
                 auditLogger.log("FORECAST_DISCOVERY", "YIELD_TO_FIXED_PRIORITY", mapOf("batch_index" to index,
                     "fixed_priority" to fixedApiPriorityRequested,
                     "fixed_deferred_for_broker" to fixedScanDeferredBroker,
-                    "beta_configured" to secretStore.hasBetaCredentials()))
+                    "beta_configured" to betaRoutingConfigured()))
                 break
             }
             val payload = fetchDiscoveryLtpBatch(token, chunks[index], index)
@@ -7362,7 +7397,7 @@ class TradingRepository @Inject constructor(
         if (!forecastMarketCapacityAvailable()) {
             throw ForecastPriorityYieldException()
         }
-        return if (secretStore.hasBetaCredentials()) block() else withFixedLiveDataSlot(block)
+        return if (betaRoutingConfigured()) block() else withFixedLiveDataSlot(block)
     }
 
     private suspend fun <T> withForecastHistoricalDataSlot(block: suspend () -> T): T {
@@ -7370,7 +7405,7 @@ class TradingRepository @Inject constructor(
         // Forecast utilization thresholds after that quote starved the matching 1m
         // candle request. Only check Fixed, SELL priority and the approaching guard;
         // actual network requests still pass the unmodified Groww rate governor.
-        val independentBeta = secretStore.hasBetaCredentials() && betaResearchAuthenticated()
+        val independentBeta = betaRoutingConfigured() && betaResearchAuthenticated()
         if (marketCriticalTradeInFlight ||
             (fixedApiPriorityRequested && !independentBeta) ||
             !ForecastBetaPriorityPolicy.canResearch(
@@ -7383,7 +7418,7 @@ class TradingRepository @Inject constructor(
             )) {
             throw ForecastPriorityYieldException()
         }
-        return if (secretStore.hasBetaCredentials()) block() else withFixedHistoricalDataSlot(block)
+        return if (betaRoutingConfigured()) block() else withFixedHistoricalDataSlot(block)
     }
 
     private suspend fun forecastEvaluation(symbol: String, token: String): StrategyEvaluation {
@@ -7463,7 +7498,7 @@ class TradingRepository @Inject constructor(
             auditLogger.logAsync("FORECAST_NEWS", "NO_BETA_MARKET_TOKEN_OR_FORECAST_TOKEN")
             return newlyCaptured
         }
-        val guard = if (secretStore.hasBetaCredentials()) betaForecastCycleMutex else scanApiCycleMutex
+        val guard = if (betaRoutingConfigured()) betaForecastCycleMutex else scanApiCycleMutex
         if (!guard.tryLock()) return newlyCaptured
         try {
             val cutoff = now.toLocalDate().atStartOfDay(INDIA).toInstant().toEpochMilli()
@@ -10669,7 +10704,7 @@ class TradingRepository @Inject constructor(
             }
             if (payload == null) {
                 auditLogger.log("FORECAST", "OUTCOME_BATCH_ERROR", mapOf(
-                    "account" to (if (secretStore.hasBetaCredentials()) "BETA" else "ALPHA"),
+                    "account" to (if (betaRoutingConfigured()) "BETA" else "ALPHA"),
                     "alpha_fallback" to false,
                     "batch_index" to index,
                     "symbols" to chunk,
@@ -14419,6 +14454,15 @@ class TradingRepository @Inject constructor(
                 val dailyShadowReview=File(appContext.filesDir,"daily_shadow_review_v1.json")
                 if(dailyShadowReview.isFile) addText("daily_shadow_review_v1.json",dailyShadowReview.readText())
                 add("settings.json", safeSettings)
+                add("single_api_mode_v9062.json",mapOf(
+                    "mode" to if(betaResearchEnabled())"OPTIONAL_DUAL_READ_ONLY" else "ALPHA_ONLY",
+                    "beta_credentials_configured" to betaCredentialsConfigured(),
+                    "beta_authenticated" to betaResearchAuthenticated(),
+                    "live_research_per_min" to GrowwApiBudgetPolicy.fixedLiveDataPerMinute(false),
+                    "live_protection_reserve_per_min" to GrowwApiBudgetPolicy.SELL_MONITOR_RESERVED_PER_MINUTE,
+                    "historical_per_min" to com.multify.traderpro.data.network.GrowwHistoricalThrottlePolicy.APP_PER_MINUTE,
+                    "fresh_execution_quote_required" to true,
+                    "fixed_contract_unchanged" to true,"streaming_enabled" to false))
                 add("signals.json", signals)
                 add("holdings.json", positions)
                 add("closed_long_trades.json", trades)

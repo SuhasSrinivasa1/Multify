@@ -37,6 +37,7 @@ data class TraderUiState(
     val researchScanning: Boolean = false,
     val loading: Boolean = false,
     val credentialsConfigured: Boolean = false,
+    val betaEnabled: Boolean = false,
     val betaConfigured: Boolean = false,
     val betaAuthenticated: Boolean = false,
     val brokerReconnectRequired: Boolean = false,
@@ -73,6 +74,7 @@ class TraderViewModel @Inject constructor(
             researchScanning = scanning,
             loading = r.loading,
             credentialsConfigured = repository.hasBrokerCredentials(),
+            betaEnabled = repository.betaResearchEnabled(),
             betaConfigured = repository.betaCredentialsConfigured(),
             betaAuthenticated = repository.betaResearchAuthenticated(),
             brokerReconnectRequired = repository.brokerReconnectRequired(),
@@ -264,6 +266,15 @@ class TraderViewModel @Inject constructor(
                 .onSuccess { remote.value = remote.value.copy(loading = false,
                     message = "Beta credentials encrypted; authenticate Beta separately", error = null) }
                 .onFailure { remote.value = remote.value.copy(loading = false, error = it.userMessage()) }
+        }
+    }
+
+    fun disableBetaResearch() {
+        viewModelScope.launch {
+            remote.value=remote.value.copy(loading=true,error=null,message=null)
+            runCatching { repository.disableBetaResearch() }
+                .onSuccess { remote.value=remote.value.copy(loading=false,message="Alpha-only mode selected; Beta disconnected",error=null) }
+                .onFailure { remote.value=remote.value.copy(loading=false,error=it.userMessage()) }
         }
     }
 

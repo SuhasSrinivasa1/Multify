@@ -281,6 +281,7 @@ private fun AccountStatusStrip(state: TraderUiState) {
         else -> "SETUP REQUIRED"
     }
     val betaStatus = when {
+        !state.betaEnabled -> "OFF · ALPHA ONLY"
         state.betaAuthenticated -> "READ-ONLY READY"
         state.betaConfigured -> "AUTH REQUIRED"
         else -> "OPTIONAL"
@@ -1209,8 +1210,8 @@ internal fun LiteSettingsScreen(
 
         LiteCard {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                SectionTitle("Beta · research account", "Read-only market data · never executes")
-                StatusPill(if (state.betaAuthenticated) "READ-ONLY READY" else if (state.betaConfigured) "VERIFY" else "OPTIONAL", if (state.betaAuthenticated) LiteTone.INFO else LiteTone.NEUTRAL)
+                SectionTitle("Optional Beta research", "Alpha-only by default · never executes")
+                StatusPill(if (!state.betaEnabled) "OFF" else if (state.betaAuthenticated) "READ-ONLY READY" else "VERIFY", if (state.betaAuthenticated) LiteTone.INFO else LiteTone.NEUTRAL)
             }
             OutlinedTextField(
                 betaKey, { betaKey = it },
@@ -1240,10 +1241,14 @@ internal fun LiteSettingsScreen(
                     onClick = vm::authenticateBeta,
                     enabled = state.betaConfigured && !state.loading,
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                ) { Text("Authenticate") }
+                ) { Text("Enable Beta") }
+            }
+            if(state.betaEnabled) {
+                OutlinedButton(onClick=vm::disableBetaResearch,enabled=!state.loading,
+                    modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) { Text("Use Alpha only") }
             }
             Text(
-                "Beta market-data and authentication endpoints only. BUY, SELL, GTT and inventory endpoints are blocked.",
+                "One Alpha key is sufficient. Enable Beta only by explicit authentication. Stop scanning before changing mode. Beta BUY, SELL, GTT and inventory endpoints are blocked.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
