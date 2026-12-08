@@ -130,12 +130,28 @@ class FixedLiteUiTest {
             }
         }
         compose.onNodeWithText("Fixed").assertIsDisplayed()
-        compose.onNodeWithText("Working Range").assertIsDisplayed()
-        compose.onNodeWithText("Manual").assertIsDisplayed()
-        compose.onNodeWithText("Working Range").performClick()
+        compose.onNodeWithText("Range").assertIsDisplayed()
+        compose.onNodeWithText("Trade").assertIsDisplayed()
+        compose.onNodeWithText("Range").performClick()
         compose.runOnIdle { assertEquals(LitePage.WORKING_RANGE, selected) }
-        compose.onNodeWithText("Manual").performClick()
+        compose.onNodeWithText("Trade").performClick()
         compose.runOnIdle { assertEquals(LitePage.MANUAL, selected) }
+        compose.onNodeWithText("Portfolio").performClick()
+        compose.runOnIdle { assertEquals(LitePage.PORTFOLIO, selected) }
+        compose.onNodeWithText("Research").performClick()
+        compose.runOnIdle { assertEquals(LitePage.RESEARCH, selected) }
+    }
+    @Test fun technicalDisclosureExpandsAndCollapses() {
+        compose.setContent {
+            MultifyTraderTheme(darkTheme=false) {
+                DisclosureSection("technical evidence") { androidx.compose.material3.Text("Detailed measure") }
+            }
+        }
+        assertEquals(0,compose.onAllNodesWithText("Detailed measure").fetchSemanticsNodes().size)
+        compose.onNodeWithText("Show technical evidence").performClick()
+        compose.onNodeWithText("Detailed measure").assertIsDisplayed()
+        compose.onNodeWithText("Hide technical evidence").performClick()
+        assertEquals(0,compose.onAllNodesWithText("Detailed measure").fetchSemanticsNodes().size)
     }
     @Test fun lowScreenerShowsOnlyLargeAndMidCapsInBothLookbacks() {
         val date = LocalDate.of(2026, 11, 20)

@@ -294,6 +294,11 @@ private fun AccountStatusStrip(state: TraderUiState) {
         if (state.settings.safetyHalt || state.dashboard?.halted == true) {
             AccountPill("TRADING", "SAFETY HALT", LiteTone.NEGATIVE)
         }
+        val unverified=state.dashboard?.positions.orEmpty().count{
+            it.quantity>0 && it.product.equals("CNC",true) &&
+                !GttProtectionReadinessPolicy.verified(it.smartOrderMode,it.smartOrderId,it.smartOrderStatus)
+        }
+        if(unverified>0)AccountPill("GTT","$unverified CHECK REQUIRED",LiteTone.NEGATIVE)
     }
 }
 
@@ -554,6 +559,36 @@ internal fun LiteFixedScreen(
             }
         }
 
+        item(key = "fixed-metrics") {
+            MetricPair(
+                { MetricTile("Recommendations", recommendations.size.toString(), "Published today", tone = if (recommendations.isNotEmpty()) LiteTone.INFO else LiteTone.NEUTRAL) },
+                { MetricTile("Open holdings", positions.size.toString(), "App-owned CNC positions", tone = if (positions.isEmpty()) LiteTone.NEUTRAL else LiteTone.INFO) }
+            )
+        }
+
+        item(key = "fixed-recommendations-title") {
+            SectionTitle("Fixed recommendations", recommendations.size.toString() + " published · daily totals retained")
+            if (recommendations.size > 20) TextButton(onClick = { showAllRecommendations = !showAllRecommendations }) {
+                Text(if (showAllRecommendations) "Show latest 20" else "Show all ${recommendations.size} recommendations")
+            }
+        }
+        if (recommendations.isEmpty()) {
+            item(key = "fixed-empty") {
+                EmptyStateCard(
+                    "No published recommendations",
+                    if (!state.settings.brokerAuthenticated || state.brokerReconnectRequired) "Connect Alpha and verify the registered static IP to enable market data."
+                    else "No qualifying PRIMARY has been published yet. WAITING is not a failed scan."
+                ) { Icon(Icons.Default.TrendingUp, contentDescription = null) }
+            }
+        } else {
+            items(visibleRecommendations, key = { "fixed-" + it.symbol + "-" + it.generatedAtMs }) { row ->
+                FixedRecommendationCard(
+                    row, onBuy, nowMs,
+                    state.settings.brokerAuthenticated && !state.brokerReconnectRequired && state.settings.staticIpMatched &&
+                        !state.settings.safetyHalt && dashboard?.halted != true
+                )
+            }
+        }
         item(key = "fixed-scan-performance") {
             LiteCard {
                 SectionTitle("Scan performance", "Last 30 completed · local logs only")
@@ -569,13 +604,6 @@ internal fun LiteFixedScreen(
             }
 
             }
-        }
-
-        item(key = "fixed-metrics") {
-            MetricPair(
-                { MetricTile("Recommendations", recommendations.size.toString(), "Published today", tone = if (recommendations.isNotEmpty()) LiteTone.INFO else LiteTone.NEUTRAL) },
-                { MetricTile("Open holdings", positions.size.toString(), "App-owned CNC positions", tone = if (positions.isEmpty()) LiteTone.NEUTRAL else LiteTone.INFO) }
-            )
         }
 
         item(key = "fixed-opening-watch") {
@@ -609,29 +637,7 @@ internal fun LiteFixedScreen(
             }
         }
 
-        item(key = "fixed-recommendations-title") {
-            SectionTitle("Fixed recommendations", recommendations.size.toString() + " published · daily totals retained")
-            if (recommendations.size > 20) TextButton(onClick = { showAllRecommendations = !showAllRecommendations }) {
-                Text(if (showAllRecommendations) "Show latest 20" else "Show all ${recommendations.size} recommendations")
-            }
-        }
-        if (recommendations.isEmpty()) {
-            item(key = "fixed-empty") {
-                EmptyStateCard(
-                    "No published recommendations",
-                    if (!state.settings.brokerAuthenticated || state.brokerReconnectRequired) "Connect Alpha and verify the registered static IP to enable market data."
-                    else "No qualifying PRIMARY has been published yet. WAITING is not a failed scan."
-                ) { Icon(Icons.Default.TrendingUp, contentDescription = null) }
-            }
-        } else {
-            items(visibleRecommendations, key = { "fixed-" + it.symbol + "-" + it.generatedAtMs }) { row ->
-                FixedRecommendationCard(
-                    row, onBuy, nowMs,
-                    state.settings.brokerAuthenticated && !state.brokerReconnectRequired && state.settings.staticIpMatched &&
-                        !state.settings.safetyHalt && dashboard?.halted != true
-                )
-            }
-        }
+
     }
 }
 
@@ -680,7 +686,8 @@ private fun FixedRecommendationCard(
             { MetricTile("Reference", rupees(row.entryPrice), "Original Fixed entry") },
             { MetricTile("Fixed target", rupees(row.targetPrice), "+" + pct(row.targetPct), tone = LiteTone.POSITIVE) }
         )
-            DisclosureSection("signal evidence",initiallyExpanded=false) {
+        Text("Published " + timeLabel(row.fixedActualPublishedAtMs ?: 0L),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        DisclosureSection("signal evidence",initiallyExpanded=false) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("Score " + fmt(row.score) + " · confidence " + fmt(row.confidence * 100.0) + "%", style = MaterialTheme.typography.labelSmall)
             Text("MFE " + pct(row.maxFavourablePct) + " · MAE " + pct(row.maxAdversePct), style = MaterialTheme.typography.labelSmall)
@@ -733,12 +740,14 @@ internal fun LiteManualScreen(state: TraderUiState, viewModel: TraderViewModel) 
     val istNow = java.time.ZonedDateTime.now(ZoneId.of("Asia/Kolkata"))
     val marketOpen = com.multify.traderpro.engine.MisIntradayLongPolicy.mayEnter(istNow)
     val shortWindow = ManualShortIntradayPolicy.mayOpen(istNow)
-    Column(
-        Modifier.fillMaxSize().testTag("manual-screen").padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+    LazyColumn(
+        Modifier.fillMaxSize().testTag("manual-screen"),
+        contentPadding=PaddingValues(16.dp),
+        verticalArrangement=Arrangement.spacedBy(12.dp)
     ) {
-        LiteCard {
+        item { LiteCard {
             SectionTitle("Manual", "Alpha · NSE CASH · operator-directed trades")
+            Text("MIS only · BUY opens long, SELL opens short",style=MaterialTheme.typography.bodyMedium)
             DisclosureSection("trade mechanics",initiallyExpanded=false) {
             Text("All new trades use Alpha MIS intraday positions: BUY opens a long; SELL opens a short. Both use the same existing Alpha budget; no delivery holdings are created.",
                 style = MaterialTheme.typography.bodySmall)
@@ -790,7 +799,8 @@ internal fun LiteManualScreen(state: TraderUiState, viewModel: TraderViewModel) 
                     style = MaterialTheme.typography.labelSmall)
             }
         }
-        if (manualLongs.isNotEmpty()) {
+        }
+        if (manualLongs.isNotEmpty()) { item {
             LiteCard {
                 SectionTitle("Alpha intraday long positions", "${manualLongs.size} open · MIS")
                 manualLongs.forEach { row ->
@@ -803,7 +813,8 @@ internal fun LiteManualScreen(state: TraderUiState, viewModel: TraderViewModel) 
                 }
             }
         }
-        if (shortState != null && shortState.unresolved()) {
+        }
+        if (shortState != null && shortState.unresolved()) { item {
             LiteCard {
                 SectionTitle("Alpha intraday short · " + shortState.symbol, shortState.state)
                 Text("MIS SHORT " + shortState.quantity + " shares · entry " +
@@ -817,7 +828,8 @@ internal fun LiteManualScreen(state: TraderUiState, viewModel: TraderViewModel) 
                 }
             }
         }
-        if (selected != null && activeSelection != null) {
+        }
+        if (selected != null && activeSelection != null) { item {
             LiteCard {
                 Text("Selected: " + activeSelection.companyName,
                     style = MaterialTheme.typography.titleMedium,
@@ -861,20 +873,20 @@ internal fun LiteManualScreen(state: TraderUiState, viewModel: TraderViewModel) 
                 }
             }
         }
-        if (query.isBlank()) {
+        }
+        if (query.isBlank()) { item {
             Text("Enter a company name to see all locally indexed NSE matches.",
                 style = MaterialTheme.typography.bodyMedium)
-        } else if (!ready) {
+        } } else if (!ready) { item {
             Text("NSE master is unavailable. Sync before choosing a stock; no order is permitted from an incomplete list.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error)
-        } else if (matches.isEmpty()) {
+        } } else if (matches.isEmpty()) { item {
             Text("No matching NSE CASH equity in the weekly list.",
                 style = MaterialTheme.typography.bodySmall)
-        } else {
-            Text("${matches.size} matching NSE listing(s) · select one",
-                style = MaterialTheme.typography.labelMedium)
-            LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f).testTag("manual-match-list")) {
+        } } else {
+            item { Text("${matches.size} matching NSE listing(s) · select one",
+                style = MaterialTheme.typography.labelMedium,modifier=Modifier.testTag("manual-match-list")) }
                 items(matches, key = { it.symbol }) { stock ->
                     Surface(
                         onClick = { selected = stock.symbol },
@@ -894,7 +906,6 @@ internal fun LiteManualScreen(state: TraderUiState, viewModel: TraderViewModel) 
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
-            }
         }
     }
     shortConfirmSymbol?.let { symbol ->
@@ -995,7 +1006,8 @@ private fun WorkingRangeCard(row: WorkingRangeRecommendationDto) {
             Text("Target +" + pct(row.targetPct), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
             Text("Drift " + pct(row.driftFromFirstQualifiedPct), style = MaterialTheme.typography.labelMedium)
         }
-            DisclosureSection("technical evidence",initiallyExpanded=false) {
+        Text(row.sampledOutcomeNote,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        DisclosureSection("technical evidence",initiallyExpanded=false) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("RSI " + num(row.rsi) + " · RVOL " + num(row.rvol), style = MaterialTheme.typography.bodySmall)
             Text("VWAP " + num(row.vwapExtensionAtr) + " ATR", style = MaterialTheme.typography.bodySmall)
@@ -1170,6 +1182,7 @@ internal fun LiteSettingsScreen(
                 SectionTitle("Alpha · execution account", "Groww credentials encrypted on device")
                 StatusPill(if (alphaReady) "READY" else if (state.credentialsConfigured) "VERIFY" else "SETUP", if (alphaReady) LiteTone.POSITIVE else LiteTone.WARNING)
             }
+            Text("Budget ₹"+state.settings.holdingBudgetRupees+" per order",style=MaterialTheme.typography.bodyMedium)
             DisclosureSection("Alpha credentials and budget",initiallyExpanded=!alphaReady) {
             OutlinedTextField(
                 alphaKey, { alphaKey = it },
@@ -1277,6 +1290,7 @@ internal fun LiteSettingsScreen(
 
         LiteCard {
             SectionTitle("Portfolio limits", "Execution guardrails")
+            Text("Capital ₹"+state.settings.maxTotalCapitalRupees+" · "+state.settings.maxConcurrentHoldings+" holdings",style=MaterialTheme.typography.bodyMedium)
             DisclosureSection("portfolio limits",initiallyExpanded=false) {
             OutlinedTextField(
                 capital, { capital = it },

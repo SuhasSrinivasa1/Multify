@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.multify.traderpro.ui.screens
 
 import androidx.compose.foundation.layout.*
@@ -72,30 +74,31 @@ private fun InstitutionalDisclosuresContent(state:TraderUiState,onRefresh:()->Un
                 if(side=="SELL") Button(onClick={side="SELL"},modifier=Modifier.weight(1f).testTag("institutional-sells")){Text("Sells")}
                 else OutlinedButton(onClick={side="SELL"},modifier=Modifier.weight(1f).testTag("institutional-sells")){Text("Sells")}
             }
+            Text("${filter.replace('_',' ')} · ${source.replace('_',' ')} · ${days} sessions · ${sector.ifBlank{"All sectors"}}",style=MaterialTheme.typography.labelMedium)
             DisclosureSection("investor, source and period filters",initiallyExpanded=false) {
-            Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
                 FilterChip(selected=filter=="OWNERSHIP",onClick={filter="OWNERSHIP"},label={Text("All verified owners")})
                 FilterChip(selected=filter=="MF",onClick={filter="MF"},label={Text("Mutual funds")})
             }
-            Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
                 FilterChip(selected=filter=="PROMOTER",onClick={filter="PROMOTER"},label={Text("Promoters")})
                 FilterChip(selected=filter=="DISCLOSED",onClick={filter="DISCLOSED"},label={Text("All disclosures")})
                 FilterChip(selected=filter=="UNCLASSIFIED",onClick={filter="UNCLASSIFIED"},label={Text("Unclassified")})
             }
-            Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
                 FilterChip(selected=filter=="ALL",onClick={filter="ALL"},label={Text("Verified FII+DII")})
                 FilterChip(selected=filter=="FII",onClick={filter="FII"},label={Text("FII")})
                 FilterChip(selected=filter=="DII",onClick={filter="DII"},label={Text("Other DII")})
             }
-            Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
                 FilterChip(selected=source=="COMBINED",onClick={source="COMBINED"},label={Text("Combined")})
                 FilterChip(selected=source=="PROMOTER",onClick={source="PROMOTER"},label={Text("PIT filings")})
             }
-            Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
                 FilterChip(selected=source=="BULK",onClick={source="BULK"},label={Text("Bulk deals")})
                 FilterChip(selected=source=="BLOCK",onClick={source="BLOCK"},label={Text("Block deals")})
             }
-            Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
                 for(n in listOf(1,5,10,30)){
                     FilterChip(selected=days==n,onClick={days=n},label={Text("${n}D")})
                 }
@@ -111,6 +114,8 @@ private fun InstitutionalDisclosuresContent(state:TraderUiState,onRefresh:()->Un
 
             }
             OutlinedButton(onClick=onRefresh,enabled=!state.researchScanning,modifier=Modifier.fillMaxWidth()){Text(if(state.researchScanning)"Refreshing…" else "Refresh disclosures")}
+            Text("Through ${ranked.through.ifBlank{"unavailable"}} · partial published disclosures, not live institutional flows",style=MaterialTheme.typography.bodySmall)
+            if(report!=null && report.day!=state.equityResearch.latestDay) Text("Older cached disclosure",color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
             DisclosureSection("disclosure coverage and hourly data",initiallyExpanded=false) {
             Text("Window: ${ranked.requested} sessions · through ${ranked.through.ifBlank{"unknown"}} · dated reports by source: ${ranked.sourceCoverage.entries.joinToString { it.key+": "+it.value }}. Missing reports are not zero-flow days.",style=MaterialTheme.typography.bodySmall)
             Text("Bulk trade date: ${snapshot.bulk?.day?:"unavailable"} · block trade date: ${snapshot.block?.day?:"unavailable"} · latest parsed promoter filing: ${snapshot.promoter?.day?:"unavailable"}. Promoter filing date can differ from transaction date.",style=MaterialTheme.typography.labelSmall)

@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.multify.traderpro.ui.screens
 
 import androidx.compose.foundation.layout.*
@@ -52,12 +54,12 @@ internal fun LargeCapResearchScreen(state: TraderUiState, onRefresh: () -> Unit)
     ) {
         item {
             ResearchNotice("LARGE · ALL MARKET-CAP RESEARCH", "Research only · cash shares · Fixed is unchanged")
-            Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
                 FilterChip(selected=capFilter=="ALL",onClick={capFilter="ALL"},label={Text("All")})
                 FilterChip(selected=capFilter=="LARGE_CAP",onClick={capFilter="LARGE_CAP"},label={Text("Large")})
                 FilterChip(selected=capFilter=="MID_CAP",onClick={capFilter="MID_CAP"},label={Text("Mid")})
             }
-            Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
                 FilterChip(selected=capFilter=="SMALL_CAP",onClick={capFilter="SMALL_CAP"},label={Text("Small")})
                 FilterChip(selected=capFilter=="UNCLASSIFIED",onClick={capFilter="UNCLASSIFIED"},label={Text("Unclassified")})
             }
@@ -66,6 +68,8 @@ internal fun LargeCapResearchScreen(state: TraderUiState, onRefresh: () -> Unit)
             Spacer(Modifier.height(8.dp))
             Text("Intraday momentum + multi-day swing opportunities",style=MaterialTheme.typography.titleMedium)
             Text("Swing: EOD trend watch for the next session. Intraday: fresh Fixed-sweep strength during the session. Nonqualifying stocks are monitored internally but hidden.",style=MaterialTheme.typography.bodySmall)
+            Text("EOD ${r.latestDay.ifBlank{"not loaded"}} · ${r.completedDays} sessions",style=MaterialTheme.typography.bodySmall)
+            if(r.lastError.isNotBlank())Text("Archive: "+r.lastError,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error)
             DisclosureSection("market context and archive details",initiallyExpanded=false) {
             Text("Universe: ${r.memberSource} · ${r.largeCaps.size} stocks with usable EOD history",
                 style=MaterialTheme.typography.bodySmall)
@@ -263,11 +267,11 @@ internal fun SixMonthLowResearchScreen(state: TraderUiState, onScan: (Int) -> Un
                 FilterChip(selected=!isThree,onClick={selectedMonths=6},
                     label={Text("6M")},modifier=Modifier.testTag("low-range-6m"))
             }
-            Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 FilterChip(selected=lowMode=="NEAR",onClick={lowMode="NEAR"},label={Text("Near lows")})
                 FilterChip(selected=lowMode=="BREAKDOWN",onClick={lowMode="BREAKDOWN"},label={Text("Breakdown")})
             }
-            Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 FilterChip(selected=lowMode=="SINGLE",onClick={lowMode="SINGLE"},label={Text("1 rebound · shadow")})
                 FilterChip(selected=lowMode=="STRICT",onClick={lowMode="STRICT"},label={Text("2+ rebounds")})
             }
@@ -363,11 +367,11 @@ internal fun SixMonthLowResearchScreen(state: TraderUiState, onScan: (Int) -> Un
                 style=MaterialTheme.typography.bodySmall)
             if(research.marketCapClassificationCount==0)
                 Text("Classification asset unavailable — no size is guessed.",color=MaterialTheme.colorScheme.error)
-            Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 FilterChip(selected=capFilter=="ALL",onClick={capFilter="ALL"},label={Text("All ${if(scanFresh)categoryRows.size.toString() else "—"}")},modifier=Modifier.testTag("low-cap-all"))
                 FilterChip(selected=capFilter=="LARGE_CAP",onClick={capFilter="LARGE_CAP"},label={Text("Large ${countLabel("LARGE_CAP")}")},modifier=Modifier.testTag("low-cap-large"))
             }
-            Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 FilterChip(selected=capFilter=="MID_CAP",onClick={capFilter="MID_CAP"},label={Text("Mid ${countLabel("MID_CAP")}")},modifier=Modifier.testTag("low-cap-mid"))
                 FilterChip(selected=capFilter=="SMALL_CAP",onClick={capFilter="SMALL_CAP"},label={Text("Small ${countLabel("SMALL_CAP")}")},modifier=Modifier.testTag("low-cap-small"))
             }

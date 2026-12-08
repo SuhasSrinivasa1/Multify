@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.multify.traderpro.ui.screens
 
 import android.content.Context
@@ -36,12 +38,13 @@ internal fun LiveNewsScreen(viewModel:TraderViewModel) {
             Text("Live news intelligence",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
             Text("Exchange announcements · no automatic orders · market-hour alerts")
             Text("Last poll: "+stamp(s?.lastPollMs?.takeIf{it>0}),style=MaterialTheme.typography.labelSmall)
+            Text("Coverage may be incomplete · prices are not forecasts",style=MaterialTheme.typography.labelMedium)
             DisclosureSection("feed health",initiallyExpanded=false) {
             Text(s?.sourceStatus?:"Waiting for engine",style=MaterialTheme.typography.bodySmall)
             Text("BSE source availability and issuer mapping require live validation. Missing feeds are not zero news. Reported percentages are not price forecasts.",style=MaterialTheme.typography.bodySmall)
 
             }
-            Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp)){
                 for(c in listOf("ALL","POSITIVE","NEGATIVE","MIXED"))FilterChip(selected=filter==c,onClick={filter=c},label={Text(c.lowercase().replaceFirstChar{it.uppercase()})})
             }
         }
@@ -97,6 +100,7 @@ internal fun PortfolioIntelligenceScreen(viewModel:TraderViewModel){
             Text("Portfolio intelligence",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
             Text("SHADOW / PAPER RESEARCH ONLY",color=MaterialTheme.colorScheme.error,fontWeight=FontWeight.Bold)
             Text("No real orders, no broker GTT changes. Paper quantities and sampled prices are not actual fills.")
+            Text("Shared research budget "+(preview?.budget?.let{money(it)}?:"Unavailable"),style=MaterialTheme.typography.titleMedium)
             DisclosureSection("paper averaging budget",initiallyExpanded=false) {
             OutlinedTextField(value=step,onValueChange={step=it;saved=false},label={Text("Maximum per averaging step (₹)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth())
             Text("Same budget for upward and downward research. 0.5% illustrative fee reserve; fresh cash and portfolio caps not verified here.")
@@ -109,7 +113,7 @@ internal fun PortfolioIntelligenceScreen(viewModel:TraderViewModel){
             Text("Paper profit milestones +10% steps; 33% remaining. After observed +20%: peak minus 5/8/10 points, non-loosening. Adoption skips earlier milestones.")
 
             }
-            Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp)){
                 for(c in listOf("ALL","UP","DOWN","TRAIL"))FilterChip(selected=filter==c,onClick={filter=c},label={Text(c)})
             }
         }
