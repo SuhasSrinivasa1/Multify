@@ -1062,8 +1062,17 @@ internal fun LiteAveragesScreen(state: TraderUiState) {
         }
         MetricPair(
             { MetricTile("Trail arm", pct(stats?.armHitRatePct), (stats?.armHits ?: 0).toString() + " / " + observed + " observed", tone = LiteTone.INFO) },
-            { MetricTile("Full target", pct(stats?.fullTargetHitRatePct), (stats?.fullTargetHits ?: 0).toString() + " / " + observed + " observed", tone = LiteTone.POSITIVE) }
+            { MetricTile("Target ever", pct(stats?.fullTargetHitRatePct), (stats?.fullTargetHits ?: 0).toString() + " / " + observed + " observed", tone = LiteTone.POSITIVE) }
         )
+        LiteCard {
+            SectionTitle("Sampled first-touch outcomes", "Recent Fixed chronology · separate from rolling target-ever")
+            val touch = state.dashboard?.fixedResearchSafety
+            val first = touch?.liveSampledTargetFirst ?: 0
+            val stop = touch?.liveSampledStopFirst ?: 0
+            val unresolved = touch?.liveSampledUnresolved ?: 0
+            Text("Target first $first · Stop first $stop · Unresolved $unresolved", style = MaterialTheme.typography.bodyMedium)
+            Text("Observed ordering only; not continuous prices, executable returns or broker-confirmed P&L.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         MetricPair(
             { MetricTile("Mean observed MFE", pct(stats?.rollingObservedAveragePct), "Rolling sampled average") },
             { MetricTile("Median MFE", pct(stats?.medianPct), "Observed distribution") }

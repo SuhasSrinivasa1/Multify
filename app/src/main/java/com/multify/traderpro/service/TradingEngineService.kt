@@ -594,7 +594,11 @@ class TradingEngineService : Service() {
                                 "Alpha static-IP verification is missing. Verify the registered IP in Settings before enabling live execution."
                             else
                                 "Alpha authentication is required. Open Phayra → Settings → Authenticate Alpha. New BUYs remain blocked until the broker session is verified."
-                            runCatching {
+                            val delivered = runCatching {
+                                check(manager.areNotificationsEnabled() &&
+                                    manager.getNotificationChannel(ALPHA_AUTH_CHANNEL_ID)?.importance != NotificationManager.IMPORTANCE_NONE) {
+                                    "Alpha reminder notifications disabled"
+                                }
                                 manager.notify(ALPHA_AUTH_REMINDER_NOTIFICATION_ID,
                                     NotificationCompat.Builder(this@TradingEngineService, ALPHA_AUTH_CHANNEL_ID)
                                         .setSmallIcon(R.drawable.ic_stat_trader)
@@ -608,15 +612,18 @@ class TradingEngineService : Service() {
                             }.onFailure {
                                 auditLogger.logAsync("AUTH", "PREMARKET_REMINDER_POST_FAILED",
                                     mapOf("reason" to it.javaClass.simpleName))
-                            }
-                            reminderPrefs.edit().putString("last_day", day).commit()
+                            }.isSuccess
+                            // Do not mark a failed or disabled notification as delivered.
+                            // Retry on the existing one-minute loop without broker requests.
+                            if (delivered) reminderPrefs.edit().putString("last_day", day).commit()
                             auditLogger.logAsync("AUTH", "PREMARKET_ALPHA_AUTH_REQUIRED", mapOf(
                                 "date_ist" to day,
                                 "reconnect_required" to recoveryGate.requiresReconnect(),
                                 "broker_authenticated_setting" to settings.brokerAuthenticated,
                                 "static_ip_matched" to settings.staticIpMatched,
                                 "new_buy_blocked_until_reauthenticated" to true,
-                                "automatic_totp_attempted" to false
+                                "automatic_totp_attempted" to false,
+                                "notification_posted" to delivered
                             ))
                         }
                     } else if (!authRequired) {

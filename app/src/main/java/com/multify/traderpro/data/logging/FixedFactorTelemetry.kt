@@ -16,6 +16,7 @@ import com.multify.traderpro.engine.FixedMomentumContinuationShadowPolicy
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.time.Instant
+import java.security.MessageDigest
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -39,6 +40,8 @@ class FixedFactorTelemetry @Inject constructor(@ApplicationContext context: Cont
     private val gson: Gson = GsonBuilder().serializeNulls().disableHtmlEscaping().create()
     private val dropped = AtomicLong(0)
     private val written = AtomicLong(0)
+    private val evictedRowsThisProcess = AtomicLong(0)
+    private val importedRowsThisProcess = AtomicLong(0)
     private val executor = ThreadPoolExecutor(
         1, 1, 0L, TimeUnit.MILLISECONDS, ArrayBlockingQueue(QUEUE_CAPACITY),
         { runnable -> Thread(runnable, "fixed-factor-shadow-writer").apply {
@@ -207,15 +210,62 @@ class FixedFactorTelemetry @Inject constructor(@ApplicationContext context: Cont
 
     /** User-initiated export may wait for the background queue; market scans never do. */
     fun appendExportEntry(zip: ZipOutputStream) {
-        runCatching { executor.submit {}.get(3, TimeUnit.SECONDS) }
+        val queueBarrierCompleted = runCatching { executor.submit {}.get(3, TimeUnit.SECONDS) }.isSuccess
+        val digest = MessageDigest.getInstance("SHA-256")
+        var rows = 0L
+        var bytes = 0L
+        var unterminatedFiles = 0
+        val metadata: Map<String, Any?>
         zip.putNextEntry(ZipEntry("fixed_factor_snapshots.jsonl"))
         synchronized(lock) {
-            for (i in ARCHIVE_COUNT downTo 1) {
-                val file = File(dir, "fixed_factor_snapshots.$i.jsonl")
-                if (file.exists()) file.inputStream().use { it.copyTo(zip) }
+            val files = (ARCHIVE_COUNT downTo 1).map {
+                File(dir, "fixed_factor_snapshots.$it.jsonl")
+            } + current
+            for (file in files.filter { it.exists() }) {
+                var last = -1
+                val buffer = ByteArray(64 * 1024)
+                file.inputStream().buffered().use { input ->
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n <= 0) break
+                        zip.write(buffer, 0, n)
+                        digest.update(buffer, 0, n)
+                        bytes += n.toLong()
+                        for (i in 0 until n) if (buffer[i] == 10.toByte()) rows++
+                        last = buffer[n - 1].toInt() and 255
+                    }
+                }
+                // An interrupted write may leave an unterminated record. Preserve
+                // it for diagnosis without fusing it with the next archive row.
+                if (last != -1 && last != 10) {
+                    zip.write(10)
+                    digest.update(10.toByte())
+                    rows++
+                    bytes++
+                    unterminatedFiles++
+                }
             }
-            if (current.exists()) current.inputStream().use { it.copyTo(zip) }
+            metadata = mapOf(
+                "schema" to "fixed_factor_export_evidence_v1",
+                "exported_jsonl_lines" to rows,
+                "exported_bytes" to bytes,
+                "sha256" to digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) },
+                "writer_rows_this_process" to written.get(),
+                "imported_rows_this_process" to importedRowsThisProcess.get(),
+                "evicted_rows_this_process" to evictedRowsThisProcess.get(),
+                "dropped_tasks_this_process" to dropped.get(),
+                "queue_barrier_completed" to queueBarrierCompleted,
+                "queued_tasks_at_snapshot" to executor.queue.size,
+                "unterminated_source_files" to unterminatedFiles,
+                "retention_max_bytes_approx" to MAX_BYTES_PER_FILE * (ARCHIVE_COUNT + 1),
+                "retention_is_bounded" to true,
+                "writer_counter_is_not_export_row_count" to true,
+                "rows_may_include_prior_processes_and_restores" to true
+            )
         }
+        zip.closeEntry()
+        zip.putNextEntry(ZipEntry("fixed_factor_export_evidence.json"))
+        zip.write(gson.toJson(metadata).toByteArray(Charsets.UTF_8))
         zip.closeEntry()
     }
 
@@ -250,6 +300,7 @@ class FixedFactorTelemetry @Inject constructor(@ApplicationContext context: Cont
                 rotateIfNecessary((line.length + 1).toLong())
                 current.appendText(line + "\n")
                 added++
+                importedRowsThisProcess.incrementAndGet()
             }
         }
         return added
@@ -259,7 +310,12 @@ class FixedFactorTelemetry @Inject constructor(@ApplicationContext context: Cont
     fun writtenCount(): Long = written.get()
     private fun rotateIfNecessary(incoming: Long) {
         if (!current.exists() || current.length() + incoming <= MAX_BYTES_PER_FILE) return
-        File(dir, "fixed_factor_snapshots.$ARCHIVE_COUNT.jsonl").delete()
+        val oldest = File(dir, "fixed_factor_snapshots.$ARCHIVE_COUNT.jsonl")
+        if (oldest.exists()) {
+            val oldRows = oldest.bufferedReader().useLines { it.count().toLong() }
+            check(oldest.delete()) { "Cannot rotate oldest factor evidence file" }
+            evictedRowsThisProcess.addAndGet(oldRows)
+        }
         for (i in ARCHIVE_COUNT - 1 downTo 1) {
             val old = File(dir, "fixed_factor_snapshots.$i.jsonl")
             if (old.exists()) old.renameTo(File(dir, "fixed_factor_snapshots.${i + 1}.jsonl"))
@@ -270,7 +326,7 @@ class FixedFactorTelemetry @Inject constructor(@ApplicationContext context: Cont
     companion object {
         private const val QUEUE_CAPACITY = 128
         private const val MAX_BYTES_PER_FILE = 12L * 1024L * 1024L
-        private const val ARCHIVE_COUNT = 2
+        private const val ARCHIVE_COUNT = 4
         private const val MAX_ROW_CHARS = 30_000
     }
 }
