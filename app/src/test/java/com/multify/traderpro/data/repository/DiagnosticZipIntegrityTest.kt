@@ -55,6 +55,26 @@ class DiagnosticZipIntegrityTest {
         }
     }
 
+    @Test
+    fun validatesFactorRowsAndDigestAgainstExactExportBytes() {
+        val rows = "{\"x\":1}\n{\"x\":2}\n"
+        val bytes = rows.toByteArray(Charsets.UTF_8)
+        val sha = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it.toInt() and 255) }
+        fun archive(count: Int) = createZip(mapOf(
+            "fixed_factor_snapshots.jsonl" to rows,
+            "fixed_factor_export_evidence.json" to
+                """{"schema":"fixed_factor_export_evidence_v1","exported_jsonl_lines":$count,"exported_bytes":${bytes.size},"sha256":"$sha"}""",
+            "export_manifest.json" to "{}"
+        ))
+        val good = archive(2)
+        val bad = archive(3)
+        try {
+            assertEquals(3, DiagnosticZipIntegrity.verify(good, 3).entries)
+            expectFailure { DiagnosticZipIntegrity.verify(bad, 3) }
+        } finally { good.delete(); bad.delete() }
+    }
+
     private fun createZip(entries: Map<String, String>): File {
         val file = File.createTempFile("phayra-valid-", ".zip")
         ZipOutputStream(FileOutputStream(file)).use { zip ->

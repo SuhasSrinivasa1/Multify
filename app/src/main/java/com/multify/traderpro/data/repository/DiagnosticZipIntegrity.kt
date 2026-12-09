@@ -1,6 +1,8 @@
 package com.multify.traderpro.data.repository
 
 import java.io.File
+import java.security.MessageDigest
+import com.google.gson.JsonParser
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -19,6 +21,9 @@ internal object DiagnosticZipIntegrity {
             val names = linkedSetOf<String>()
             var count = 0
             var totalBytes = 0L
+            var factorRows = 0L
+            var factorBytes = 0L
+            var factorHash: String? = null
             val entries = zip.entries()
             while (entries.hasMoreElements()) {
                 val entry = entries.nextElement()
@@ -27,6 +32,7 @@ internal object DiagnosticZipIntegrity {
                 if (entry.isDirectory) continue
                 val crc = CRC32()
                 var bytes = 0L
+                val factorDigest = if (entry.name == "fixed_factor_snapshots.jsonl") MessageDigest.getInstance("SHA-256") else null
                 zip.getInputStream(entry).use { input ->
                     val buffer = ByteArray(32 * 1024)
                     while (true) {
@@ -34,6 +40,10 @@ internal object DiagnosticZipIntegrity {
                         if (read < 0) break
                         if (read == 0) continue
                         crc.update(buffer, 0, read)
+                        if (factorDigest != null) {
+                            factorDigest.update(buffer, 0, read)
+                            for (i in 0 until read) if (buffer[i] == 10.toByte()) factorRows++
+                        }
                         bytes += read
                     }
                 }
@@ -43,7 +53,24 @@ internal object DiagnosticZipIntegrity {
                 if (entry.crc >= 0L) require(crc.value == entry.crc) {
                     "ZIP entry checksum mismatch: ${entry.name}"
                 }
+                if (factorDigest != null) {
+                    factorBytes = bytes
+                    factorHash = factorDigest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+                }
                 totalBytes += bytes
+            }
+            // Old research ZIPs predate this manifest and remain readable.
+            zip.getEntry("fixed_factor_export_evidence.json")?.let { evidenceEntry ->
+                require(evidenceEntry.size in 1L..65_536L) { "Invalid factor evidence metadata size" }
+                val evidence = zip.getInputStream(evidenceEntry).bufferedReader().use {
+                    JsonParser.parseReader(it).asJsonObject
+                }
+                require(factorHash != null && evidence.get("schema")?.asString == "fixed_factor_export_evidence_v1" &&
+                    evidence.get("exported_jsonl_lines")?.asLong == factorRows &&
+                    evidence.get("exported_bytes")?.asLong == factorBytes &&
+                    evidence.get("sha256")?.asString == factorHash) {
+                    "Fixed factor evidence count or checksum mismatch"
+                }
             }
             require(count > 0) { "Diagnostic ZIP contains no entries" }
             require(requiredEntry in names) { "Diagnostic ZIP is missing $requiredEntry" }
