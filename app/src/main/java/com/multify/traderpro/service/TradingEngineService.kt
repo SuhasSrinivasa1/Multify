@@ -466,6 +466,17 @@ class TradingEngineService : Service() {
                     // on closed days, not only while the app happens to run after 15:35.
                     // No replay during trading; Alpha orders/Fixed retain all priority.
                     // Forecast replay & backfill fully frozen. Preserve local records.
+                    // Discretionary real 5m shadow sampling only after the regular session,
+                    // using the existing bounded repository capacity and cooldown gates.
+                    // Never add this call to the market-hours Fixed or protection paths.
+                    if (!regularSession && now.dayOfWeek.value <= 5 &&
+                        now.toLocalTime() >= java.time.LocalTime.of(15, 35) &&
+                        now.toLocalTime() < java.time.LocalTime.of(18, 0) &&
+                        lastKnownManagedCount == 0 && lastManagedMonitorSucceeded &&
+                        nowMs - lastAfterHoursResearchAtMs >= AFTER_HOURS_RESEARCH_INTERVAL_MS) {
+                        lastAfterHoursResearchAtMs = nowMs
+                        repository.sampleFixedFiveMinuteShadow(now.hour * 4 + now.minute / 15, afterClose = true)
+                    }
                     updateForegroundNotification(
                         lastKnownManagedCount,
                         lastForecastOutcomeCount,

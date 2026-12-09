@@ -1942,7 +1942,7 @@ class TradingRepository @Inject constructor(
             historicalUnresolved = fixedHistoricalSummary.unresolved,
             liveSampledTargetFirst = fixedFirstTouches.count { it.firstTouch == "TARGET_OBSERVED_FIRST" },
             liveSampledStopFirst = fixedFirstTouches.count { it.firstTouch == "STOP_OBSERVED_FIRST" },
-            liveSampledUnresolved = fixedFirstTouches.count { it.firstTouch == "UNRESOLVED" }
+            liveSampledUnresolved = fixedFirstTouches.count { it.firstTouch !in setOf("TARGET_OBSERVED_FIRST", "STOP_OBSERVED_FIRST") }
         )
         val fixedRolling = fixedOutcomePerformanceStore.rolling()
         val fixedDaily = fixedOutcomePerformanceStore.today()
@@ -5772,8 +5772,7 @@ class TradingRepository @Inject constructor(
                 }?.let { symbol to it }
             }
             val candidate = if (candidates.isEmpty()) null
-                else candidates[if (afterClose) 0 else
-                    Math.floorMod(completedScanNumber, candidates.size)]
+                else candidates[Math.floorMod(completedScanNumber, candidates.size)]
             if (candidate == null) {
                 auditLogger.logAsync("FIXED_5M_SHADOW", "NO_FRESH_PRODUCTION_15M_REFERENCE")
                 return
@@ -14546,6 +14545,7 @@ class TradingRepository @Inject constructor(
                 add("fixed_auto_buy_orders.json", fixedAutoBuyOrders)
                 fixedFactorTelemetry.appendExportEntry(zip)
                 written("fixed_factor_snapshots.jsonl")
+                written("fixed_factor_export_evidence.json")
                 fixedMarketPathTelemetry.appendExportEntry(zip)
                 written("fixed_market_path.jsonl")
                 add("fixed_sampled_maturity_and_repeat_research.json",
