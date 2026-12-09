@@ -13,7 +13,7 @@ object ResearchEntryReferencePolicy {
     fun resolve(
         symbol: String, nowMs: Long, marketOpen: Boolean, pulsePrice: Double?, pulseAtMs: Long,
         eodPrice: Double?, eodDay: String, pullback: Double? = null,
-        eventPrice: Double? = null, eventAtMs: Long? = null, eventSeenAtMs: Long? = null
+        eventPrice: Double? = null, eventAtMs: Long? = null, eventSeenAtMs: Long? = null, preferEodPullback: Boolean = false
     ): Reference {
         if (symbol.isBlank() || symbol.contains(':') || nowMs <= 0L) return Reference(null, "No mapped NSE price")
         val today = Instant.ofEpochMilli(nowMs).atZone(india).toLocalDate()
@@ -21,14 +21,16 @@ object ResearchEntryReferencePolicy {
         val freshPulse = marketOpen && pulse != null && pulseAtMs > 0L &&
             nowMs-pulseAtMs in 0L..180_000L &&
             Instant.ofEpochMilli(pulseAtMs).atZone(india).toLocalDate()==today
-        if (freshPulse) return Reference(pulse, "Recent sweep · client observation, not a fill")
+        if (freshPulse && !preferEodPullback) return Reference(pulse, "Recent sweep · client observation, not a fill")
         val close = positive(eodPrice)
         val date = runCatching { LocalDate.parse(eodDay) }.getOrNull()
         if (close != null && date != null && ChronoUnit.DAYS.between(date,today) in 0L..7L &&
             !(marketOpen && date==today)) {
-            val support = positive(pullback)?.takeIf { it <= close }
+            val support = positive(pullback)?.takeIf { it <= close && (!freshPulse || pulse == null || it <= pulse) }
+            if (freshPulse && support==null) return Reference(pulse, "Recent sweep · client observation, not a fill")
             return Reference(support ?: close, if(support!=null) "EOD pullback watch · $eodDay" else "EOD watch reference · $eodDay")
         }
+        if (freshPulse) return Reference(pulse, "Recent sweep · client observation, not a fill")
         val event = positive(eventPrice)
         if(event!=null && eventAtMs!=null && eventSeenAtMs!=null && eventSeenAtMs>0L &&
             eventAtMs>=eventSeenAtMs && eventAtMs<=nowMs && eventAtMs-eventSeenAtMs<=300_000L)

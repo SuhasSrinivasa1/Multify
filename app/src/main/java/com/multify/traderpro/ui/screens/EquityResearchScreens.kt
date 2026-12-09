@@ -150,13 +150,9 @@ private fun LargeCapRow(r: LargeCapEquityObservation, label: String, eodDate: St
                 Text(label,style=MaterialTheme.typography.labelSmall,
                     color=MaterialTheme.colorScheme.primary)
             }
-            val zone = if (r.swingResearch && label == "SWING SHADOW")
-                SwingPullbackResearchPolicy.evaluate(r.close, r.ema20, r.ema50) else null
-            val reference = researchEntryReference(snapshot,r.symbol,preferPullback=label=="SWING SHADOW")
-            val entry=if(label=="SWING SHADOW") zone?.preferred?.takeIf{snapshot.latestDay==eodDate && reference.price!=null} ?: reference.price else reference.price
-            CompactTradePrices(entry, null, null)
-            Text(if (label=="SWING SHADOW" && zone?.distantPullback == true && entry==zone.preferred) "EOD pullback · do not chase · research only"
-                else reference.source+" · research only", style = MaterialTheme.typography.labelSmall)
+            val reference = researchEntryReference(snapshot,r.symbol,preferPullback=label=="SWING SHADOW",preferEodPullback=label=="SWING SHADOW")
+            CompactTradePrices(reference.price, null, null)
+            Text(reference.source+" · research only", style = MaterialTheme.typography.labelSmall)
             DisclosureSection("details", initiallyExpanded = false) {
             Text("${cap.replace('_',' ')} · ${r.sector.ifBlank{"sector unknown"}} · EOD ${price(r.close)}",style=MaterialTheme.typography.bodySmall)
             Text("5-day ${pc(r.fiveDayPct)} · 20-day ${pc(r.twentyDayPct)} · ${if(r.comparisonBasis=="SECTOR_PEERS")"sector peers" else "broad peers"} ${pc(r.sectorFiveDayPct)}",
