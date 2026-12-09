@@ -115,7 +115,9 @@ data class EquityResearchSnapshot(
     val singleReboundLearning3: List<AdaptiveLowResearchSummary> = emptyList(),
     val singleReboundLearning6: List<AdaptiveLowResearchSummary> = emptyList(),
     val lowDiscoveryReady3: Boolean = false,
-    val lowDiscoveryReady6: Boolean = false
+    val lowDiscoveryReady6: Boolean = false,
+    val entryEodCloses: Map<String, Double> = emptyMap(),
+    val entryPulsePrices: Map<String, Double> = emptyMap()
 )
 data class EquityEodRefreshProgress(
     val importedDays: Int,
@@ -1782,6 +1784,10 @@ class EquityEodResearchRepository @Inject constructor(
         val learning=largeWatchStore.learningSummaries()
         EquityResearchSnapshot(
             threeMonthLowRows=threeMonthRows,
+            entryEodCloses=if(latest.isBlank()) emptyMap() else sql.rawQuery("SELECT symbol,close FROM eod WHERE day=?",arrayOf(latest)).use { c ->
+                buildMap<String, Double> { while(c.moveToNext()) { val v=c.getDouble(1); if(v.isFinite() && v>0.0) put(c.getString(0),v) } }
+            },
+            entryPulsePrices=pulse,
             sixMonthLowRows=sixMonthRows,
             largeCaps=result,
             researchMarketCaps=researchCaps,

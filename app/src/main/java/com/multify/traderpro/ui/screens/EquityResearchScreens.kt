@@ -104,7 +104,7 @@ internal fun LargeCapResearchScreen(state: TraderUiState, onRefresh: () -> Unit)
             )
         }
         items(intraday, key={ "intraday_${it.symbol}" }) { row ->
-            LargeCapRow(row,"INTRADAY SHADOW",r.latestDay,r.largeWatchEvidence[row.symbol],r.researchMarketCaps[row.symbol]?:"UNCLASSIFIED")
+            LargeCapRow(row,"INTRADAY SHADOW",r.latestDay,r.largeWatchEvidence[row.symbol],r.researchMarketCaps[row.symbol]?:"UNCLASSIFIED",r)
         }
         item {
             Text("Swing watch · ${swing.size}",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
@@ -115,7 +115,7 @@ internal fun LargeCapResearchScreen(state: TraderUiState, onRefresh: () -> Unit)
             )
         }
         items(swing,key={"swing_${it.symbol}"}) { row ->
-            LargeCapRow(row,"SWING SHADOW",r.latestDay,r.largeWatchEvidence[row.symbol],r.researchMarketCaps[row.symbol]?:"UNCLASSIFIED")
+            LargeCapRow(row,"SWING SHADOW",r.latestDay,r.largeWatchEvidence[row.symbol],r.researchMarketCaps[row.symbol]?:"UNCLASSIFIED",r)
         }
         item {
             Text("Daily shadow-learning ledger",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
@@ -141,7 +141,7 @@ internal fun LargeCapResearchScreen(state: TraderUiState, onRefresh: () -> Unit)
 }
 
 @Composable
-private fun LargeCapRow(r: LargeCapEquityObservation, label: String, eodDate: String = "", evidence: LargeWatchEvidence? = null, cap: String = "UNCLASSIFIED") {
+private fun LargeCapRow(r: LargeCapEquityObservation, label: String, eodDate: String = "", evidence: LargeWatchEvidence? = null, cap: String = "UNCLASSIFIED", snapshot: EquityResearchSnapshot = EquityResearchSnapshot()) {
     var evidenceExpanded by rememberSaveable(r.symbol,label) { mutableStateOf(false) }
     Card(shape=MaterialTheme.shapes.large,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)) {
         Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -152,9 +152,11 @@ private fun LargeCapRow(r: LargeCapEquityObservation, label: String, eodDate: St
             }
             val zone = if (r.swingResearch && label == "SWING SHADOW")
                 SwingPullbackResearchPolicy.evaluate(r.close, r.ema20, r.ema50) else null
-            CompactTradePrices(zone?.preferred, null, null)
-            Text(if (zone?.distantPullback == true) "Research only · do not chase"
-                else "Research only · unconfirmed levels", style = MaterialTheme.typography.labelSmall)
+            val reference = researchEntryReference(snapshot,r.symbol,preferPullback=label=="SWING SHADOW")
+            val entry=if(label=="SWING SHADOW") zone?.preferred?.takeIf{snapshot.latestDay==eodDate && reference.price!=null} ?: reference.price else reference.price
+            CompactTradePrices(entry, null, null)
+            Text(if (label=="SWING SHADOW" && zone?.distantPullback == true && entry==zone.preferred) "EOD pullback · do not chase · research only"
+                else reference.source+" · research only", style = MaterialTheme.typography.labelSmall)
             DisclosureSection("details", initiallyExpanded = false) {
             Text("${cap.replace('_',' ')} · ${r.sector.ifBlank{"sector unknown"}} · EOD ${price(r.close)}",style=MaterialTheme.typography.bodySmall)
             Text("5-day ${pc(r.fiveDayPct)} · 20-day ${pc(r.twentyDayPct)} · ${if(r.comparisonBasis=="SECTOR_PEERS")"sector peers" else "broad peers"} ${pc(r.sectorFiveDayPct)}",
@@ -420,8 +422,9 @@ internal fun SixMonthLowResearchScreen(state: TraderUiState, onScan: (Int) -> Un
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                     Text(c.symbol,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
-                    CompactTradePrices(null, null, null)
-                    Text(if(c.distancePct<0)"Support breakdown · not a BUY" else "Watchlist only · no confirmed entry", style=MaterialTheme.typography.labelSmall)
+                    val reference=researchEntryReference(research,c.symbol)
+                    CompactTradePrices(reference.price, null, null)
+                    Text((if(c.distancePct<0)"Support breakdown · not a BUY" else "Watchlist only · no confirmed entry")+" · "+reference.source, style=MaterialTheme.typography.labelSmall)
                     DisclosureSection("details",initiallyExpanded=false) {
                     if(c.companyName.isNotBlank())Text(c.companyName,style=MaterialTheme.typography.bodySmall)
                     MarketCapBadge(c.marketCapCategory,null)

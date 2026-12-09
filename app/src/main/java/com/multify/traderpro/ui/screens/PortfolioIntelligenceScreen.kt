@@ -28,7 +28,7 @@ private fun money(v:Double)=String.format(Locale.US,"₹%,.2f",v)
 private fun stamp(v:Long?)=v?.let{Instant.ofEpochMilli(it).atZone(ZoneId.of("Asia/Kolkata")).toLocalDateTime().toString().replace('T',' ').take(16)+" IST"}?:"Unavailable"
 
 @Composable
-internal fun LiveNewsScreen(viewModel:TraderViewModel) {
+internal fun LiveNewsScreen(viewModel:TraderViewModel, research: com.multify.traderpro.data.repository.EquityResearchSnapshot = com.multify.traderpro.data.repository.EquityResearchSnapshot()) {
     var snapshot by remember{mutableStateOf<LiveNewsIntelligence.Snapshot?>(null)}
     var filter by rememberSaveable{mutableStateOf("ALL")}
     LaunchedEffect(viewModel){while(true){snapshot=viewModel.liveNewsSnapshot();delay(15_000L)}}
@@ -56,9 +56,12 @@ internal fun LiveNewsScreen(viewModel:TraderViewModel) {
                 Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                     val color=when(m.sentiment){"POSITIVE"->MaterialTheme.colorScheme.primary;"NEGATIVE"->MaterialTheme.colorScheme.error;else->MaterialTheme.colorScheme.onSurfaceVariant}
                     Text(row.symbol.ifBlank{"Unresolved issuer"}+" · "+m.sentiment,color=color,fontWeight=FontWeight.Bold)
-                    Text(row.headline,style=MaterialTheme.typography.titleSmall)
+                    val reference=researchEntryReference(research,row.symbol,preferPullback=m.sentiment=="POSITIVE",eventPrice=m.baseline,eventAtMs=m.baselineAtMs,eventSeenAtMs=row.firstSeenAtMs)
+                    CompactTradePrices(reference.price,null,null)
+                    Text(reference.source+" · news watch, not a BUY",style=MaterialTheme.typography.labelSmall)
+                    Text(row.headline,style=MaterialTheme.typography.bodySmall,maxLines=2)
+            DisclosureSection("details",initiallyExpanded=false) {
                     Text(row.source+" · "+stamp(row.publishedAtMs),style=MaterialTheme.typography.labelSmall)
-            DisclosureSection("news evidence",initiallyExpanded=false) {
                     Text(row.category+" · "+m.evidence.ifBlank{"No clear directional evidence"},style=MaterialTheme.typography.bodySmall)
                     if(m.reportedPercentages.isNotEmpty())Text("Reported percentages: "+m.reportedPercentages.joinToString{String.format(Locale.US,"%.2f%%",it)},style=MaterialTheme.typography.bodySmall)
                     Text("Catalysts 1h / 3h / 5h: "+m.cluster1h+" / "+m.cluster3h+" / "+m.cluster5h,style=MaterialTheme.typography.bodySmall)

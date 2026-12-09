@@ -27,7 +27,7 @@ internal fun InstitutionalResearchScreen(state:TraderUiState,onRefresh:()->Unit,
             FilterChip(selected=showNews,onClick={showNews=true},label={Text("Live news")})
         }
         Box(Modifier.weight(1f)){
-            if(showNews&&viewModel!=null)LiveNewsScreen(viewModel)
+            if(showNews&&viewModel!=null)LiveNewsScreen(viewModel,state.equityResearch)
             else InstitutionalDisclosuresContent(state,onRefresh)
         }
     }
@@ -159,9 +159,12 @@ private fun InstitutionalDisclosuresContent(state:TraderUiState,onRefresh:()->Un
             Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)){
                 Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                     Text("${index+1}. ${row.symbol}",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+                    val reference=researchEntryReference(state.equityResearch,row.symbol,preferPullback=side=="BUY")
+                    CompactTradePrices(reference.price,null,null)
+                    Text((if(row.net>0)"Net buy disclosure" else "Net sell disclosure · not a BUY")+" · "+reference.source,style=MaterialTheme.typography.labelSmall)
+            DisclosureSection("details",initiallyExpanded=false) {
                     if(row.company.isNotBlank())Text(row.company,style=MaterialTheme.typography.bodySmall)
-                    Text((if(row.net>0)"NET BUY +" else "NET SELL −")+crores(kotlin.math.abs(row.net)),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
-            DisclosureSection("transaction evidence",initiallyExpanded=false) {
+                    Text((if(row.net>0)"NET BUY +" else "NET SELL −")+crores(kotlin.math.abs(row.net)),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
                     Text("Gross selected side · verified FII ${crores(row.fiiSide)} · Other DII ${crores(row.diiSide)} · Mutual funds ${crores(row.mfSide)} · Promoters ${crores(row.promoterSide)} · Unclassified ${crores(((if(side=="BUY")row.grossBuy else row.grossSell)-row.fiiSide-row.diiSide-row.mfSide-row.promoterSide).coerceAtLeast(0.0))}",style=MaterialTheme.typography.bodySmall)
                     Text("Gross buys ${crores(row.grossBuy)} · gross sells ${crores(row.grossSell)} · net ${crores(row.net)}",style=MaterialTheme.typography.bodySmall)
                     Text("${String.format(Locale.US,"%,d",row.sideShares)} disclosed shares · ${row.investors.size} named clients · ${row.buyDays} buy dates · ${row.repeatedBuyers} repeated buyers",style=MaterialTheme.typography.bodySmall)
