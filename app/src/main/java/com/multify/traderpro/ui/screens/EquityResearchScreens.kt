@@ -150,6 +150,12 @@ private fun LargeCapRow(r: LargeCapEquityObservation, label: String, eodDate: St
                 Text(label,style=MaterialTheme.typography.labelSmall,
                     color=MaterialTheme.colorScheme.primary)
             }
+            val zone = if (r.swingResearch && label == "SWING SHADOW")
+                SwingPullbackResearchPolicy.evaluate(r.close, r.ema20, r.ema50) else null
+            CompactTradePrices(zone?.preferred, null, null)
+            Text(if (zone?.distantPullback == true) "Research only · do not chase"
+                else "Research only · unconfirmed levels", style = MaterialTheme.typography.labelSmall)
+            DisclosureSection("details", initiallyExpanded = false) {
             Text("${cap.replace('_',' ')} · ${r.sector.ifBlank{"sector unknown"}} · EOD ${price(r.close)}",style=MaterialTheme.typography.bodySmall)
             Text("5-day ${pc(r.fiveDayPct)} · 20-day ${pc(r.twentyDayPct)} · ${if(r.comparisonBasis=="SECTOR_PEERS")"sector peers" else "broad peers"} ${pc(r.sectorFiveDayPct)}",
                 style=MaterialTheme.typography.bodySmall)
@@ -193,6 +199,7 @@ private fun LargeCapRow(r: LargeCapEquityObservation, label: String, eodDate: St
                     Text("Based on ${eodDate.ifBlank { "latest saved EOD" }} close; requires a ${String.format(Locale.US,"%.2f%%",decline)} decline to the reference. ${if(zone.distantPullback)"EXTENDED — do not chase." else "Watch for a pullback."} A decline is not predicted; no buy until independently confirmed. A break below support may invalidate the setup.",
                         style=MaterialTheme.typography.labelSmall)
                 }
+            }
             }
         }
     }
@@ -413,6 +420,9 @@ internal fun SixMonthLowResearchScreen(state: TraderUiState, onScan: (Int) -> Un
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                     Text(c.symbol,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+                    CompactTradePrices(null, null, null)
+                    Text(if(c.distancePct<0)"Support breakdown · not a BUY" else "Watchlist only · no confirmed entry", style=MaterialTheme.typography.labelSmall)
+                    DisclosureSection("details",initiallyExpanded=false) {
                     if(c.companyName.isNotBlank())Text(c.companyName,style=MaterialTheme.typography.bodySmall)
                     MarketCapBadge(c.marketCapCategory,null)
                     Text("EOD ${price(c.close)} · ${c.day}",style=MaterialTheme.typography.bodyMedium)
@@ -421,6 +431,7 @@ internal fun SixMonthLowResearchScreen(state: TraderUiState, onScan: (Int) -> Un
                         color=if(c.distancePct<0)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
                     Text(if(c.distancePct<0)"SUPPORT BREAKDOWN — wait for fresh recovery evidence; not a BUY."
                         else "Watchlist only — wait for fresh price, volume and reversal evidence; no confirmed entry.",style=MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
         }
@@ -457,6 +468,9 @@ private fun AdaptiveLowOpportunityRow(c: com.multify.traderpro.engine.AdaptiveLo
         Column(Modifier.fillMaxWidth().padding(12.dp),
             verticalArrangement=Arrangement.spacedBy(5.dp)) {
             Text(c.symbol,fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleMedium)
+            CompactTradePrices(c.preferredEntry, null, null)
+            Text("Research only · no confirmed target or stop",style=MaterialTheme.typography.labelSmall)
+            DisclosureSection("details",initiallyExpanded=false) {
             if(singleShadow)Text("SINGLE-REBOUND SHADOW · not an executable BUY",style=MaterialTheme.typography.labelSmall)
             if(c.companyName.isNotBlank() && !c.companyName.equals(c.symbol,true))
                 Text(c.companyName,style=MaterialTheme.typography.bodySmall)
@@ -521,6 +535,7 @@ private fun AdaptiveLowOpportunityRow(c: com.multify.traderpro.engine.AdaptiveLo
                     "Historical observations include no contemporaneous verified fundamentals at prior lows. EOD high/low order, intraday fill prices, split adjustments and next-session direction are not inferred.",
                     style=MaterialTheme.typography.labelSmall
                 )
+            }
             }
         }
     }

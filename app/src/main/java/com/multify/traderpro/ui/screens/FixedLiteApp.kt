@@ -169,7 +169,7 @@ fun FixedLiteApp(viewModel: TraderViewModel = hiltViewModel()) {
                     importNseFiles.launch(arrayOf("*/*"))
                 }
                 LitePage.INSTITUTIONAL -> InstitutionalResearchScreen(state,viewModel::refreshInstitutionalResearch,viewModel)
-                LitePage.PORTFOLIO -> PortfolioIntelligenceScreen(viewModel)
+                LitePage.PORTFOLIO -> PortfolioIntelligenceScreen(viewModel, state.dashboard?.positions.orEmpty())
                 LitePage.AVERAGES -> LiteAveragesScreen(state)
                 LitePage.SETTINGS -> LiteSettingsScreen(
                     state, viewModel,
@@ -642,20 +642,20 @@ internal fun LiteFixedScreen(
 }
 
 @Composable
-private fun PositionRow(position: PositionDto) {
+internal fun PositionRow(position: PositionDto) {
     val protected = GttProtectionReadinessPolicy.verified(position.smartOrderMode, position.smartOrderId, position.smartOrderStatus)
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(position.symbol, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             StatusPill(if (protected) "GTT VERIFIED" else "CHECK GTT", if (protected) LiteTone.POSITIVE else LiteTone.NEGATIVE)
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(position.quantity.toString() + " shares · avg " + rupees(position.averagePrice), style = MaterialTheme.typography.bodySmall)
-            Text("LTP " + rupees(position.ltp), style = MaterialTheme.typography.bodySmall)
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Stop " + rupees(position.smartOrderTriggerPrice ?: position.stopPrice), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(if (position.trailArmed) "TRAIL ARMED" else "HARD STOP", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+        CompactTradePrices(position.averagePrice, position.targetPrice,
+            if (protected) position.smartOrderTriggerPrice ?: position.stopPrice else null)
+        if (!protected) Text("Stop not broker-verified", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+        DisclosureSection("details", initiallyExpanded = false) {
+            Text(position.quantity.toString() + " shares · LTP " + rupees(position.ltp), style = MaterialTheme.typography.bodySmall)
+            Text(if (position.trailArmed) "TRAIL ARMED" else "HARD STOP", style = MaterialTheme.typography.labelSmall)
+            if (!protected) Text("Local stop reference " + rupees(position.stopPrice), style = MaterialTheme.typography.labelSmall)
         }
     }
 }
@@ -682,10 +682,9 @@ private fun FixedRecommendationCard(
             }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        MetricPair(
-            { MetricTile("Reference", rupees(row.entryPrice), "Original Fixed entry") },
-            { MetricTile("Fixed target", rupees(row.targetPrice), "+" + pct(row.targetPct), tone = LiteTone.POSITIVE) }
-        )
+        CompactTradePrices(row.entryPrice, row.targetPrice,
+            row.entryPrice.takeIf { it.isFinite() && it > 0.0 }?.let(HardStopLossPolicy::stopPrice))
+        Text("Reference levels · actual stop based on fill", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text("Published " + timeLabel(row.fixedActualPublishedAtMs ?: 0L),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         DisclosureSection("signal evidence",initiallyExpanded=false) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -804,8 +803,9 @@ internal fun LiteManualScreen(state: TraderUiState, viewModel: TraderViewModel) 
             LiteCard {
                 SectionTitle("Alpha intraday long positions", "${manualLongs.size} open · MIS")
                 manualLongs.forEach { row ->
-                    Text("${row.symbol} · ${row.quantity} shares · entry ${rupees(row.averagePrice)}",
-                        style = MaterialTheme.typography.bodySmall)
+                    Text(row.symbol, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    CompactTradePrices(row.averagePrice, row.targetPrice,
+                        row.smartOrderTriggerPrice.takeIf { !row.smartOrderId.isNullOrBlank() })
                     Text("SELL SL-M ${rupees(row.smartOrderTriggerPrice ?: row.stopPrice ?: 0.0)} · ${row.smartOrderStatus ?: "STATUS UNKNOWN"} · order ${row.smartOrderId ?: "NOT VERIFIED"}",
                         style = MaterialTheme.typography.labelSmall,
                         color = if (row.smartOrderMode == "MIS_LONG_SL_M" && !row.smartOrderId.isNullOrBlank())
@@ -817,9 +817,8 @@ internal fun LiteManualScreen(state: TraderUiState, viewModel: TraderViewModel) 
         if (shortState != null && shortState.unresolved()) { item {
             LiteCard {
                 SectionTitle("Alpha intraday short · " + shortState.symbol, shortState.state)
-                Text("MIS SHORT " + shortState.quantity + " shares · entry " +
-                    rupees(shortState.entryPrice) + " · BUY stop " + rupees(shortState.stopTrigger),
-                    style = MaterialTheme.typography.bodySmall)
+                CompactTradePrices(shortState.entryPrice, null,
+                    shortState.stopTrigger.takeIf { shortState.brokerStopVerified() })
                 Text("Broker stop order " + shortState.protectionOrderId.ifBlank { "NOT VERIFIED" } +
                     " · cover is a BUY, not a holdings SELL.", style = MaterialTheme.typography.bodySmall)
                 if (!shortState.brokerStopVerified()) {
@@ -837,6 +836,9 @@ internal fun LiteManualScreen(state: TraderUiState, viewModel: TraderViewModel) 
                 Text(activeSelection.symbol + if (manualSide == "BUY")
                     " · NSE CASH · Alpha MIS LONG" else " · NSE CASH · Alpha MIS SHORT",
                     style = MaterialTheme.typography.bodySmall)
+                CompactTradePrices(null, null, null)
+                Text("Entry and protection levels are known after a broker fill.", style = MaterialTheme.typography.labelSmall)
+                DisclosureSection("trade details", initiallyExpanded = false) {
                 Text(if (manualSide == "BUY")
                     "Fixed exit thresholds unchanged: -1% initial broker SELL SL-M, trail arms at +0.55%, protects +0.50%, and ratchets +0.10%. All MIS positions exit intraday."
                 else
@@ -848,6 +850,7 @@ internal fun LiteManualScreen(state: TraderUiState, viewModel: TraderViewModel) 
                     "Real MIS short SELL opens a negative Alpha intraday position, not a delivery holding. Requires fresh broker checks, a pending BUY stop and intraday square-off.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 Button(
                     onClick = {
                         val symbol = activeSelection.symbol
@@ -998,16 +1001,13 @@ private fun WorkingRangeCard(row: WorkingRangeRecommendationDto) {
             }
             StatusPill(row.state, tone)
         }
-        MetricPair(
-            { MetricTile("First qualified", rupees(row.firstQualifiedPrice), "Immutable reference") },
-            { MetricTile("Confirmed entry", rupees(row.entryPrice), "Target " + rupees(row.targetPrice), tone = LiteTone.INFO) }
-        )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Target +" + pct(row.targetPct), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-            Text("Drift " + pct(row.driftFromFirstQualifiedPct), style = MaterialTheme.typography.labelMedium)
-        }
+        CompactTradePrices(row.entryPrice, row.targetPrice,
+            row.entryPrice.takeIf { it.isFinite() && it > 0.0 }?.let(com.multify.traderpro.engine.WorkingRangeExitPolicy::stopPrice))
+        Text("Reference levels · actual stop based on fill", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(row.sampledOutcomeNote,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-        DisclosureSection("technical evidence",initiallyExpanded=false) {
+        DisclosureSection("details",initiallyExpanded=false) {
+        Text("First qualified " + rupees(row.firstQualifiedPrice) + " · drift " + pct(row.driftFromFirstQualifiedPct) + " · recorded research stop -" + pct(row.researchStopPct), style = MaterialTheme.typography.labelSmall)
+        Text(row.reason, style = MaterialTheme.typography.bodySmall)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("RSI " + num(row.rsi) + " · RVOL " + num(row.rvol), style = MaterialTheme.typography.bodySmall)
             Text("VWAP " + num(row.vwapExtensionAtr) + " ATR", style = MaterialTheme.typography.bodySmall)
@@ -1032,7 +1032,6 @@ private fun WorkingRangeCard(row: WorkingRangeRecommendationDto) {
                 style = MaterialTheme.typography.labelSmall
             )
         }
-        Text(row.reason, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
     }
 }
 

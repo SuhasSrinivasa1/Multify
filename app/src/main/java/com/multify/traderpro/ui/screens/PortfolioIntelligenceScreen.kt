@@ -82,7 +82,8 @@ internal fun LiveNewsScreen(viewModel:TraderViewModel) {
 }
 
 @Composable
-internal fun PortfolioIntelligenceScreen(viewModel:TraderViewModel){
+internal fun PortfolioIntelligenceScreen(viewModel:TraderViewModel,
+    positions: List<com.multify.traderpro.data.network.PositionDto> = emptyList()){
     var step by rememberSaveable{mutableStateOf("")}
     var saved by remember{mutableStateOf(false)}
     var filter by rememberSaveable{mutableStateOf("ALL")}
@@ -117,6 +118,12 @@ internal fun PortfolioIntelligenceScreen(viewModel:TraderViewModel){
                 for(c in listOf("ALL","UP","DOWN","TRAIL"))FilterChip(selected=filter==c,onClick={filter=c},label={Text(c)})
             }
         }
+        if (positions.isNotEmpty()) item {
+            Text("App-managed positions · broker protection", style=MaterialTheme.typography.titleMedium, fontWeight=FontWeight.Bold)
+            positions.forEach { position ->
+                Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) { PositionRow(position) } }
+            }
+        }
         val rows=preview?.rows.orEmpty().filter{filter=="ALL"||it.candidate.kind.startsWith(filter)||(filter=="TRAIL"&&it.state?.armed==true)}
         if(rows.isEmpty())item{Text("No matching cached holdings. Missing data is not an empty portfolio.")}
         items(rows,key={it.holding.isin.ifBlank{it.holding.symbol}}){r->
@@ -124,13 +131,14 @@ internal fun PortfolioIntelligenceScreen(viewModel:TraderViewModel){
             Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)){
                 Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                     Text(h.symbol,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+                    CompactTradePrices(h.average, null, null)
+                    Text("Paper research only",style=MaterialTheme.typography.labelSmall)
+                    if(s?.changed==true)Text("Actual holding changed; reconciliation required.",color=MaterialTheme.colorScheme.error)
+            DisclosureSection("details",initiallyExpanded=false) {
                     Text("Actual shares "+h.quantity+" · free "+h.free+" · T1 "+h.t1)
-                    Text("Broker average "+money(h.average)+" · observed "+(h.price?.let{money(it)}?:"unavailable"))
-                    Text("Price time "+stamp(h.priceAtMs))
+                    Text("Observed price "+(h.price?.let{money(it)}?:"unavailable")+" · "+stamp(h.priceAtMs))
                     if(h.average>0) h.price?.let{Text("Observed gross P&L "+String.format(Locale.US,"%+.2f%%",(it/h.average-1)*100))}
                     Text(r.candidate.kind+" · "+r.candidate.reason,style=MaterialTheme.typography.bodyMedium)
-                    if(s?.changed==true)Text("Actual holding changed; reconciliation required. Prior research retained.",color=MaterialTheme.colorScheme.error)
-            DisclosureSection("paper ladder and technical evidence",initiallyExpanded=false) {
                     if(r.candidate.quantity>0)Text("Research quantity "+r.candidate.quantity+" · not approved for execution")
                     r.trend?.let{Text("Daily bars "+it.count+" · EMA20 "+money(it.ema20)+" · EMA50 "+money(it.ema50)+" · ATR "+money(it.atr))}
                     if(s!=null){
