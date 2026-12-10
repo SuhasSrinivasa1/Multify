@@ -199,7 +199,7 @@ private fun InstitutionalDisclosuresContent(state:TraderUiState,onRefresh:()->Un
                         if(o==null)return "WAIT"
                         val aligned=if(side=="BUY")o.returnPct else -o.returnPct
                         val label=when{aligned>0.05->"ALIGNED";aligned< -0.05->"CONTRARY";else->"FLAT"}
-                        return label+" "+String.format(Locale.US,"%+.2f%%",o.returnPct)+" · "+o.outcomeDay
+                        return label+" "+String.format(Locale.US,"%+.2f%%",o.returnPct)+" · report "+o.day+" → "+o.outcomeDay
                     }
                     Text("Disclosure-side EOD · 1 session: "+disclosedSideResult(one)+" · 5 sessions: "+disclosedSideResult(five),style=MaterialTheme.typography.labelSmall)
                     Text("FII/DII buy/sell is a disclosed transaction side, not a verified recommendation. Alignment is a research observation, not a trade P&L.",style=MaterialTheme.typography.labelSmall)
