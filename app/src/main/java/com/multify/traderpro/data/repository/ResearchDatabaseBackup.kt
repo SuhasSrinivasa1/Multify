@@ -27,6 +27,24 @@ internal object ResearchDatabaseBackup {
         }
     }
 
+    /** Inspect the actual exported bytes, rather than trusting a ZIP checksum as proof of data. */
+    fun tableRowCounts(context: Context, bytes: ByteArray): Map<String, Long> {
+        val temp = File.createTempFile("phayra-row-audit-", ".db", context.cacheDir)
+        try {
+            temp.writeBytes(bytes)
+            return SQLiteDatabase.openDatabase(temp.absolutePath, null, SQLiteDatabase.OPEN_READONLY).useDatabase { db ->
+                val tables = db.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name != 'android_metadata' ORDER BY name", null).use { c ->
+                    buildList { while (c.moveToNext()) add(c.getString(0)) }
+                }
+                tables.associateWith { table ->
+                    db.rawQuery("SELECT COUNT(*) FROM " + quote(table), null).use { c ->
+                        check(c.moveToFirst()); c.getLong(0)
+                    }
+                }
+            }
+        } finally { temp.delete() }
+    }
+
     /** Merge missing primary-key rows. Existing device rows always win; no current research is deleted. */
     fun mergeBytes(
         context: Context,

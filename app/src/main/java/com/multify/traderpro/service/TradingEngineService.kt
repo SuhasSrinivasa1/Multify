@@ -597,9 +597,13 @@ class TradingEngineService : Service() {
                         ((now.hour == 8 && now.minute >= 30) || (now.hour == 9 && now.minute < 15))
                     val authRequired = recoveryGate.requiresReconnect() ||
                         !settings.brokerAuthenticated || !settings.staticIpMatched
-                    if (premarket && needsAlpha && authRequired) {
+                    val sessionWarning = premarket ||
+                        com.multify.traderpro.engine.NseEquitySessionCalendar.isFixedScanWindow(now)
+                    if (sessionWarning && needsAlpha && authRequired) {
                         val day = now.toLocalDate().toString()
-                        if (reminderPrefs.getString("last_day", "") != day) {
+                        if (reminderPrefs.getString("last_day", "") != day ||
+                            com.multify.traderpro.engine.ReleaseEvidenceContinuityPolicy.reminderDue(
+                                reminderPrefs.getLong("last_at_ms", 0L), System.currentTimeMillis())) {
                             val manager = getSystemService(NotificationManager::class.java)
                             val message = if (!settings.staticIpMatched)
                                 "Alpha static-IP verification is missing. Verify the registered IP in Settings before enabling live execution."
@@ -618,7 +622,8 @@ class TradingEngineService : Service() {
                                         .setStyle(NotificationCompat.BigTextStyle().bigText(message))
                                         .setPriority(NotificationCompat.PRIORITY_HIGH)
                                         .setCategory(NotificationCompat.CATEGORY_STATUS)
-                                        .setAutoCancel(true)
+                                        .setAutoCancel(false)
+                                        .setOngoing(true)
                                         .build())
                             }.onFailure {
                                 auditLogger.logAsync("AUTH", "PREMARKET_REMINDER_POST_FAILED",
@@ -626,9 +631,11 @@ class TradingEngineService : Service() {
                             }.isSuccess
                             // Do not mark a failed or disabled notification as delivered.
                             // Retry on the existing one-minute loop without broker requests.
-                            if (delivered) reminderPrefs.edit().putString("last_day", day).commit()
+                            if (delivered) reminderPrefs.edit().putString("last_day", day)
+                                .putLong("last_at_ms", System.currentTimeMillis()).apply()
                             auditLogger.logAsync("AUTH", "PREMARKET_ALPHA_AUTH_REQUIRED", mapOf(
                                 "date_ist" to day,
+                                "premarket" to premarket,
                                 "reconnect_required" to recoveryGate.requiresReconnect(),
                                 "broker_authenticated_setting" to settings.brokerAuthenticated,
                                 "static_ip_matched" to settings.staticIpMatched,
@@ -640,7 +647,7 @@ class TradingEngineService : Service() {
                     } else if (!authRequired) {
                         getSystemService(NotificationManager::class.java)
                             .cancel(ALPHA_AUTH_REMINDER_NOTIFICATION_ID)
-                        reminderPrefs.edit().remove("last_day").apply()
+                        reminderPrefs.edit().remove("last_day").remove("last_at_ms").apply()
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled

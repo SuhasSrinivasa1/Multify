@@ -2722,6 +2722,34 @@ class TradingRepository @Inject constructor(
                         val features = fixedShadowReferences[row.symbol.uppercase(Locale.US)]?.takeIf {
                             it.quoteCapturedAtMs in row.generatedAtMs..recommendationCompletedAtMs
                         }?.evaluation?.features
+                        val sourceQuote = fixedShadowReferences[row.symbol.uppercase(Locale.US)]?.takeIf {
+                            it.quoteCapturedAtMs in row.generatedAtMs..recommendationCompletedAtMs
+                        }?.quote
+                        val receipt = ref?.receivedAtMs?.takeIf { ref.scanStartMs == row.generatedAtMs &&
+                            it in row.generatedAtMs..recommendationCompletedAtMs }
+                        val tradeAt = com.multify.traderpro.engine.ReleaseEvidenceContinuityPolicy
+                            .lastTradeAtMs(sourceQuote?.lastTradeTime, receipt)
+                        val offer = com.multify.traderpro.engine.ReleaseEvidenceContinuityPolicy
+                            .validOffer(sourceQuote?.bidPrice, sourceQuote?.offerPrice)
+                        val publicationVerdict = fixedEntryVerdict(row, sourceQuote, recommendationCompletedAtMs)
+                        auditLogger.logAsync("FIXED_BENCHMARK", "PUBLICATION_PROVENANCE_V9067", mapOf(
+                            "recommendation_id" to row.id.toString(), "symbol" to row.symbol,
+                            "scan_started_at_ms" to row.generatedAtMs,
+                            "publication_at_ms" to recommendationCompletedAtMs,
+                            "original_entry_price" to row.entryPrice, "original_target_price" to row.targetPrice,
+                            "source_client_received_at_ms" to receipt,
+                            "broker_last_trade_time_raw" to sourceQuote?.lastTradeTime,
+                            "broker_last_trade_at_ms" to tradeAt,
+                            "last_trade_age_at_receipt_ms" to tradeAt?.let { receipt?.minus(it) },
+                            "book_timestamp_verified" to false,
+                            "observed_bid" to sourceQuote?.bidPrice, "observed_offer" to offer,
+                            "offer_is_not_fill" to true,
+                            "source_quote_to_publication_ms" to receipt?.let { recommendationCompletedAtMs-it },
+                            "model_execution_eligible" to row.executionEligible,
+                            "entry_actionability_status" to publicationVerdict.status,
+                            "entry_actionability_pass" to (row.executionEligible && publicationVerdict.actionable),
+                            "actionability_reasons" to publicationVerdict.reasons,
+                            "production_selection_changed" to false))
                         val study = com.multify.traderpro.engine.FixedEntryTimingStudyPolicy.assess(
                             firstPrimaryAtMs, firstPrimaryPrice,
                             ref?.receivedAtMs?.takeIf { ref.scanStartMs == row.generatedAtMs },
@@ -2754,7 +2782,9 @@ class TradingRepository @Inject constructor(
                             "shadow_target_capacity_warning" to study.wouldWarnTargetCapacity,
                             "shadow_overextension_warning" to study.wouldWarnExtended,
                             "read_only" to true, "fixed_selection_unchanged" to true,
-                            "exchange_quote_timestamp_available" to false
+                            "exchange_quote_timestamp_available" to false,
+                            "broker_last_trade_at_ms" to tradeAt,
+                            "broker_last_trade_time_available" to (tradeAt != null)
                         ))
                         if (ref != null && ref.scanStartMs == row.generatedAtMs &&
                             ref.receivedAtMs in row.generatedAtMs..recommendationCompletedAtMs) {
@@ -2990,6 +3020,19 @@ class TradingRepository @Inject constructor(
         val snapshot = fixedMarketDiscoveryStateStore.load(date)
         val published = fixedRecommendationStore.recommendations(date)
         val newPulses = fixedMarketPulseResearchStore.capture(date, snapshot, published)
+        if (snapshot != null) {
+            val breadth = com.multify.traderpro.engine.ReleaseEvidenceContinuityPolicy
+                .breadth(snapshot.sessionOpenLtps, snapshot.previousLtps)
+            auditLogger.logAsync("FIXED_BENCHMARK", "BROAD_SWEEP_BREADTH_V9067", mapOf(
+                "date" to date, "snapshot_at_ms" to snapshot.updatedAtMs,
+                "baseline_kind" to "FIRST_APP_OBSERVED_NOT_EXCHANGE_OPEN",
+                "matched" to breadth.matched, "advancing" to breadth.advancing,
+                "declining" to breadth.declining, "unchanged" to breadth.unchanged,
+                "median_change_pct" to breadth.medianPct,
+                "baseline_symbols" to snapshot.sessionOpenLtps.size,
+                "current_symbols" to snapshot.previousLtps.size,
+                "shadow_only" to true, "new_api_requests" to 0))
+        }
         if (newPulses > 0) auditLogger.logAsync("FIXED_PULSE_RESEARCH", "MARKET_PULSE_CAPTURED",
             mapOf("date" to date, "new_symbols" to newPulses,
                 "source" to "SUCCESSIVE_FULL_NSE_FIXED_LTP_SWEEPS",
@@ -14256,7 +14299,7 @@ class TradingRepository @Inject constructor(
             val now = ZonedDateTime.now(INDIA)
             val today = now.toLocalDate().toString()
             val currentSessionClosed = now.toLocalTime() >= LocalTime.of(15, 30)
-            val knownByDate = mutableMapOf<String, MutableSet<String>>()
+            val knownByDate = mutableMapOf<String, MutableSet<Long>>()
             imported.forEach { row ->
                 if (row.recommendationDate.isBlank() || row.symbol.isBlank() ||
                     row.recommendationDate > today ||
@@ -14266,11 +14309,11 @@ class TradingRepository @Inject constructor(
                 val symbol = row.symbol.uppercase(Locale.US)
                 val known = knownByDate.getOrPut(row.recommendationDate) {
                     fixedRecommendationStore.recommendations(row.recommendationDate)
-                        .map { it.symbol.uppercase(Locale.US) }.toMutableSet()
+                        .map { it.id }.toMutableSet()
                 }
-                if (!known.add(symbol)) return@forEach
+                if (row.id <= 0L || !known.add(row.id)) return@forEach
                 fixedRecommendationStore.upsert(row.copy(
-                    id = FixedRecommendationStore.fixedId(row.recommendationDate, symbol),
+                    id = row.id,
                     symbol = symbol,
                     status = if (row.status == "TARGET_HIT") "TARGET_HIT" else "SESSION_ENDED",
                     executionEligible = false
@@ -14489,6 +14532,15 @@ class TradingRepository @Inject constructor(
                 add("research.json", research)
                 add("forecast_auto_buy_orders.json", forecastAutoBuyOrders)
                 add("fixed_recommendations.json", fixedRecommendations)
+                add("fixed_execution_eligibility_semantics_v9067.json", mapOf(
+                    "stored_executionEligible" to "FROZEN_MODEL_QUALIFICATION_NOT_LIVE_BUY_PERMISSION",
+                    "publication_status_source" to "FIXED_BENCHMARK/PUBLICATION_PROVENANCE_V9067",
+                    "live_buy_requires_existing_freshness_actionability_and_broker_guards" to true,
+                    "research_only_never_overrides_buy_guards" to true,
+                    "recommendation_identity" to "ORIGINAL_ID_PRESERVED_ON_RESTORE",
+                    "total_archived_records" to fixedRecommendations.size,
+                    "distinct_ids" to fixedRecommendations.map { it.id }.distinct().size,
+                    "by_day" to fixedRecommendations.groupingBy { it.recommendationDate }.eachCount()))
                 // Include ALL recorded 5-day per-scan tier observations; without
                 // this file offline studies cannot reconstruct confirmations.
                 add("fixed_scan_observations.json", fixedRecommendationStore.archivedObservations())

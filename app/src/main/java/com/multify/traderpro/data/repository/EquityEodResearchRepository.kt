@@ -1380,8 +1380,15 @@ class EquityEodResearchRepository @Inject constructor(
             "Portable research backup exceeds safe export size limit"
         }
         val files=com.google.gson.JsonObject()
+        var emptyDatabaseCount=0
         databases.forEach { (name,bytes) ->
+            val counts=ResearchDatabaseBackup.tableRowCounts(context,bytes)
+            val total=counts.values.sum()
+            if(total==0L) emptyDatabaseCount++
             files.add(name,com.google.gson.JsonObject().apply {
+                addProperty("business_rows",total)
+                addProperty("data_status",if(total==0L)"EMPTY_DATABASE_NOT_HISTORICAL_EVIDENCE" else "ROWS_PRESENT")
+                add("table_row_counts",com.google.gson.Gson().toJsonTree(counts))
                 addProperty("kind","sqlite")
                 addProperty("size",bytes.size)
                 addProperty("sha256",sha256(bytes))
@@ -1399,6 +1406,8 @@ class EquityEodResearchRepository @Inject constructor(
             addProperty("schema","PHAYRA_RESEARCH_BACKUP_V1")
             addProperty("created_at_ms",System.currentTimeMillis())
             addProperty("scope","NSE_EOD_AND_RESEARCH_ONLY_NO_TRADING_STATE")
+            addProperty("empty_database_count",emptyDatabaseCount)
+            addProperty("data_coverage_status",if(databases.size!=5 || emptyDatabaseCount>0)"PARTIAL_OR_EMPTY_RESEARCH_DATA" else "ROWS_PRESENT_NOT_PROOF_OF_FULL_HISTORY")
             add("files",files)
         }
         PortableResearchBackup(databases,preferences,com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(manifest))
