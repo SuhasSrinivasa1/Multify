@@ -2076,6 +2076,9 @@ class TradingRepository @Inject constructor(
             forecasts = forecasts,
             fixedForecasts = fixedForecasts,
             workingRangeRecommendations = workingRangeRecommendationStore.recent(today),
+            workingRangeOutcomeSummary = workingRangeRecommendationStore.outcomeSummary().let{
+                WorkingRangeOutcomeSummaryDto(it.total,it.matured,it.targetFirst,it.stopFirst,it.unresolved,it.independentDays)
+            },
             forecastWatchlist = secondaryForecastWatchlist(today),
             fixedWatchlist = emptyList(),
             fixedEarlyWatch = fixedEarlyWatchJournal.recent(today),
@@ -2249,7 +2252,10 @@ class TradingRepository @Inject constructor(
                 summary = snapshot.summary, execution = execution, learning = learning, forecastLearning = forecastLearning,
                 forecastReferences = forecastReferences,
                 forecasts = forecasts, fixedForecasts = fixedForecasts,
-                workingRangeRecommendations = workingRangeRecommendationStore.recent(today),
+            workingRangeRecommendations = workingRangeRecommendationStore.recent(today),
+            workingRangeOutcomeSummary = workingRangeRecommendationStore.outcomeSummary().let{
+                WorkingRangeOutcomeSummaryDto(it.total,it.matured,it.targetFirst,it.stopFirst,it.unresolved,it.independentDays)
+            },
                 forecastWatchlist = secondaryForecastWatchlist(today),
             fixedWatchlist = emptyList(),
             fixedEarlyWatch = fixedEarlyWatchJournal.recent(today),
