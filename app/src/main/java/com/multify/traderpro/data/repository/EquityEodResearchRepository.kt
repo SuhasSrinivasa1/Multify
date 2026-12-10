@@ -965,16 +965,19 @@ class EquityEodResearchRepository @Inject constructor(
             val firstEligible=if(baselineTime.toLocalTime()>=LocalTime.of(15,30))
                 baselineTime.toLocalDate().plusDays(1) else baselineTime.toLocalDate()
             if(latestDate.isBefore(firstEligible))continue
-            val previous=meta.eodOutcomeDay.orEmpty()
-            if(previous>=latest)continue
+            if(meta.eodOutcomeDay!=null)continue
+            val outcomeDay=db.readableDatabase.rawQuery(
+                "SELECT day FROM eod_days WHERE day>=? ORDER BY day LIMIT 1",arrayOf(firstEligible.toString())).use{c->
+                if(c.moveToFirst())c.getString(0) else null
+            }?:continue
             val close=db.readableDatabase.rawQuery(
-                "SELECT close FROM eod WHERE day=? AND symbol=?",arrayOf(latest,row.symbol)).use{c->
+                "SELECT close FROM eod WHERE day=? AND symbol=?",arrayOf(outcomeDay,row.symbol)).use{c->
                 if(c.moveToFirst())c.getDouble(0) else null
             }?.takeIf{it.isFinite()&&it>0.0}?:continue
             val ret=(close/base-1.0)*100.0
             if(!ret.isFinite())continue
             newsJournal.update(row.copy(liveNews=meta.copy(
-                eodOutcomeDay=latest,eodOutcomePct=ret,eodOutcomeAtMs=now)))
+                eodOutcomeDay=outcomeDay,eodOutcomePct=ret,eodOutcomeAtMs=now)))
         }
     }
 
