@@ -126,6 +126,11 @@ data class FixedResearchSafetyDto(
     val liveSampledUnresolved: Int = 0
 )
 
+data class WorkingRangeOutcomeSummaryDto(
+    val total:Int=0,val matured:Int=0,val targetFirst:Int=0,val stopFirst:Int=0,
+    val unresolved:Int=0,val independentDays:Int=0
+)
+
 data class DashboardDto(
     val serviceStatus: String = "device",
     val armed: Boolean = false,
@@ -150,6 +155,7 @@ data class DashboardDto(
     val fixedFastCandidatePrices: List<FixedFastCandidateDto> = emptyList(),
     /** Separate Working Range pilot recommendations; never part of Fixed or Auto-Buy. */
     val workingRangeRecommendations: List<WorkingRangeRecommendationDto> = emptyList(),
+    val workingRangeOutcomeSummary: WorkingRangeOutcomeSummaryDto = WorkingRangeOutcomeSummaryDto(),
     val forecastChampions: List<ForecastChampionDto> = emptyList(),
     val research: ResearchDto = ResearchDto(),
     val univestResearch: List<UnivestResearchDto> = emptyList(),
