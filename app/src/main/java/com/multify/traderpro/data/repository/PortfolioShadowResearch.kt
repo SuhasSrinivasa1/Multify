@@ -31,7 +31,7 @@ class PortfolioShadowResearch @Inject constructor(@ApplicationContext context:Co
     @Synchronized fun cycle():Snapshot {
         val now=System.currentTimeMillis()
         val z=ZonedDateTime.now(india)
-        val inv=repository.portfolioPreview()
+        val inv=repository.refreshPortfolioPreview()
         val inventoryFresh=inv.inventoryAtMs?.let{now-it in 0L..180_000L}==true
         val market=NseEquitySessionCalendar.isOpen(z)
         val neg=news.snapshot().events.filter{it.liveNews?.sentiment=="NEGATIVE"&&now-it.publishedAtMs in 0L..24*60*60_000L}.map{it.symbol}.toSet()
