@@ -894,7 +894,7 @@ class EquityEodResearchRepository @Inject constructor(
         requireAfterHours()
         val snap=institutionalStore.snapshot()
         val done=snap.outcomes.map{
-            it.source+"|"+it.day+"|"+it.symbol+"|"+it.side+"|"+it.horizonSessions
+            it.source+"|"+it.day+"|"+it.symbol+"|"+it.side+"|"+it.horizonSessions+"|"+it.investorCategory
         }.toHashSet()
         val observations=mutableListOf<com.multify.traderpro.engine.InstitutionalOutcome>()
         synchronized(lock) {
@@ -912,7 +912,8 @@ class EquityEodResearchRepository @Inject constructor(
                 }
                 if(futureDays.isEmpty())continue
                 for(side in listOf("BUY","SELL")) {
-                    val symbols=com.multify.traderpro.engine.InstitutionalIntelligencePolicy.top(report,side,"ALL").map{it.symbol}
+                    for(category in listOf("FII","DII","ALL")) {
+                    val symbols=com.multify.traderpro.engine.InstitutionalIntelligencePolicy.top(report,side,category).map{it.symbol}
                     for(symbol in symbols) {
                         val baseKey=report.source+"|"+report.day+"|"+symbol+"|"+side
                         val needOne=baseKey+"|1" !in done
@@ -938,7 +939,7 @@ class EquityEodResearchRepository @Inject constructor(
                             if(next!=null && kotlin.math.abs(next/baselineClose-1.0)<0.38) {
                                 observations+=com.multify.traderpro.engine.InstitutionalOutcome(
                                     report.source,report.day,symbol,baselineDay,nextDay,
-                                    (next/baselineClose-1.0)*100.0,side,1)
+                                    (next/baselineClose-1.0)*100.0,side,1,category)
                             }
                         }
                         if(needFive&&dates.size>=5) {
@@ -948,9 +949,10 @@ class EquityEodResearchRepository @Inject constructor(
                                 kotlin.math.abs(path.last()/baselineClose-1.0)<0.38) {
                                 observations+=com.multify.traderpro.engine.InstitutionalOutcome(
                                     report.source,report.day,symbol,baselineDay,dates[4],
-                                    (path.last()/baselineClose-1.0)*100.0,side,5)
+                                    (path.last()/baselineClose-1.0)*100.0,side,5,category)
                             }
                         }
+                    }
                     }
                 }
             }
