@@ -1925,9 +1925,11 @@ class TradingRepository @Inject constructor(
         val now=System.currentTimeMillis()
         val cached=portfolioPreview()
         if(cached.inventoryStatus=="READY"){portfolioPreviewLastStatus="READY";return cached}
+        if(cached.inventoryAtMs!=null && cached.inventoryStatus=="ALPHA_INVENTORY_STALE")
+            portfolioPreviewLastStatus="ALPHA_INVENTORY_STALE"
         if(now-portfolioPreviewLastAttemptAtMs in 0L..60_000L)return cached.copy(inventoryStatus=portfolioPreviewLastStatus)
         portfolioPreviewLastAttemptAtMs=now
-        val token=ensureToken()
+        val token=runCatching{ensureToken()}.getOrNull()
         if(token==null){
             val settings=preferences.settings.first()
             portfolioPreviewLastStatus=if(settings.brokerAuthenticated)"ALPHA_RECONNECT_REQUIRED" else "ALPHA_SETUP_REQUIRED"
