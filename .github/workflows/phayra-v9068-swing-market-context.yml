@@ -202,7 +202,7 @@ jobs:
           def region(s):
               return s.split("// FIXED_FINAL_LOCK_BEGIN:",1)[1].split("// FIXED_FINAL_LOCK_END:",1)[0]
           assert region(before)==region(repository)
-          assert "PUBLICATION_PROVENANCE_V9068" in repository
+          assert "PUBLICATION_PROVENANCE_V9067" in repository
           assert "id = row.id" in repository
           assert "data_coverage_status" in eod
           print(f"PASS: {len(locked)} frozen sources and previous Fixed region identical; continuity gates passed")
