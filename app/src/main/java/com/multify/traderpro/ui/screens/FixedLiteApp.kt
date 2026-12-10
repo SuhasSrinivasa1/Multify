@@ -1103,7 +1103,8 @@ internal fun LiteAveragesScreen(state: TraderUiState, viewModel:TraderViewModel)
         if(row.liveNews?.sentiment=="POSITIVE")r< -0.05 else r>0.05
     }
     val newsFlats=(directionalNews.size-newsWins-newsLosses).coerceAtLeast(0)
-    val newsMeanReturn=directionalNews.mapNotNull{it.liveNews?.eodOutcomePct}.takeIf{it.isNotEmpty()}?.average()
+    val newsMeanReturn=directionalNews.mapNotNull{row->row.liveNews?.eodOutcomePct?.let{if(row.liveNews?.sentiment=="POSITIVE")it else -it}}
+        .takeIf{it.isNotEmpty()}?.average()
     val newsPending=news?.events.orEmpty().count{(it.liveNews?.sentiment=="POSITIVE" || it.liveNews?.sentiment=="NEGATIVE") && it.liveNews?.eodOutcomePct==null}
     val newsDays=directionalNews.map{java.time.Instant.ofEpochMilli(it.publishedAtMs).atZone(ZoneId.of("Asia/Kolkata")).toLocalDate().toString()}.distinct().size
 
