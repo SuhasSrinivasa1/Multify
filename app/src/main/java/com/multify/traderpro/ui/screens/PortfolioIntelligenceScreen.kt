@@ -59,6 +59,17 @@ internal fun LiveNewsScreen(viewModel:TraderViewModel, research: com.multify.tra
                     val reference=researchEntryReference(research,row.symbol,preferPullback=m.sentiment=="POSITIVE",eventPrice=m.baseline,eventAtMs=m.baselineAtMs,eventSeenAtMs=row.firstSeenAtMs)
                     CompactTradePrices(reference.price,null,null)
                     Text(reference.source+" · news watch, not a BUY",style=MaterialTheme.typography.labelSmall)
+                    val eodReturn=m.eodOutcomePct
+                    if(eodReturn!=null && eodReturn.isFinite() && !m.eodOutcomeDay.isNullOrBlank()) {
+                        val alignment=when(m.sentiment){
+                            "POSITIVE"->if(eodReturn>0.05)"ALIGNED" else if(eodReturn< -0.05)"CONTRARY" else "FLAT"
+                            "NEGATIVE"->if(eodReturn< -0.05)"ALIGNED" else if(eodReturn>0.05)"CONTRARY" else "FLAT"
+                            else->if(eodReturn>0.05)"UP" else if(eodReturn< -0.05)"DOWN" else "FLAT"
+                        }
+                        Text("EOD RESULT · $alignment · "+String.format(Locale.US,"%+.2f%%",eodReturn)+" · "+m.eodOutcomeDay,
+                            fontWeight=FontWeight.SemiBold,style=MaterialTheme.typography.bodySmall,
+                            color=if(alignment=="ALIGNED"||alignment=="UP")MaterialTheme.colorScheme.primary else if(alignment=="CONTRARY"||alignment=="DOWN")MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else Text("EOD result · WAITING FOR VALIDATED CLOSE",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(row.headline,style=MaterialTheme.typography.bodySmall,maxLines=2)
             DisclosureSection("details",initiallyExpanded=false) {
                     Text(row.source+" · "+stamp(row.publishedAtMs),style=MaterialTheme.typography.labelSmall)
