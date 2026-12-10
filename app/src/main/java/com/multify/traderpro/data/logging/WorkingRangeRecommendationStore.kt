@@ -477,10 +477,11 @@ class WorkingRangeRecommendationStore(context: Context) {
 
     /** Rolling first-touch evidence across retained independent recommendation days. */
     fun outcomeSummary():WorkingRangeOutcomeSummary=synchronized(lock) {
-        val target=rows.count{r->val t=r.dto.targetFirstTouchAtMs;val stop=r.dto.stopFirstTouchAtMs;t>0L&&(stop==0L||t<stop)}
-        val stopped=rows.count{r->val t=r.dto.targetFirstTouchAtMs;val stop=r.dto.stopFirstTouchAtMs;stop>0L&&(t==0L||stop<t)}
-        val days=rows.filter{r->r.dto.targetFirstTouchAtMs>0L||r.dto.stopFirstTouchAtMs>0L}.map{it.dateIst}.distinct().size
-        WorkingRangeOutcomeSummary(rows.size,target+stopped,target,stopped,(rows.size-target-stopped).coerceAtLeast(0),days)
+        val active=rows.filter{it.dto.state !in setOf("PENDING_DROPPED","PENDING_EXPIRED")}
+        val target=active.count{r->val t=r.dto.targetFirstTouchAtMs;val stop=r.dto.stopFirstTouchAtMs;t>0L&&(stop==0L||t<stop)}
+        val stopped=active.count{r->val t=r.dto.targetFirstTouchAtMs;val stop=r.dto.stopFirstTouchAtMs;stop>0L&&(t==0L||stop<t)}
+        val days=active.filter{r->r.dto.targetFirstTouchAtMs>0L||r.dto.stopFirstTouchAtMs>0L}.map{it.dateIst}.distinct().size
+        WorkingRangeOutcomeSummary(active.size,target+stopped,target,stopped,(active.size-target-stopped).coerceAtLeast(0),days)
     }
 
     fun recent(dateIst: String): List<WorkingRangeRecommendationDto> = synchronized(lock) {
