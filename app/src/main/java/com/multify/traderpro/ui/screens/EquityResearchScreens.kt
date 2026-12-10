@@ -157,6 +157,21 @@ private fun LargeCapRow(r: LargeCapEquityObservation, label: String, eodDate: St
             Text(reference.source+" · research only", style = MaterialTheme.typography.labelSmall)
             DisclosureSection("details", initiallyExpanded = false) {
             Text("${cap.replace('_',' ')} · ${r.sector.ifBlank{"sector unknown"}} · EOD ${price(r.close)}",style=MaterialTheme.typography.bodySmall)
+            val dailyMove=snapshot.eodDailyMovePct[r.symbol]
+            Text("Daily EOD move · "+(dailyMove?.let{String.format(Locale.US,"%+.2f%%",it)}?:"unavailable")+" · "+eodDate,
+                style=MaterialTheme.typography.labelSmall,
+                color=when{dailyMove==null->MaterialTheme.colorScheme.onSurfaceVariant;dailyMove>0.05->MaterialTheme.colorScheme.primary;dailyMove< -0.05->MaterialTheme.colorScheme.error;else->MaterialTheme.colorScheme.onSurfaceVariant})
+            val watchKind=if(label=="SWING SHADOW")"SWING" else "INTRADAY"
+            val maturedWatch=snapshot.largeWatchOutcomes[watchKind+"|"+r.symbol]
+            if(maturedWatch!=null) {
+                val result=when{maturedWatch.returnPct>=0.50->"POSITIVE";maturedWatch.returnPct< -0.05->"NEGATIVE";else->"FLAT / BELOW +0.50%"}
+                Text((if(watchKind=="SWING")"3-SESSION RESEARCH COMPLETE" else "INTRADAY EOD COMPLETE")+" · "+result+" · "+
+                    String.format(Locale.US,"%+.2f%%",maturedWatch.returnPct)+" · "+maturedWatch.outcomeDay,
+                    fontWeight=FontWeight.SemiBold,style=MaterialTheme.typography.bodySmall,
+                    color=if(maturedWatch.returnPct>0.05)MaterialTheme.colorScheme.primary else if(maturedWatch.returnPct< -0.05)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                if(watchKind=="SWING")Text("Benchmark is measured from the original EOD watch close, not from an executed pullback entry or actual trade P&L.",style=MaterialTheme.typography.labelSmall)
+            } else Text(if(watchKind=="SWING")"3-session research result · WAITING FOR MATURITY" else "Intraday EOD result · WAITING FOR VALIDATED CLOSE",
+                style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             Text("5-day ${pc(r.fiveDayPct)} · 20-day ${pc(r.twentyDayPct)} · ${if(r.comparisonBasis=="SECTOR_PEERS")"sector peers" else "broad peers"} ${pc(r.sectorFiveDayPct)}",
                 style=MaterialTheme.typography.bodySmall)
             DisclosureSection("technical indicators",initiallyExpanded=false) {
@@ -460,6 +475,8 @@ internal fun SixMonthLowResearchScreen(state: TraderUiState, onScan: (Int) -> Un
                     if(c.companyName.isNotBlank())Text(c.companyName,style=MaterialTheme.typography.bodySmall)
                     MarketCapBadge(c.marketCapCategory,null)
                     Text("EOD ${price(c.close)} · ${c.day}",style=MaterialTheme.typography.bodyMedium)
+                    Text("Daily EOD move · "+(research.eodDailyMovePct[c.symbol]?.let{String.format(Locale.US,"%+.2f%%",it)}?:"unavailable"),
+                        style=MaterialTheme.typography.labelSmall)
                     Text("Prior ${c.months}M low ${price(c.priorLow)} · ${c.priorLowDay}",style=MaterialTheme.typography.bodyMedium)
                     Text(lowDistanceLabel(c.distancePct,c.months),fontWeight=FontWeight.Bold,
                         color=if(c.distancePct<0)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
@@ -470,7 +487,7 @@ internal fun SixMonthLowResearchScreen(state: TraderUiState, onScan: (Int) -> Un
             }
         }
         items(visible,key={"${lowMode}_${selectedMonths}M_${it.symbol}"}) { c ->
-            AdaptiveLowOpportunityRow(c,lowMode=="SINGLE")
+            AdaptiveLowOpportunityRow(c,lowMode=="SINGLE",research.eodDailyMovePct[c.symbol])
         }
         item {
             Text(if(discoveryMode)"Original rebound research audit (not discovery outcomes)" else "Adaptive research audit · ${selectedMonths}M",
@@ -496,7 +513,7 @@ internal fun SixMonthLowResearchScreen(state: TraderUiState, onScan: (Int) -> Un
 }
 
 @Composable
-private fun AdaptiveLowOpportunityRow(c: com.multify.traderpro.engine.AdaptiveLowCandidate, singleShadow:Boolean=false) {
+private fun AdaptiveLowOpportunityRow(c: com.multify.traderpro.engine.AdaptiveLowCandidate, singleShadow:Boolean=false, dailyMovePct:Double?=null) {
     var expanded by rememberSaveable(c.symbol,c.months,c.asOfDay) { mutableStateOf(false) }
     Card(shape=MaterialTheme.shapes.large,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)) {
         Column(Modifier.fillMaxWidth().padding(12.dp),
@@ -504,6 +521,9 @@ private fun AdaptiveLowOpportunityRow(c: com.multify.traderpro.engine.AdaptiveLo
             Text(c.symbol,fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleMedium)
             CompactTradePrices(c.preferredEntry, null, null)
             Text("Research only · no confirmed target or stop",style=MaterialTheme.typography.labelSmall)
+            Text("Latest EOD move · "+(dailyMovePct?.let{String.format(Locale.US,"%+.2f%%",it)}?:"unavailable"),
+                style=MaterialTheme.typography.labelSmall,
+                color=when{dailyMovePct==null->MaterialTheme.colorScheme.onSurfaceVariant;dailyMovePct>0.05->MaterialTheme.colorScheme.primary;dailyMovePct< -0.05->MaterialTheme.colorScheme.error;else->MaterialTheme.colorScheme.onSurfaceVariant})
             DisclosureSection("details",initiallyExpanded=false) {
             if(singleShadow)Text("SINGLE-REBOUND SHADOW · not an executable BUY",style=MaterialTheme.typography.labelSmall)
             if(c.companyName.isNotBlank() && !c.companyName.equals(c.symbol,true))
