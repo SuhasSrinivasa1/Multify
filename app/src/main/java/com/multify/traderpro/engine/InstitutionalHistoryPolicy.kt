@@ -6,7 +6,7 @@ import java.time.ZoneId
 data class InstitutionalHourly(val day:String,val hour:Int,val receivedAtMs:Long,val prices:Map<String,Double>,val opens:Map<String,Double>)
 data class InstitutionalOutcome(
     val source:String,val day:String,val symbol:String,val baselineDay:String,val outcomeDay:String,val returnPct:Double,
-    val side:String="BUY",val horizonSessions:Int=5
+    val side:String="BUY",val horizonSessions:Int=5,val investorCategory:String="ALL"
 )
 data class InstitutionalAccumulation(
     val symbol:String,val company:String,val grossBuy:Double,val grossSell:Double,
