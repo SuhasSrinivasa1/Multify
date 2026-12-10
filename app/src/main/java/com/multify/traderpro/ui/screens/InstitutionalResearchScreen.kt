@@ -184,6 +184,10 @@ private fun InstitutionalDisclosuresContent(state:TraderUiState,onRefresh:()->Un
                     val index=industry?.let{LargeIndexResearchPolicy.sectorIndex(it)}
                     val sectorMove=index?.let{snapshot.sectorMoves[it]}
                     Text("Sector: ${industry?:"unmapped"} · EOD ${sectorMove?.let{String.format(Locale.US,"%+.2f%%",it)}?:"unavailable"} · ${if(row.symbol in snapshot.swing)"Swing Watch · " else ""}${if(row.symbol in snapshot.lows)"Adaptive Lows" else "No Lows overlap"}",style=MaterialTheme.typography.labelSmall)
+                    val stockDailyMove=state.equityResearch.eodDailyMovePct[row.symbol]
+                    Text("Stock latest EOD move · "+(stockDailyMove?.let{String.format(Locale.US,"%+.2f%%",it)}?:"unavailable"),
+                        style=MaterialTheme.typography.labelSmall,
+                        color=when{stockDailyMove==null->MaterialTheme.colorScheme.onSurfaceVariant;stockDailyMove>0.05->MaterialTheme.colorScheme.primary;stockDailyMove< -0.05->MaterialTheme.colorScheme.error;else->MaterialTheme.colorScheme.onSurfaceVariant})
                     val matchingOutcomes=snapshot.outcomes.filter{it.symbol==row.symbol && it.side==side && (source=="COMBINED" || it.source==source)}
                     val one=matchingOutcomes.filter{it.horizonSessions==1}.maxByOrNull{it.outcomeDay}
                     val five=matchingOutcomes.filter{it.horizonSessions==5}.maxByOrNull{it.outcomeDay}
