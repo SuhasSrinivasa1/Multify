@@ -162,7 +162,7 @@ private fun LargeCapRow(r: LargeCapEquityObservation, label: String, eodDate: St
              val swingZone=if(watchKind=="SWING")com.multify.traderpro.engine.SwingPullbackResearchPolicy.evaluate(r.close,r.ema20,r.ema50) else null
              if(watchKind=="SWING") {
                  val swingStatus=when {
-                     maturedWatch!=null -> "COMPLETED · 3-session benchmark "+String.format(Locale.US,"%+.2f%%",maturedWatch.returnPct)
+                     maturedWatch!=null -> "RESEARCH COMPLETE · 3-session benchmark "+String.format(Locale.US,"%+.2f%%",maturedWatch.returnPct)
                      swingZone!=null && pulseFresh && pulse!! in swingZone.lower..swingZone.upper -> "ENTRY ZONE REACHED · WAIT FOR INDEPENDENT CONFIRMATION"
                      swingZone!=null && pulseFresh && pulse!!<swingZone.lower -> "BELOW SUPPORT · WAIT FOR A NEW VALID SETUP"
                      else -> "WAITING FOR PULLBACK"
