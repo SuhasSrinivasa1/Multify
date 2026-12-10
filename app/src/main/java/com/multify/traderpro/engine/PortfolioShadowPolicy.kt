@@ -75,17 +75,17 @@ object PortfolioShadowPolicy {
         if(negativeNews)return Candidate("BLOCKED","Material negative-news review")
         if(t==null)return Candidate("WAIT","At least 60 valid daily bars required")
         if(s.armed&&s.stages>0)return Candidate("WAIT","Protection triggered; no further additions")
-        val n=stepQty(price,budget)
-        if(n==0)return Candidate("WAIT","No whole share within step budget")
         val a=s.samples.groupBy{it.at/300_000L}.values.map{it.last()}.takeLast(4)
         if(a.size<4||a.last().at-a.first().at<10*60_000L||a.last().at-a.first().at>25*60_000L)
             return Candidate("WAIT","Need distinct recent sampled buckets")
         val recovering=a.last().price>a[a.lastIndex-1].price&&a[a.lastIndex-1].price>a[a.lastIndex-2].price
         val up=price>=s.reference*1.05&&t.rising&&price>t.ema20&&price-t.ema20<=1.5*t.atr
         val down=price<=s.reference*.90&&price>=t.support&&recovering
+        val n=stepQty(price,budget)
+        val budgetNote=if(n==0) " · no whole share within paper budget; pattern remains visible" else ""
         return when {
-            up&&recovering -> Candidate("UP_RESEARCH","Daily trend and sampled continuation; actual 15m/5m, RVOL, relative strength and liquidity unverified",n)
-            down -> Candidate("DOWN_RESEARCH","Downward zone and sampled recovery; actual candle, fundamentals and liquidity unverified",n)
+            up&&recovering -> Candidate("UP_RESEARCH","Daily trend and sampled continuation; actual 15m/5m, RVOL, relative strength and liquidity unverified"+budgetNote,n)
+            down -> Candidate("DOWN_RESEARCH","Downward zone and sampled recovery; actual candle, fundamentals and liquidity unverified"+budgetNote,n)
             else -> Candidate("WAIT","No sampled continuation/recovery setup")
         }
     }
