@@ -32,6 +32,10 @@ import kotlin.math.min
  * - Turning Auto-Buy OFF never stops observations or discards an unconfirmed research candidate.
  * - Order intent is persisted before Alpha submission; ambiguous outcomes are never resubmitted.
  */
+data class WorkingRangeOutcomeSummary(
+    val total:Int,val matured:Int,val targetFirst:Int,val stopFirst:Int,val unresolved:Int,val independentDays:Int
+)
+
 class WorkingRangeRecommendationStore(context: Context) {
     private data class StoredRow(
         val dateIst: String,
@@ -469,6 +473,14 @@ class WorkingRangeRecommendationStore(context: Context) {
                 else if (stillMatches) "Working Range conditions still match"
                 else "Momentum conditions weakened: " + reasons.joinToString(", ")
         )
+    }
+
+    /** Rolling first-touch evidence across retained independent recommendation days. */
+    fun outcomeSummary():WorkingRangeOutcomeSummary=synchronized(lock) {
+        val target=rows.count{r->val t=r.dto.targetFirstTouchAtMs;val stop=r.dto.stopFirstTouchAtMs;t>0L&&(stop==0L||t<stop)}
+        val stopped=rows.count{r->val t=r.dto.targetFirstTouchAtMs;val stop=r.dto.stopFirstTouchAtMs;stop>0L&&(t==0L||stop<t)}
+        val days=rows.filter{r->r.dto.targetFirstTouchAtMs>0L||r.dto.stopFirstTouchAtMs>0L}.map{it.dateIst}.distinct().size
+        WorkingRangeOutcomeSummary(rows.size,target+stopped,target,stopped,(rows.size-target-stopped).coerceAtLeast(0),days)
     }
 
     fun recent(dateIst: String): List<WorkingRangeRecommendationDto> = synchronized(lock) {
