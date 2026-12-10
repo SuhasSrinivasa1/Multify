@@ -16,7 +16,8 @@ data class LiveNewsMeta(
     val cluster1h:Int,val cluster3h:Int,val cluster5h:Int,
     val alertedAtMs:Long?=null,val baseline:Double?=null,val baselineAtMs:Long?=null,
     val outcome15Pct:Double?=null,val outcome30Pct:Double?=null,val outcome60Pct:Double?=null,
-    val outcome60AtMs:Long?=null
+    val outcome60AtMs:Long?=null,
+    val eodOutcomeDay:String?=null,val eodOutcomePct:Double?=null,val eodOutcomeAtMs:Long?=null
 )
 data class ForecastNewsEvent(
     val id: String,
