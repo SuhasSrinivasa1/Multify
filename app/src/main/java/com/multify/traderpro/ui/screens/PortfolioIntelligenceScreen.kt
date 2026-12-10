@@ -111,7 +111,14 @@ internal fun PortfolioIntelligenceScreen(viewModel:TraderViewModel,
             Button(onClick={scope.launch{saved=viewModel.savePortfolioStepBudget(amount?:0.0)}},enabled=amount!=null,modifier=Modifier.fillMaxWidth()){Text(if(saved)"Saved" else "Save shared budget")}
 
             }
-            Text("Cached Alpha inventory: "+stamp(preview?.inventoryAt),style=MaterialTheme.typography.labelSmall)
+            Text("Alpha inventory: "+(preview?.inventoryStatus ?: "CHECKING")+" · "+stamp(preview?.inventoryAt),style=MaterialTheme.typography.labelSmall)
+            if(preview?.inventoryStatus in setOf("ALPHA_SETUP_REQUIRED","ALPHA_RECONNECT_REQUIRED","ALPHA_INVENTORY_REFRESH_FAILED","ALPHA_INVENTORY_STALE"))
+                Text(when(preview?.inventoryStatus){
+                    "ALPHA_SETUP_REQUIRED"->"Connect and authenticate Alpha to load holdings. No holdings are assumed when inventory is unavailable."
+                    "ALPHA_RECONNECT_REQUIRED"->"Alpha needs manual re-authentication. Portfolio results remain unavailable until inventory is refreshed."
+                    "ALPHA_INVENTORY_STALE"->"Showing cached inventory only; refresh is required before interpreting this portfolio."
+                    else->"Alpha inventory could not be refreshed. Existing broker protection is unaffected; research results are withheld."
+                },color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
             DisclosureSection("research methodology",initiallyExpanded=false) {
             Text("Daily EMA20/50 and ATR use unadjusted EOD data. Sweep samples are not closed 5m/15m candles. No live BUY eligibility.")
             Text("Paper profit milestones +10% steps; 33% remaining. After observed +20%: peak minus 5/8/10 points, non-loosening. Adoption skips earlier milestones.")
