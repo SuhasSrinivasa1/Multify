@@ -972,8 +972,7 @@ class EquityEodResearchRepository @Inject constructor(
             val meta=row.liveNews?:continue
             val base=meta.baseline?.takeIf{it.isFinite()&&it>0.0}
                 ?:row.baselinePrice?.takeIf{it.isFinite()&&it>0.0}?:continue
-            val at=meta.baselineAtMs?.takeIf{it>0L}?:row.baselineAtMs?.takeIf{it>0L}?:row.firstSeenAtMs
-            if(at<=0L)continue
+            val at=meta.baselineAtMs?.takeIf{it>0L}?:row.baselineAtMs?.takeIf{it>0L}?:continue
             val baselineTime=java.time.Instant.ofEpochMilli(at).atZone(INDIA)
             val firstEligible=if(baselineTime.toLocalTime()>=LocalTime.of(15,30))
                 baselineTime.toLocalDate().plusDays(1) else baselineTime.toLocalDate()
