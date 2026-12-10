@@ -1106,7 +1106,8 @@ internal fun LiteAveragesScreen(state: TraderUiState, viewModel:TraderViewModel)
     val newsPending=news?.events.orEmpty().count{(it.liveNews?.sentiment=="POSITIVE" || it.liveNews?.sentiment=="NEGATIVE") && it.liveNews?.eodOutcomePct==null}
     val newsDays=directionalNews.map{java.time.Instant.ofEpochMilli(it.publishedAtMs).atZone(ZoneId.of("Asia/Kolkata")).toLocalDate().toString()}.distinct().size
 
-    val institutional=research.institutional.outcomes.distinctBy{it.source+"|"+it.day+"|"+it.symbol+"|"+it.side+"|"+it.horizonSessions}
+    val institutional=research.institutional.outcomes.filter{it.investorCategory=="ALL"}
+        .distinctBy{it.source+"|"+it.day+"|"+it.symbol+"|"+it.side+"|"+it.horizonSessions}
     fun institutionalScore(horizon:Int):ResearchSectionScore {
         val rows=institutional.filter{it.horizonSessions==horizon}
         val wins=rows.count{if(it.side=="BUY")it.returnPct>0.05 else it.returnPct< -0.05}
