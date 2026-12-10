@@ -65,6 +65,8 @@ private fun InstitutionalDisclosuresContent(state:TraderUiState,onRefresh:()->Un
         item{
             Text("Ownership Intelligence",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
             Text("Top 10 net disclosed purchases / sales · research only · no orders",style=MaterialTheme.typography.bodySmall)
+            Text("Bulk/block disclosures refresh after hours; promoter/PIT filings are checked during market hours. One- and five-session results mature only after validated NSE EOD closes. Disclosed sides are not trade recommendations.",
+                style=MaterialTheme.typography.labelSmall)
             val allRows=listOfNotNull(snapshot.bulk,snapshot.block).flatMap{it.deals}
             val verifiedRows=allRows.filter{it.category=="FII"||it.category=="DII"}
             Text("Latest cached bulk/block: "+verifiedRows.size+" verified / "+allRows.size+" raw rows · "+verifiedRows.map{it.symbol}.distinct().size+" verified stocks · overlaps possible. Unknown investors are not assumed institutional. Full FPI registry coverage pending.",style=MaterialTheme.typography.bodySmall)
