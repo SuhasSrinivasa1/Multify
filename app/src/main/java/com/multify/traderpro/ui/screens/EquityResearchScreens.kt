@@ -168,7 +168,7 @@ private fun LargeCapRow(r: LargeCapEquityObservation, label: String, eodDate: St
                      else -> "WAITING FOR PULLBACK"
                  }
                  Text("SWING STATUS · "+swingStatus,fontWeight=FontWeight.SemiBold,style=MaterialTheme.typography.bodySmall,
-                     color=if(swingStatus.startsWith("COMPLETED"))MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                     color=if(swingStatus.startsWith("RESEARCH COMPLETE"))MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
              } else {
                  Text(if(maturedWatch!=null) "INTRADAY EOD COMPLETE · "+String.format(Locale.US,"%+.2f%%",maturedWatch.returnPct)
                      else "INTRADAY EOD RESULT · WAITING FOR VALIDATED CLOSE",style=MaterialTheme.typography.labelSmall)
