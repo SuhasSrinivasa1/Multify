@@ -108,6 +108,8 @@ data class EquityResearchSnapshot(
     val lastSuccessfulImportAtMs: Long = 0L,
     val researchMarketCaps: Map<String,String> = emptyMap(),
     val researchSnapshotAtMs: Long = 0L,
+    val eodDailyMovePct: Map<String,Double> = emptyMap(),
+    val largeWatchOutcomes: Map<String,LargeWatchOutcome> = emptyMap(),
     val historicalLow3: List<com.multify.traderpro.engine.HistoricalLowDiscovery> = emptyList(),
     val historicalLow6: List<com.multify.traderpro.engine.HistoricalLowDiscovery> = emptyList(),
     val singleRebound3: List<AdaptiveLowCandidate> = emptyList(),
@@ -1791,11 +1793,27 @@ class EquityEodResearchRepository @Inject constructor(
             }
         }
         val learning=largeWatchStore.learningSummaries()
+        val latestCloses=if(latest.isBlank()) emptyMap() else sql.rawQuery("SELECT symbol,close FROM eod WHERE day=?",arrayOf(latest)).use { c ->
+            buildMap<String, Double> { while(c.moveToNext()) { val v=c.getDouble(1); if(v.isFinite() && v>0.0) put(c.getString(0),v) } }
+        }
+        val previousDay=if(latest.isBlank()) "" else sql.rawQuery(
+            "SELECT day FROM eod_days WHERE day<? ORDER BY day DESC LIMIT 1",arrayOf(latest)).use{c->if(c.moveToFirst())c.getString(0) else ""}
+        val previousCloses=if(previousDay.isBlank()) emptyMap() else sql.rawQuery(
+            "SELECT symbol,close FROM eod WHERE day=?",arrayOf(previousDay)).use{c->
+            buildMap<String,Double>{while(c.moveToNext()){val v=c.getDouble(1);if(v.isFinite()&&v>0.0)put(c.getString(0),v)}}
+        }
+        val dailyMoves=latestCloses.mapNotNull{(symbol,close)->previousCloses[symbol]?.takeIf{it>0.0}?.let{symbol to ((close/it-1.0)*100.0)}}.toMap()
+        val watchOutcomes=buildMap<String,LargeWatchOutcome>{
+            for(row in result){
+                largeWatchStore.outcome(row.symbol,"INTRADAY")?.let{put("INTRADAY|"+row.symbol,it)}
+                largeWatchStore.outcome(row.symbol,"SWING")?.let{put("SWING|"+row.symbol,it)}
+            }
+        }
         EquityResearchSnapshot(
             threeMonthLowRows=threeMonthRows,
-            entryEodCloses=if(latest.isBlank()) emptyMap() else sql.rawQuery("SELECT symbol,close FROM eod WHERE day=?",arrayOf(latest)).use { c ->
-                buildMap<String, Double> { while(c.moveToNext()) { val v=c.getDouble(1); if(v.isFinite() && v>0.0) put(c.getString(0),v) } }
-            },
+            entryEodCloses=latestCloses,
+            eodDailyMovePct=dailyMoves,
+            largeWatchOutcomes=watchOutcomes,
             entryPulsePrices=pulse,
             sixMonthLowRows=sixMonthRows,
             largeCaps=result,
