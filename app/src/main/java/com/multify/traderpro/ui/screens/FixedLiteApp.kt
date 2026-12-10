@@ -19,6 +19,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Analytics
+import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
@@ -112,7 +113,7 @@ fun FixedLiteApp(viewModel: TraderViewModel = hiltViewModel()) {
                                     LitePage.SIX_MONTH_LOW->"Historical lows"
                                     LitePage.INSTITUTIONAL->"Market intelligence"
                                     LitePage.PORTFOLIO->"Portfolio"
-                                    LitePage.AVERAGES->"Performance"
+                                    LitePage.AVERAGES->"Research results"
                                     LitePage.SETTINGS->"Settings"
                                     LitePage.RESEARCH->"Research"
                                 },
@@ -130,7 +131,7 @@ fun FixedLiteApp(viewModel: TraderViewModel = hiltViewModel()) {
                                     LitePage.SIX_MONTH_LOW -> "3M / 6M lows"
                                     LitePage.INSTITUTIONAL -> "Institutional & news intelligence"
                                     LitePage.PORTFOLIO -> "Portfolio profit ladder"
-                                    LitePage.AVERAGES -> "Observed Fixed outcomes"
+                                    LitePage.AVERAGES -> "Daily outcomes across every research section"
                                     LitePage.SETTINGS -> "Accounts and controls"
                                     LitePage.RESEARCH -> "Phayra · research tools"
                                 },
@@ -143,6 +144,9 @@ fun FixedLiteApp(viewModel: TraderViewModel = hiltViewModel()) {
                         }
                     },
                     actions = {
+                        IconButton(onClick = { page = LitePage.AVERAGES }) {
+                            Icon(Icons.Default.Assessment, contentDescription = "Open cross-section research results")
+                        }
                         IconButton(onClick = { page = LitePage.SETTINGS }) {
                             Icon(Icons.Default.Settings, contentDescription = "Open settings")
                         }
@@ -170,7 +174,7 @@ fun FixedLiteApp(viewModel: TraderViewModel = hiltViewModel()) {
                 }
                 LitePage.INSTITUTIONAL -> InstitutionalResearchScreen(state,viewModel::refreshInstitutionalResearch,viewModel)
                 LitePage.PORTFOLIO -> PortfolioIntelligenceScreen(viewModel, state.dashboard?.positions.orEmpty())
-                LitePage.AVERAGES -> LiteAveragesScreen(state)
+                LitePage.AVERAGES -> LiteAveragesScreen(state,viewModel)
                 LitePage.SETTINGS -> LiteSettingsScreen(
                     state, viewModel,
                     onEnableRequested = { confirmEnable = it },
@@ -583,7 +587,7 @@ internal fun LiteFixedScreen(
         } else {
             items(visibleRecommendations, key = { "fixed-" + it.symbol + "-" + it.generatedAtMs }) { row ->
                 FixedRecommendationCard(
-                    row, onBuy, nowMs,
+                    row, state.equityResearch, onBuy, nowMs,
                     state.settings.brokerAuthenticated && !state.brokerReconnectRequired && state.settings.staticIpMatched &&
                         !state.settings.safetyHalt && dashboard?.halted != true
                 )
@@ -662,7 +666,8 @@ internal fun PositionRow(position: PositionDto) {
 
 @Composable
 private fun FixedRecommendationCard(
-    row: ForecastDto, onBuy: (String) -> Unit, nowMs: Long, brokerReady: Boolean
+    row: ForecastDto, research: com.multify.traderpro.data.repository.EquityResearchSnapshot,
+    onBuy: (String) -> Unit, nowMs: Long, brokerReady: Boolean
 ) {
     val tierTone = when (row.qualityTier.uppercase(Locale.US)) {
         "PRIMARY" -> LiteTone.POSITIVE
@@ -685,6 +690,16 @@ private fun FixedRecommendationCard(
         CompactTradePrices(row.entryPrice, row.targetPrice,
             row.entryPrice.takeIf { it.isFinite() && it > 0.0 }?.let(HardStopLossPolicy::stopPrice))
         Text("Reference levels · actual stop based on fill", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val signalDay=runCatching{Instant.ofEpochMilli(row.generatedAtMs).atZone(ZoneId.of("Asia/Kolkata")).toLocalDate().toString()}.getOrDefault("")
+        val eodClose=research.entryEodCloses[row.symbol]
+        if(signalDay.isNotBlank() && signalDay==research.latestDay && eodClose!=null && row.entryPrice>0.0) {
+            val ret=(eodClose/row.entryPrice-1.0)*100.0
+            val label=when{ret>0.05->"WIN";ret< -0.05->"LOSS";else->"FLAT"}
+            Text("EOD RESULT · $label · "+pct(ret)+" vs published entry",fontWeight=FontWeight.SemiBold,
+                color=when(label){"WIN"->MaterialTheme.colorScheme.primary;"LOSS"->MaterialTheme.colorScheme.error;else->MaterialTheme.colorScheme.onSurfaceVariant},
+                style=MaterialTheme.typography.bodySmall)
+        } else Text("EOD result · waiting for matching validated NSE close",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+
         Text("Published " + timeLabel(row.fixedActualPublishedAtMs ?: 0L),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         DisclosureSection("signal evidence",initiallyExpanded=false) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -980,14 +995,14 @@ internal fun LiteRangeScreen(state: TraderUiState) {
             }
         } else {
             items(rows, key = { "range-" + it.symbol + "-" + it.scanStartedAtMs }) { row ->
-                WorkingRangeCard(row)
+                WorkingRangeCard(row,state.equityResearch)
             }
         }
     }
 }
 
 @Composable
-private fun WorkingRangeCard(row: WorkingRangeRecommendationDto) {
+private fun WorkingRangeCard(row: WorkingRangeRecommendationDto, research: com.multify.traderpro.data.repository.EquityResearchSnapshot) {
     val tone = when (row.state.uppercase(Locale.US)) {
         "IN_RANGE" -> LiteTone.POSITIVE
         "MOMENTUM_WEAKENING", "EXPIRED", "STOP_FIRST", "TARGET_HIT_SAMPLED" -> LiteTone.WARNING
@@ -1005,6 +1020,16 @@ private fun WorkingRangeCard(row: WorkingRangeRecommendationDto) {
             row.entryPrice.takeIf { it.isFinite() && it > 0.0 }?.let(com.multify.traderpro.engine.WorkingRangeExitPolicy::stopPrice))
         Text("Reference levels · actual stop based on fill", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(row.sampledOutcomeNote,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        val signalDay=runCatching{Instant.ofEpochMilli(row.scanStartedAtMs).atZone(ZoneId.of("Asia/Kolkata")).toLocalDate().toString()}.getOrDefault("")
+        val eodClose=research.entryEodCloses[row.symbol]
+        if(signalDay.isNotBlank() && signalDay==research.latestDay && eodClose!=null && row.entryPrice>0.0) {
+            val ret=(eodClose/row.entryPrice-1.0)*100.0
+            val label=when{ret>0.05->"WIN";ret< -0.05->"LOSS";else->"FLAT"}
+            Text("EOD RESULT · $label · "+pct(ret)+" vs range reference",fontWeight=FontWeight.SemiBold,
+                color=when(label){"WIN"->MaterialTheme.colorScheme.primary;"LOSS"->MaterialTheme.colorScheme.error;else->MaterialTheme.colorScheme.onSurfaceVariant},
+                style=MaterialTheme.typography.bodySmall)
+        } else Text("EOD result · waiting for matching validated NSE close",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+
         DisclosureSection("details",initiallyExpanded=false) {
         Text("First qualified " + rupees(row.firstQualifiedPrice) + " · drift " + pct(row.driftFromFirstQualifiedPct) + " · recorded research stop -" + pct(row.researchStopPct), style = MaterialTheme.typography.labelSmall)
         Text(row.reason, style = MaterialTheme.typography.bodySmall)
