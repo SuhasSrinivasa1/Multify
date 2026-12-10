@@ -169,14 +169,14 @@ private fun LargeCapRow(r: LargeCapEquityObservation, label: String, eodDate: St
                  }
                  Text("SWING STATUS · "+swingStatus,fontWeight=FontWeight.SemiBold,style=MaterialTheme.typography.bodySmall,
                      color=if(swingStatus.startsWith("RESEARCH COMPLETE"))MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-             } else {
-                 Text(if(maturedWatch!=null) "INTRADAY EOD COMPLETE · "+String.format(Locale.US,"%+.2f%%",maturedWatch.returnPct)
-                     else "INTRADAY EOD RESULT · WAITING FOR VALIDATED CLOSE",style=MaterialTheme.typography.labelSmall)
-                color=when{dailyMove==null->MaterialTheme.colorScheme.onSurfaceVariant;dailyMove>0.05->MaterialTheme.colorScheme.primary;dailyMove< -0.05->MaterialTheme.colorScheme.error;else->MaterialTheme.colorScheme.onSurfaceVariant})
-             }
-            val dailyMove=snapshot.eodDailyMovePct[r.symbol]
-            Text("DAILY EOD MOVE · "+(dailyMove?.let{String.format(Locale.US,"%+.2f%%",it)}?:"unavailable")+" · "+eodDate,
-                style=MaterialTheme.typography.labelSmall,
+              } else {
+                  Text(if(maturedWatch!=null) "INTRADAY EOD COMPLETE · "+String.format(Locale.US,"%+.2f%%",maturedWatch.returnPct)
+                      else "INTRADAY EOD RESULT · WAITING FOR VALIDATED CLOSE",style=MaterialTheme.typography.labelSmall)
+              }
+              val dailyMove=snapshot.eodDailyMovePct[r.symbol]
+              Text("DAILY EOD MOVE · "+(dailyMove?.let{String.format(Locale.US,"%+.2f%%",it)}?:"unavailable")+" · "+eodDate,
+                  style=MaterialTheme.typography.labelSmall,
+                  color=when{dailyMove==null->MaterialTheme.colorScheme.onSurfaceVariant;dailyMove>0.05->MaterialTheme.colorScheme.primary;dailyMove< -0.05->MaterialTheme.colorScheme.error;else->MaterialTheme.colorScheme.onSurfaceVariant})
             DisclosureSection("details", initiallyExpanded = false) {
             Text("${cap.replace('_',' ')} · ${r.sector.ifBlank{"sector unknown"}} · EOD ${price(r.close)}",style=MaterialTheme.typography.bodySmall)
             if(maturedWatch!=null) {
