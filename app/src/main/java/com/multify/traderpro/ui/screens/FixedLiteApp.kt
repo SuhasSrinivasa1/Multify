@@ -1126,8 +1126,8 @@ internal fun LiteAveragesScreen(state: TraderUiState, viewModel:TraderViewModel)
             "Target-first versus stop-first sampled observations; unresolved observations excluded from win rate."))
         add(ResearchSectionScore("Working Range","Sampled first-touch",wrWins,wrLosses,wrFlats,wrPending,1,
             "Current retained observations only; sparse LTP samples, not continuous price paths."))
-        add(ResearchSectionScore("Live News","Same-day EOD",newsWins,newsLosses,newsFlats,newsPending,newsDays,
-            "Directional sentiment compared with the first captured price and latest validated EOD close."))
+        add(ResearchSectionScore("Live News","First eligible EOD",newsWins,newsLosses,newsFlats,newsPending,newsDays,
+            "Directional sentiment compared with the first captured price and first eligible validated EOD close."))
         add(institutionalScore(1))
         add(institutionalScore(5))
         equityIntraday?.let{add(ResearchSectionScore("Equity Intraday","Same-day EOD",it.hits,it.losses,it.flats,0,it.independentDays,
