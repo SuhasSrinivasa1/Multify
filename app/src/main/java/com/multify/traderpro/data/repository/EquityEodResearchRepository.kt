@@ -882,36 +882,59 @@ class EquityEodResearchRepository @Inject constructor(
         if(afterHours(ZonedDateTime.now(INDIA))) matureInstitutionalOutcomes()
     }
 
-    /** Conservative forward close study: use only observations after disclosure receipt.
-     * Five-session result is not a fill, adjusted return or executable trade. */
+    /** One- and five-session close studies after disclosure receipt. These are
+     * disclosed-side alignment measurements, not recommendations, fills or realized P&L. */
     private fun matureInstitutionalOutcomes() {
         requireAfterHours()
         val snap=institutionalStore.snapshot()
-        val done=snap.outcomes.map{it.source+"|"+it.day+"|"+it.symbol}.toHashSet()
+        val done=snap.outcomes.map{
+            it.source+"|"+it.day+"|"+it.symbol+"|"+it.side+"|"+it.horizonSessions
+        }.toHashSet()
         val observations=mutableListOf<com.multify.traderpro.engine.InstitutionalOutcome>()
         synchronized(lock) {
             val dbRead=db.readableDatabase
             for(report in snap.history.sortedByDescending{it.day}.take(60)) {
                 if(report.receivedAtMs<=0)continue
                 val received=java.time.Instant.ofEpochMilli(report.receivedAtMs).atZone(INDIA).toLocalDate().toString()
-                val start=maxOf(report.day,received)
+                val startDay=maxOf(report.day,received)
                 val dates=mutableListOf<String>()
-                dbRead.rawQuery("SELECT day FROM eod_days WHERE day>? ORDER BY day LIMIT 6",arrayOf(start)).use{c->
+                dbRead.rawQuery("SELECT day FROM eod_days WHERE day>? ORDER BY day LIMIT 6",arrayOf(startDay)).use{c->
                     while(c.moveToNext())dates+=c.getString(0)
                 }
-                if(dates.size!=6)continue
-                val symbols=com.multify.traderpro.engine.InstitutionalIntelligencePolicy.top(report,"BUY","ALL").map{it.symbol}
-                for(symbol in symbols){
-                    if(report.source+"|"+report.day+"|"+symbol in done)continue
-                    val closes=mutableListOf<Pair<String,Double>>()
-                    dbRead.rawQuery("SELECT day,close FROM eod WHERE symbol=? AND day>=? AND day<=? ORDER BY day",
-                        arrayOf(symbol,dates.first(),dates.last())).use{c->
-                        while(c.moveToNext())closes+=c.getString(0) to c.getDouble(1)
+                if(dates.size<2)continue
+                for(side in listOf("BUY","SELL")) {
+                    val symbols=com.multify.traderpro.engine.InstitutionalIntelligencePolicy.top(report,side,"ALL").map{it.symbol}
+                    for(symbol in symbols) {
+                        val baseKey=report.source+"|"+report.day+"|"+symbol+"|"+side
+                        val needFive=baseKey+"|5" !in done
+                        val needOne=baseKey+"|1" !in done
+                        if(!needOne&&!needFive)continue
+                        val limitDates=if(needFive&&dates.size>=6)dates.take(6) else dates.take(2)
+                        val closes=mutableListOf<Pair<String,Double>>()
+                        dbRead.rawQuery("SELECT day,close FROM eod WHERE symbol=? AND day>=? AND day<=? ORDER BY day",
+                            arrayOf(symbol,limitDates.first(),limitDates.last())).use{c->
+                            while(c.moveToNext())closes+=c.getString(0) to c.getDouble(1)
+                        }
+                        val byDay=closes.toMap()
+                        val first=byDay[dates[0]]?.takeIf{it.isFinite()&&it>0.0}?:continue
+                        if(needOne) {
+                            val next=byDay[dates[1]]?.takeIf{it.isFinite()&&it>0.0}
+                            if(next!=null && kotlin.math.abs(next/first-1.0)<0.38) {
+                                observations+=com.multify.traderpro.engine.InstitutionalOutcome(
+                                    report.source,report.day,symbol,dates[0],dates[1],(next/first-1.0)*100.0,side,1)
+                            }
+                        }
+                        if(needFive&&dates.size>=6) {
+                            val five=dates[5]
+                            val last=byDay[five]?.takeIf{it.isFinite()&&it>0.0}
+                            val complete=dates.take(6).all{byDay[it]?.let{v->v.isFinite()&&v>0.0}==true}
+                            val path=dates.take(6).mapNotNull{byDay[it]}
+                            if(complete && path.zipWithNext().none{(x,y)->kotlin.math.abs(y/x-1.0)>=0.38} && last!=null) {
+                                observations+=com.multify.traderpro.engine.InstitutionalOutcome(
+                                    report.source,report.day,symbol,dates[0],five,(last/first-1.0)*100.0,side,5)
+                            }
+                        }
                     }
-                    if(closes.map{it.first}!=dates || closes.any{!it.second.isFinite()||it.second<=0})continue
-                    if(closes.zipWithNext().any{(a,b)->kotlin.math.abs(b.second/a.second-1)>=0.38})continue
-                    val ret=(closes.last().second/closes.first().second-1)*100
-                    observations+=com.multify.traderpro.engine.InstitutionalOutcome(report.source,report.day,symbol,dates.first(),dates.last(),ret)
                 }
             }
         }
