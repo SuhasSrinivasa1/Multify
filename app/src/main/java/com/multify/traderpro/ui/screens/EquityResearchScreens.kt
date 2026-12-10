@@ -153,7 +153,7 @@ private fun LargeCapRow(r: LargeCapEquityObservation, label: String, eodDate: St
                     color=MaterialTheme.colorScheme.primary)
             }
             val reference = researchEntryReference(snapshot,r.symbol,preferPullback=label=="SWING SHADOW",preferEodPullback=label=="SWING SHADOW")
-            CompactTradePrices(reference.price, null, null)
+            CompactTradePrices(reference.price, null, null, entryLabel = if(label=="SWING SHADOW") "Pullback reference" else "Entry reference")
             Text(reference.source+" · research only", style = MaterialTheme.typography.labelSmall)
             DisclosureSection("details", initiallyExpanded = false) {
             Text("${cap.replace('_',' ')} · ${r.sector.ifBlank{"sector unknown"}} · EOD ${price(r.close)}",style=MaterialTheme.typography.bodySmall)
@@ -208,7 +208,7 @@ private fun LargeCapRow(r: LargeCapEquityObservation, label: String, eodDate: St
             if(r.swingResearch && label == "SWING SHADOW") {
                 val zone = SwingPullbackResearchPolicy.evaluate(r.close,r.ema20,r.ema50)
                 if(zone != null) {
-                    Text("Potential pullback entry reference ${price(zone.preferred)} · watch zone ${price(zone.lower)}–${price(zone.upper)}",
+                    Text("Pullback reference ${price(zone.preferred)} · watch zone ${price(zone.lower)}–${price(zone.upper)}",
                         fontWeight=FontWeight.Bold,style=MaterialTheme.typography.bodyMedium)
                     val decline=(1.0-zone.preferred/r.close)*100.0
                     Text("Based on ${eodDate.ifBlank { "latest saved EOD" }} close; requires a ${String.format(Locale.US,"%.2f%%",decline)} decline to the reference. ${if(zone.distantPullback)"EXTENDED — do not chase." else "Watch for a pullback."} A decline is not predicted; no buy until independently confirmed. A break below support may invalidate the setup.",
@@ -221,11 +221,12 @@ private fun LargeCapRow(r: LargeCapEquityObservation, label: String, eodDate: St
                         Instant.ofEpochMilli(pulseAt).atZone(india).toLocalDate()==today &&
                         NseEquitySessionCalendar.isOpen(Instant.ofEpochMilli(now).atZone(india)) &&
                         pulse!=null && pulse.isFinite() && pulse>0.0
+                    val livePulse=if(pulseFresh) pulse else null
                     val status=when {
-                        !pulseFresh -> "AWAITING FRESH LIVE PRICE · EOD reference only"
-                        pulse!! in zone.lower..zone.upper -> "PULLBACK ZONE REACHED · CONFIRMATION PENDING"
-                        pulse < zone.lower -> "BELOW EMA20 WATCH ZONE · REASSESS; NOT A BUY"
-                        else -> "WAITING FOR PULLBACK · latest sweep ${price(pulse)}"
+                        livePulse==null -> "AWAITING FRESH LIVE PRICE · EOD reference only"
+                        livePulse in zone.lower..zone.upper -> "PULLBACK ZONE REACHED · CONFIRMATION PENDING"
+                        livePulse < zone.lower -> "BELOW EMA20 WATCH ZONE · REASSESS; NOT A BUY"
+                        else -> "WAITING FOR PULLBACK · latest sweep ${price(livePulse)}"
                     }
                     Text(status,fontWeight=FontWeight.SemiBold,style=MaterialTheme.typography.labelMedium)
                     Text("A zone touch does not trigger a BUY. Wait for separately validated stabilization and recovery evidence. No swing target, stop or order is defined here.",
