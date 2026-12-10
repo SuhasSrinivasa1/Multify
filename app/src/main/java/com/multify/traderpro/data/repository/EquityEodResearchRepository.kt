@@ -159,7 +159,8 @@ data class PortableResearchRestoreResult(
 class EquityEodResearchRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val symbols: NseSymbolRepository,
-    private val audit: AuditLogger
+    private val audit: AuditLogger,
+    private val newsJournal: ForecastNewsJournal
 ) {
     companion object {
         private val INDIA = ZoneId.of("Asia/Kolkata")
@@ -879,7 +880,10 @@ class EquityEodResearchRepository @Inject constructor(
                     "cached_report_preserved" to true,"groww_api_calls" to 0))
             }
         }
-        if(afterHours(ZonedDateTime.now(INDIA))) matureInstitutionalOutcomes()
+        if(afterHours(ZonedDateTime.now(INDIA))) {
+            matureInstitutionalOutcomes()
+            matureLiveNewsOutcomes()
+        }
     }
 
     /** One- and five-session close studies after disclosure receipt. These are
@@ -939,6 +943,39 @@ class EquityEodResearchRepository @Inject constructor(
             }
         }
         if(observations.isNotEmpty())institutionalStore.saveOutcomes(observations)
+    }
+
+    /** Attach the latest validated NSE EOD close to each news event's first captured reference.
+     * Events published after the close wait for the next eligible session; missing symbols remain unresolved. */
+    private fun matureLiveNewsOutcomes() {
+        requireAfterHours()
+        val latest=db.readableDatabase.rawQuery("SELECT MAX(day) FROM eod_days",null).use{c->
+            if(c.moveToFirst())c.getString(0).orEmpty() else ""
+        }
+        if(latest.isBlank())return
+        val latestDate=LocalDate.parse(latest)
+        val now=System.currentTimeMillis()
+        for(row in newsJournal.recent(10000)) {
+            val meta=row.liveNews?:continue
+            val base=meta.baseline?.takeIf{it.isFinite()&&it>0.0}
+                ?:row.baselinePrice?.takeIf{it.isFinite()&&it>0.0}?:continue
+            val at=meta.baselineAtMs?.takeIf{it>0L}?:row.baselineAtMs?.takeIf{it>0L}?:row.firstSeenAtMs
+            if(at<=0L)continue
+            val baselineTime=java.time.Instant.ofEpochMilli(at).atZone(INDIA)
+            val firstEligible=if(baselineTime.toLocalTime()>=LocalTime.of(15,30))
+                baselineTime.toLocalDate().plusDays(1) else baselineTime.toLocalDate()
+            if(latestDate.isBefore(firstEligible))continue
+            val previous=meta.eodOutcomeDay.orEmpty()
+            if(previous>=latest)continue
+            val close=db.readableDatabase.rawQuery(
+                "SELECT close FROM eod WHERE day=? AND symbol=?",arrayOf(latest,row.symbol)).use{c->
+                if(c.moveToFirst())c.getDouble(0) else null
+            }?.takeIf{it.isFinite()&&it>0.0}?:continue
+            val ret=(close/base-1.0)*100.0
+            if(!ret.isFinite())continue
+            newsJournal.update(row.copy(liveNews=meta.copy(
+                eodOutcomeDay=latest,eodOutcomePct=ret,eodOutcomeAtMs=now)))
+        }
     }
 
     /**
