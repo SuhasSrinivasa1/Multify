@@ -60,6 +60,7 @@ import com.multify.traderpro.engine.ManualShortIntradayPolicy
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 internal enum class LitePage { FIXED, WORKING_RANGE, MANUAL, LARGE_CAP, SIX_MONTH_LOW, INSTITUTIONAL, PORTFOLIO, AVERAGES, SETTINGS, RESEARCH }
 private enum class LiteTone { POSITIVE, WARNING, NEGATIVE, INFO, NEUTRAL }
@@ -1060,69 +1061,174 @@ private fun WorkingRangeCard(row: WorkingRangeRecommendationDto, research: com.m
     }
 }
 
+private data class ResearchSectionScore(
+    val name:String,val horizon:String,val wins:Int,val losses:Int,val flats:Int,
+    val pending:Int,val independentDays:Int,val definition:String,val meanReturnPct:Double?=null
+) {
+    val matured:Int get()=wins+losses+flats
+    val winRate:Double get()=if(matured>0)wins.toDouble()/matured else 0.0
+}
+
 @Composable
-internal fun LiteAveragesScreen(state: TraderUiState) {
-    val stats = state.dashboard?.fixedOutcomes
-    val snapshot = state.dashboard?.fixedSnapshot
-    val observed = stats?.observed ?: 0
+internal fun LiteAveragesScreen(state: TraderUiState, viewModel:TraderViewModel) {
+    var news by remember{mutableStateOf<com.multify.traderpro.data.repository.LiveNewsIntelligence.Snapshot?>(null)}
+    LaunchedEffect(viewModel){
+        while(true){
+            news=viewModel.liveNewsSnapshot()
+            delay(60_000L)
+        }
+    }
+    val dashboard=state.dashboard
+    val research=state.equityResearch
+    val fixed=dashboard?.fixedResearchSafety
+    val fixedWins=fixed?.liveSampledTargetFirst?:0
+    val fixedLosses=fixed?.liveSampledStopFirst?:0
+    val fixedPending=fixed?.liveSampledUnresolved?:0
+    val wr=dashboard?.workingRangeRecommendations.orEmpty()
+    val wrWins=wr.count{it.targetFirstTouchAtMs>0L && (it.stopFirstTouchAtMs==0L || it.targetFirstTouchAtMs<it.stopFirstTouchAtMs)}
+    val wrLosses=wr.count{it.stopFirstTouchAtMs>0L && (it.targetFirstTouchAtMs==0L || it.stopFirstTouchAtMs<it.targetFirstTouchAtMs)}
+    val wrFlats=wr.count{it.targetFirstTouchAtMs>0L && it.stopFirstTouchAtMs>0L && it.targetFirstTouchAtMs==it.stopFirstTouchAtMs}
+    val wrPending=(wr.size-wrWins-wrLosses-wrFlats).coerceAtLeast(0)
+
+    val newsEvents=news?.events.orEmpty().filter{it.liveNews?.eodOutcomePct?.isFinite()==true && it.liveNews?.eodOutcomeDay!=null}
+        .distinctBy{it.symbol+"|"+it.category+"|"+it.publishedAtMs}
+    val directionalNews=newsEvents.filter{it.liveNews?.sentiment in setOf("POSITIVE","NEGATIVE")}
+    val newsWins=directionalNews.count{row->
+        val r=row.liveNews?.eodOutcomePct?:0.0
+        if(row.liveNews?.sentiment=="POSITIVE")r>0.05 else r< -0.05
+    }
+    val newsLosses=directionalNews.count{row->
+        val r=row.liveNews?.eodOutcomePct?:0.0
+        if(row.liveNews?.sentiment=="POSITIVE")r< -0.05 else r>0.05
+    }
+    val newsFlats=(directionalNews.size-newsWins-newsLosses).coerceAtLeast(0)
+    val newsPending=news?.events.orEmpty().count{it.liveNews?.sentiment in setOf("POSITIVE","NEGATIVE") && it.liveNews?.eodOutcomePct==null}
+    val newsDays=directionalNews.map{java.time.Instant.ofEpochMilli(it.publishedAtMs).atZone(ZoneId.of("Asia/Kolkata")).toLocalDate().toString()}.distinct().size
+
+    val institutional=research.institutional.outcomes.distinctBy{it.source+"|"+it.day+"|"+it.symbol+"|"+it.side+"|"+it.horizonSessions}
+    fun institutionalScore(horizon:Int):ResearchSectionScore {
+        val rows=institutional.filter{it.horizonSessions==horizon}
+        val wins=rows.count{if(it.side=="BUY")it.returnPct>0.05 else it.returnPct< -0.05}
+        val losses=rows.count{if(it.side=="BUY")it.returnPct< -0.05 else it.returnPct>0.05}
+        val flats=rows.size-wins-losses
+        return ResearchSectionScore("FII / DII","$horizon-session EOD",wins,losses,flats,0,
+            rows.map{it.day}.distinct().size,"Disclosed BUY aligned with positive return; SELL aligned with negative return.",
+            rows.map{if(it.side=="BUY")it.returnPct else -it.returnPct}.takeIf{it.isNotEmpty()}?.average())
+    }
+
+    val equityIntraday=research.largeWatchLearning.firstOrNull{it.type=="INTRADAY"&&it.variant=="BASELINE"}
+    val equitySwing=research.largeWatchLearning.firstOrNull{it.type=="SWING"&&it.variant=="BASELINE"}
+    val low=research.adaptiveLowThreeLearning.firstOrNull{it.variant=="ALL_CONFIRMED_RETESTS"}
+        ?:research.adaptiveLowSixLearning.firstOrNull{it.variant=="ALL_CONFIRMED_RETESTS"}
+    val scores=buildList {
+        add(ResearchSectionScore("Fixed","Sampled first-touch",fixedWins,fixedLosses,0,fixedPending,0,
+            "Target-first versus stop-first sampled observations; unresolved observations excluded from win rate."))
+        add(ResearchSectionScore("Working Range","Sampled first-touch",wrWins,wrLosses,wrFlats,wrPending,1,
+            "Current retained observations only; sparse LTP samples, not continuous price paths."))
+        add(ResearchSectionScore("Live News","Same-day EOD",newsWins,newsLosses,newsFlats,newsPending,newsDays,
+            "Directional sentiment compared with the first captured price and latest validated EOD close."))
+        add(institutionalScore(1))
+        add(institutionalScore(5))
+        equityIntraday?.let{add(ResearchSectionScore("Equity Intraday","Same-day EOD",it.hits,it.losses,it.flats,0,it.independentDays,
+            "Baseline large-watch observations; +0.50% close return is the success threshold.",it.meanReturnPct))}
+        equitySwing?.let{add(ResearchSectionScore("Swing Watch","3-session EOD",it.hits,it.losses,it.flats,0,it.independentDays,
+            "Third future EOD close versus original watch close; not an executed pullback trade.",it.meanReturnPct))}
+        low?.let{add(ResearchSectionScore("Historical Lows","10-session EOD",it.successes,0,(it.matured-it.successes).coerceAtLeast(0),0,it.independentDays,
+            "Success means a +5% future EOD rebound was observed; remaining matured cases are non-hits, not necessarily losses."))}
+    }
+    val eligible=scores.filter{it.matured>=20 && it.independentDays>=5 && it.horizon!="Sampled first-touch"}
+    val leaders=eligible.groupBy{it.horizon}.values.mapNotNull{group->group.maxByOrNull{it.winRate}}
+
+    val dailyMoves=research.eodDailyMovePct.values
+    val upDays=dailyMoves.count{it>0.05}
+    val downDays=dailyMoves.count{it< -0.05}
+    val flatDays=(dailyMoves.size-upDays-downDays).coerceAtLeast(0)
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag("averages-screen")
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal=16.dp, vertical=14.dp),
+        verticalArrangement=Arrangement.spacedBy(12.dp)
     ) {
         LiteCard {
-            SectionTitle("Fixed performance", "Observed samples only · not broker P&L")
-            Text(
-                "Published " + (stats?.published ?: 0) + " · observed " + observed +
-                    " · today " + (stats?.todayObserved ?: 0) + "/" + (stats?.todayPublished ?: 0),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold
+            SectionTitle("Research results","All sources · matured outcomes only · IST EOD")
+            Text("Latest validated NSE close: "+research.latestDay.ifBlank{"unavailable"},style=MaterialTheme.typography.labelSmall)
+            Text("EOD market breadth · "+upDays+" up · "+downDays+" down · "+flatDays+" flat · "+dailyMoves.size+" stocks with paired closes",
+                style=MaterialTheme.typography.bodyMedium,fontWeight=FontWeight.SemiBold)
+            Text("A positive day move is not automatically a winning recommendation. Source outcome uses the relevant entry/reference and horizon where available.",
+                style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        LiteCard {
+            SectionTitle("Best-performing section","Ranked only within comparable outcome horizons")
+            if(leaders.isEmpty()) {
+                Text("No section has enough matured evidence to rank yet. Minimum: 20 matured observations across 5 independent days. Keep collecting; do not promote a strategy from a small sample.",
+                    style=MaterialTheme.typography.bodyMedium)
+            } else {
+                leaders.forEach{leader->
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
+                        Column(Modifier.weight(1f)) {
+                            Text(leader.name+" · "+leader.horizon,fontWeight=FontWeight.Bold)
+                            Text(leader.wins.toString()+"/"+leader.matured+" positive · "+leader.independentDays+" days",
+                                style=MaterialTheme.typography.labelSmall)
+                        }
+                        Text(String.format(Locale.US,"%.1f%%",leader.winRate*100.0),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold,
+                            color=MaterialTheme.colorScheme.primary)
+                    }
+                    Text(leader.definition,style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Text("Different horizons are never combined into one misleading leaderboard. The highest percentage alone does not establish a reliable edge.",
+                style=MaterialTheme.typography.labelSmall)
+        }
+        scores.forEach{score->
+            LiteCard {
+                SectionTitle(score.name,score.horizon+" · "+score.matured+" matured")
+                if(score.matured==0)Text("No matured outcome yet · "+score.pending+" pending",style=MaterialTheme.typography.bodySmall)
+                else {
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+                        DistributionValue("Positive",score.wins.toString())
+                        DistributionValue("Negative",score.losses.toString())
+                        DistributionValue("Flat / non-hit",score.flats.toString())
+                        DistributionValue("Rate",String.format(Locale.US,"%.1f%%",score.winRate*100.0))
+                    }
+                    Text("Pending / censored: "+score.pending+" · independent days: "+(if(score.independentDays>0)score.independentDays.toString() else "not available"),
+                        style=MaterialTheme.typography.labelSmall)
+                    score.meanReturnPct?.let{Text("Mean directional return: "+String.format(Locale.US,"%+.2f%%",it),style=MaterialTheme.typography.labelSmall)}
+                }
+                Text(score.definition,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        LiteCard {
+            SectionTitle("Market-cap daily breadth","Large · Mid · Small")
+            for(cap in listOf("LARGE_CAP","MID_CAP","SMALL_CAP")) {
+                val symbols=research.researchMarketCaps.filterValues{it==cap}.keys
+                val moves=symbols.mapNotNull{research.eodDailyMovePct[it]}
+                val up=moves.count{it>0.05};val down=moves.count{it< -0.05};val flat=moves.size-up-down
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+                    Text(cap.replace('_',' '))
+                    Text("$up up · $down down · $flat flat / "+moves.size)
+                }
+            }
+            Text("AMFI market-cap classifications are the bundled dated universe. Unclassified symbols and missing EOD closes are excluded, not counted as flat.",
+                style=MaterialTheme.typography.labelSmall)
+        }
+        LiteCard {
+            SectionTitle("Fixed strategy baseline","Frozen production logic · not modified")
+            val stats=dashboard?.fixedOutcomes
+            val observed=stats?.observed?:0
+            Text("Published "+(stats?.published?:0)+" · observed "+observed+" · today "+(stats?.todayObserved?:0)+"/"+(stats?.todayPublished?:0),
+                style=MaterialTheme.typography.bodyMedium,fontWeight=FontWeight.SemiBold)
+            MetricPair(
+                { MetricTile("Trail arm",pct(stats?.armHitRatePct),(stats?.armHits?:0).toString()+" / "+observed+" observed",tone=LiteTone.INFO) },
+                { MetricTile("Target ever",pct(stats?.fullTargetHitRatePct),(stats?.fullTargetHits?:0).toString()+" / "+observed+" observed",tone=LiteTone.POSITIVE) }
             )
-            Text(
-                "Sparse client-side LTP samples do not prove a continuous price path. Unresolved observations are not counted as losses.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        MetricPair(
-            { MetricTile("Trail arm", pct(stats?.armHitRatePct), (stats?.armHits ?: 0).toString() + " / " + observed + " observed", tone = LiteTone.INFO) },
-            { MetricTile("Target ever", pct(stats?.fullTargetHitRatePct), (stats?.fullTargetHits ?: 0).toString() + " / " + observed + " observed", tone = LiteTone.POSITIVE) }
-        )
-        LiteCard {
-            SectionTitle("Sampled first-touch outcomes", "Recent Fixed chronology · separate from rolling target-ever")
-            val touch = state.dashboard?.fixedResearchSafety
-            val first = touch?.liveSampledTargetFirst ?: 0
-            val stop = touch?.liveSampledStopFirst ?: 0
-            val unresolved = touch?.liveSampledUnresolved ?: 0
-            Text("Target first $first · Stop first $stop · Unresolved $unresolved", style = MaterialTheme.typography.bodyMedium)
-            Text("Observed ordering only; not continuous prices, executable returns or broker-confirmed P&L.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        MetricPair(
-            { MetricTile("Mean observed MFE", pct(stats?.rollingObservedAveragePct), "Rolling sampled average") },
-            { MetricTile("Median MFE", pct(stats?.medianPct), "Observed distribution") }
-        )
-        LiteCard {
-            SectionTitle("MFE distribution", "Observed sample percentiles")
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                DistributionValue("P25", pct(stats?.p25Pct))
-                DistributionValue("Median", pct(stats?.medianPct))
-                DistributionValue("P75", pct(stats?.p75Pct))
-            }
+            Text("Target-ever and first-touch ordering are different metrics. Sparse LTP observations do not prove a continuous path or realized profit.",
+                style=MaterialTheme.typography.bodySmall)
         }
         LiteCard {
-            SectionTitle("Frozen Fixed reference", "Production strategy baseline")
-            DisclosureSection("frozen strategy reference",initiallyExpanded=false) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Target reference", style = MaterialTheme.typography.bodyMedium)
-                Text(pct(snapshot?.fixedTargetPct), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Canonical calls", style = MaterialTheme.typography.bodyMedium)
-                Text((snapshot?.learningCalls ?: 107).toString(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            }
-            Text("Working Range research cannot change Fixed scoring, ranking or targets.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-
+            SectionTitle("FII / DII coverage","Disclosure side, not a buy/sell recommendation")
+            Text("Saved outcomes: "+institutional.size+" · 1-session: "+institutional.count{it.horizonSessions==1}+" · 5-session: "+institutional.count{it.horizonSessions==5},
+                style=MaterialTheme.typography.bodySmall)
+            Text("Bulk/block files and promoter filings update only when the exchange or issuer publishes new disclosures. Missing disclosure days are not zero flow.",
+                style=MaterialTheme.typography.bodySmall)
         }
     }
 }
