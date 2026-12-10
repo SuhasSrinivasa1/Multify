@@ -1073,6 +1073,7 @@ private data class ResearchSectionScore(
 internal fun LiteAveragesScreen(state: TraderUiState, viewModel:TraderViewModel) {
     var news by remember{mutableStateOf<com.multify.traderpro.data.repository.LiveNewsIntelligence.Snapshot?>(null)}
     LaunchedEffect(viewModel){
+        viewModel.refreshResearchView()
         while(true){
             news=viewModel.liveNewsSnapshot()
             delay(60_000L)
