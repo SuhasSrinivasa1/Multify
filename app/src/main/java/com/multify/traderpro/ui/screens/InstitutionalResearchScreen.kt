@@ -164,24 +164,6 @@ private fun InstitutionalDisclosuresContent(state:TraderUiState,onRefresh:()->Un
                     val reference=researchEntryReference(state.equityResearch,row.symbol,preferPullback=side=="BUY")
                     CompactTradePrices(reference.price,null,null)
                     Text((if(row.net>0)"Net buy disclosure" else "Net sell disclosure · not a BUY")+" · "+reference.source,style=MaterialTheme.typography.labelSmall)
-            DisclosureSection("details",initiallyExpanded=false) {
-                    if(row.company.isNotBlank())Text(row.company,style=MaterialTheme.typography.bodySmall)
-                    Text((if(row.net>0)"NET BUY +" else "NET SELL −")+crores(kotlin.math.abs(row.net)),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
-                    Text("Gross selected side · verified FII ${crores(row.fiiSide)} · Other DII ${crores(row.diiSide)} · Mutual funds ${crores(row.mfSide)} · Promoters ${crores(row.promoterSide)} · Unclassified ${crores(((if(side=="BUY")row.grossBuy else row.grossSell)-row.fiiSide-row.diiSide-row.mfSide-row.promoterSide).coerceAtLeast(0.0))}",style=MaterialTheme.typography.bodySmall)
-                    Text("Gross buys ${crores(row.grossBuy)} · gross sells ${crores(row.grossSell)} · net ${crores(row.net)}",style=MaterialTheme.typography.bodySmall)
-                    Text("${String.format(Locale.US,"%,d",row.sideShares)} disclosed shares · ${row.investors.size} named clients · ${row.buyDays} buy dates · ${row.repeatedBuyers} repeated buyers",style=MaterialTheme.typography.bodySmall)
-                    val ref=if(side=="BUY")row.weightedBuy else row.weightedSell
-                    val price=hourly?.prices?.get(row.symbol)
-                    val change=InstitutionalHistoryPolicy.movement(price,ref)
-                    Text("Weighted disclosed ${if(side=="BUY")"buy" else "sell"} price: ${ref?.let{String.format(Locale.US,"₹%.2f",it)}?:"unavailable"} · sweep price: ${price?.let{String.format(Locale.US,"₹%.2f",it)}?:"unavailable"} · difference ${change?.let{String.format(Locale.US,"%+.2f%%",it)}?:"unavailable"}",style=MaterialTheme.typography.bodySmall)
-                    var showHours by rememberSaveable { mutableStateOf(false) }
-                    TextButton(onClick={showHours=!showHours}){Text(if(showHours)"Hide hourly prices" else "Show 10:00–15:00 price observations")}
-                    if(showHours)for(h in 10..15){
-                        val sample=hourlyBySlot[h]
-                        val p=sample?.prices?.get(row.symbol)
-                        val observed=sample?.let{java.time.Instant.ofEpochMilli(it.receivedAtMs).atZone(java.time.ZoneId.of("Asia/Kolkata")).toLocalTime().toString().take(5)}
-                        Text(String.format(Locale.US,"%02d:00 slot",h)+" · "+(p?.let{String.format(Locale.US,"₹%.2f",it)}?:"unavailable")+(if(p!=null && observed!=null)" · observed $observed IST" else ""),style=MaterialTheme.typography.labelSmall)
-                    }
                     val industry=snapshot.sectors[row.symbol]
                     val index=industry?.let{LargeIndexResearchPolicy.sectorIndex(it)}
                     val sectorMove=index?.let{snapshot.sectorMoves[it]}
@@ -203,6 +185,24 @@ private fun InstitutionalDisclosuresContent(state:TraderUiState,onRefresh:()->Un
                     }
                     Text("Disclosure-side EOD · 1 session: "+disclosedSideResult(one)+" · 5 sessions: "+disclosedSideResult(five),style=MaterialTheme.typography.labelSmall)
                     Text("FII/DII buy/sell is a disclosed transaction side, not a verified recommendation. Alignment is a research observation, not a trade P&L.",style=MaterialTheme.typography.labelSmall)
+            DisclosureSection("details",initiallyExpanded=false) {
+                    if(row.company.isNotBlank())Text(row.company,style=MaterialTheme.typography.bodySmall)
+                    Text((if(row.net>0)"NET BUY +" else "NET SELL −")+crores(kotlin.math.abs(row.net)),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+                    Text("Gross selected side · verified FII ${crores(row.fiiSide)} · Other DII ${crores(row.diiSide)} · Mutual funds ${crores(row.mfSide)} · Promoters ${crores(row.promoterSide)} · Unclassified ${crores(((if(side=="BUY")row.grossBuy else row.grossSell)-row.fiiSide-row.diiSide-row.mfSide-row.promoterSide).coerceAtLeast(0.0))}",style=MaterialTheme.typography.bodySmall)
+                    Text("Gross buys ${crores(row.grossBuy)} · gross sells ${crores(row.grossSell)} · net ${crores(row.net)}",style=MaterialTheme.typography.bodySmall)
+                    Text("${String.format(Locale.US,"%,d",row.sideShares)} disclosed shares · ${row.investors.size} named clients · ${row.buyDays} buy dates · ${row.repeatedBuyers} repeated buyers",style=MaterialTheme.typography.bodySmall)
+                    val ref=if(side=="BUY")row.weightedBuy else row.weightedSell
+                    val price=hourly?.prices?.get(row.symbol)
+                    val change=InstitutionalHistoryPolicy.movement(price,ref)
+                    Text("Weighted disclosed ${if(side=="BUY")"buy" else "sell"} price: ${ref?.let{String.format(Locale.US,"₹%.2f",it)}?:"unavailable"} · sweep price: ${price?.let{String.format(Locale.US,"₹%.2f",it)}?:"unavailable"} · difference ${change?.let{String.format(Locale.US,"%+.2f%%",it)}?:"unavailable"}",style=MaterialTheme.typography.bodySmall)
+                    var showHours by rememberSaveable { mutableStateOf(false) }
+                    TextButton(onClick={showHours=!showHours}){Text(if(showHours)"Hide hourly prices" else "Show 10:00–15:00 price observations")}
+                    if(showHours)for(h in 10..15){
+                        val sample=hourlyBySlot[h]
+                        val p=sample?.prices?.get(row.symbol)
+                        val observed=sample?.let{java.time.Instant.ofEpochMilli(it.receivedAtMs).atZone(java.time.ZoneId.of("Asia/Kolkata")).toLocalTime().toString().take(5)}
+                        Text(String.format(Locale.US,"%02d:00 slot",h)+" · "+(p?.let{String.format(Locale.US,"₹%.2f",it)}?:"unavailable")+(if(p!=null && observed!=null)" · observed $observed IST" else ""),style=MaterialTheme.typography.labelSmall)
+                    }
                     Text(row.investors.take(3).joinToString(" · ")+(if(row.investors.size>3)" · +${row.investors.size-3} more" else ""),style=MaterialTheme.typography.labelSmall)
             }
 
