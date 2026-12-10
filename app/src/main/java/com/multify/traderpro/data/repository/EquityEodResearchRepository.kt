@@ -886,8 +886,10 @@ class EquityEodResearchRepository @Inject constructor(
         }
     }
 
-    /** One- and five-session close studies after disclosure receipt. These are
-     * disclosed-side alignment measurements, not recommendations, fills or realized P&L. */
+    /** One- and five-session close studies after disclosure receipt.
+     * Baseline is the latest official close available at disclosure time; outcomes
+     * are the next and fifth future EOD closes. This is disclosed-side alignment,
+     * not a recommendation, fill or realized P&L. */
     private fun matureInstitutionalOutcomes() {
         requireAfterHours()
         val snap=institutionalStore.snapshot()
@@ -901,41 +903,49 @@ class EquityEodResearchRepository @Inject constructor(
                 if(report.receivedAtMs<=0)continue
                 val received=java.time.Instant.ofEpochMilli(report.receivedAtMs).atZone(INDIA).toLocalDate().toString()
                 val startDay=maxOf(report.day,received)
-                val dates=mutableListOf<String>()
-                dbRead.rawQuery("SELECT day FROM eod_days WHERE day>? ORDER BY day LIMIT 6",arrayOf(startDay)).use{c->
-                    while(c.moveToNext())dates+=c.getString(0)
+                val futureDays=mutableListOf<String>()
+                dbRead.rawQuery("SELECT day FROM eod_days WHERE day>? ORDER BY day LIMIT 5",arrayOf(startDay)).use{c->
+                    while(c.moveToNext())futureDays+=c.getString(0)
                 }
-                if(dates.size<2)continue
+                if(futureDays.isEmpty())continue
                 for(side in listOf("BUY","SELL")) {
                     val symbols=com.multify.traderpro.engine.InstitutionalIntelligencePolicy.top(report,side,"ALL").map{it.symbol}
                     for(symbol in symbols) {
                         val baseKey=report.source+"|"+report.day+"|"+symbol+"|"+side
-                        val needFive=baseKey+"|5" !in done
                         val needOne=baseKey+"|1" !in done
+                        val needFive=baseKey+"|5" !in done
                         if(!needOne&&!needFive)continue
-                        val limitDates=if(needFive&&dates.size>=6)dates.take(6) else dates.take(2)
-                        val closes=mutableListOf<Pair<String,Double>>()
+                        val baseline=dbRead.rawQuery(
+                            "SELECT day,close FROM eod WHERE symbol=? AND day<=? ORDER BY day DESC LIMIT 1",
+                            arrayOf(symbol,startDay)).use{c->if(c.moveToFirst())c.getString(0) to c.getDouble(1) else null}
+                            ?:continue
+                        val baselineDay=baseline.first
+                        val baselineClose=baseline.second
+                        if(!baselineClose.isFinite()||baselineClose<=0.0)continue
+                        val dates=futureDays
+                        val limit=if(needFive&&dates.size>=5)dates.take(5) else dates.take(1)
+                        val closes=mutableMapOf<String,Double>()
                         dbRead.rawQuery("SELECT day,close FROM eod WHERE symbol=? AND day>=? AND day<=? ORDER BY day",
-                            arrayOf(symbol,limitDates.first(),limitDates.last())).use{c->
-                            while(c.moveToNext())closes+=c.getString(0) to c.getDouble(1)
+                            arrayOf(symbol,limit.first(),limit.last())).use{c->
+                            while(c.moveToNext())closes[c.getString(0)]=c.getDouble(1)
                         }
-                        val byDay=closes.toMap()
-                        val first=byDay[dates[0]]?.takeIf{it.isFinite()&&it>0.0}?:continue
                         if(needOne) {
-                            val next=byDay[dates[1]]?.takeIf{it.isFinite()&&it>0.0}
-                            if(next!=null && kotlin.math.abs(next/first-1.0)<0.38) {
+                            val nextDay=dates.first()
+                            val next=closes[nextDay]?.takeIf{it.isFinite()&&it>0.0}
+                            if(next!=null && kotlin.math.abs(next/baselineClose-1.0)<0.38) {
                                 observations+=com.multify.traderpro.engine.InstitutionalOutcome(
-                                    report.source,report.day,symbol,dates[0],dates[1],(next/first-1.0)*100.0,side,1)
+                                    report.source,report.day,symbol,baselineDay,nextDay,
+                                    (next/baselineClose-1.0)*100.0,side,1)
                             }
                         }
-                        if(needFive&&dates.size>=6) {
-                            val five=dates[5]
-                            val last=byDay[five]?.takeIf{it.isFinite()&&it>0.0}
-                            val complete=dates.take(6).all{byDay[it]?.let{v->v.isFinite()&&v>0.0}==true}
-                            val path=dates.take(6).mapNotNull{byDay[it]}
-                            if(complete && path.zipWithNext().none{(x,y)->kotlin.math.abs(y/x-1.0)>=0.38} && last!=null) {
+                        if(needFive&&dates.size>=5) {
+                            val path=dates.take(5).mapNotNull{closes[it]}
+                            val complete=path.size==5 && path.all{it.isFinite()&&it>0.0}
+                            if(complete && path.zipWithNext().none{(x,y)->kotlin.math.abs(y/x-1.0)>=0.38} &&
+                                kotlin.math.abs(path.last()/baselineClose-1.0)<0.38) {
                                 observations+=com.multify.traderpro.engine.InstitutionalOutcome(
-                                    report.source,report.day,symbol,dates[0],five,(last/first-1.0)*100.0,side,5)
+                                    report.source,report.day,symbol,baselineDay,dates[4],
+                                    (path.last()/baselineClose-1.0)*100.0,side,5)
                             }
                         }
                     }
