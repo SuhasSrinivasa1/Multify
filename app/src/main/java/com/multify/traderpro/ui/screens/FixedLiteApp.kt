@@ -1092,7 +1092,7 @@ internal fun LiteAveragesScreen(state: TraderUiState, viewModel:TraderViewModel)
 
     val newsEvents=news?.events.orEmpty().filter{it.liveNews?.eodOutcomePct?.isFinite()==true && it.liveNews?.eodOutcomeDay!=null}
         .distinctBy{it.symbol+"|"+it.category+"|"+it.publishedAtMs}
-    val directionalNews=newsEvents.filter{it.liveNews?.sentiment in setOf("POSITIVE","NEGATIVE")}
+    val directionalNews=newsEvents.filter{it.liveNews?.sentiment=="POSITIVE" || it.liveNews?.sentiment=="NEGATIVE"}
     val newsWins=directionalNews.count{row->
         val r=row.liveNews?.eodOutcomePct?:0.0
         if(row.liveNews?.sentiment=="POSITIVE")r>0.05 else r< -0.05
@@ -1102,7 +1102,7 @@ internal fun LiteAveragesScreen(state: TraderUiState, viewModel:TraderViewModel)
         if(row.liveNews?.sentiment=="POSITIVE")r< -0.05 else r>0.05
     }
     val newsFlats=(directionalNews.size-newsWins-newsLosses).coerceAtLeast(0)
-    val newsPending=news?.events.orEmpty().count{it.liveNews?.sentiment in setOf("POSITIVE","NEGATIVE") && it.liveNews?.eodOutcomePct==null}
+    val newsPending=news?.events.orEmpty().count{(it.liveNews?.sentiment=="POSITIVE" || it.liveNews?.sentiment=="NEGATIVE") && it.liveNews?.eodOutcomePct==null}
     val newsDays=directionalNews.map{java.time.Instant.ofEpochMilli(it.publishedAtMs).atZone(ZoneId.of("Asia/Kolkata")).toLocalDate().toString()}.distinct().size
 
     val institutional=research.institutional.outcomes.distinctBy{it.source+"|"+it.day+"|"+it.symbol+"|"+it.side+"|"+it.horizonSessions}
