@@ -184,8 +184,17 @@ private fun InstitutionalDisclosuresContent(state:TraderUiState,onRefresh:()->Un
                     val index=industry?.let{LargeIndexResearchPolicy.sectorIndex(it)}
                     val sectorMove=index?.let{snapshot.sectorMoves[it]}
                     Text("Sector: ${industry?:"unmapped"} · EOD ${sectorMove?.let{String.format(Locale.US,"%+.2f%%",it)}?:"unavailable"} · ${if(row.symbol in snapshot.swing)"Swing Watch · " else ""}${if(row.symbol in snapshot.lows)"Adaptive Lows" else "No Lows overlap"}",style=MaterialTheme.typography.labelSmall)
-                    val outcome=snapshot.outcomes.filter{it.source==source&&it.symbol==row.symbol}.maxByOrNull{it.day}
-                    if(outcome!=null)Text("Prior disclosure ${outcome.day}: subsequent 5-session close return ${String.format(Locale.US,"%+.2f%%",outcome.returnPct)} (${outcome.baselineDay}–${outcome.outcomeDay}); unadjusted research only.",style=MaterialTheme.typography.labelSmall)
+                    val matchingOutcomes=snapshot.outcomes.filter{it.symbol==row.symbol && it.side==side && (source=="COMBINED" || it.source==source)}
+                    val one=matchingOutcomes.filter{it.horizonSessions==1}.maxByOrNull{it.outcomeDay}
+                    val five=matchingOutcomes.filter{it.horizonSessions==5}.maxByOrNull{it.outcomeDay}
+                    fun disclosedSideResult(o:com.multify.traderpro.engine.InstitutionalOutcome?):String {
+                        if(o==null)return "WAIT"
+                        val aligned=if(side=="BUY")o.returnPct else -o.returnPct
+                        val label=when{aligned>0.05->"ALIGNED";aligned< -0.05->"CONTRARY";else->"FLAT"}
+                        return label+" "+String.format(Locale.US,"%+.2f%%",o.returnPct)+" · "+o.outcomeDay
+                    }
+                    Text("Disclosure-side EOD · 1 session: "+disclosedSideResult(one)+" · 5 sessions: "+disclosedSideResult(five),style=MaterialTheme.typography.labelSmall)
+                    Text("FII/DII buy/sell is a disclosed transaction side, not a verified recommendation. Alignment is a research observation, not a trade P&L.",style=MaterialTheme.typography.labelSmall)
                     Text(row.investors.take(3).joinToString(" · ")+(if(row.investors.size>3)" · +${row.investors.size-3} more" else ""),style=MaterialTheme.typography.labelSmall)
             }
 
