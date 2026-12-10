@@ -241,7 +241,9 @@ internal class LargeWatchLearningStore(context:Context) {
                 val eligible=LargeWatchLearningPolicy.freezeEligible(
                     data.size,days.size,hits,holdout.size,lastDays.size,holdoutHits)
                 val losses=data.count{it.ret< -0.05}
-                val flats=data.count{kotlin.math.abs(it.ret)<=0.05}
+                // Everything below the +0.50% success threshold that is not a material
+                // negative is a non-hit/flat; retain it in the denominator.
+                val flats=(data.size-hits-losses).coerceAtLeast(0)
                 result+=LargeWatchLearningSummary(kind,variant,data.size,hits,days.size,
                     100.0*hits/data.size,
                     100.0*LargeWatchLearningPolicy.wilsonLower(hits,data.size),
