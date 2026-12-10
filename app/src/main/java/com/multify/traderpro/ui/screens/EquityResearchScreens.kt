@@ -155,14 +155,30 @@ private fun LargeCapRow(r: LargeCapEquityObservation, label: String, eodDate: St
             val reference = researchEntryReference(snapshot,r.symbol,preferPullback=label=="SWING SHADOW",preferEodPullback=label=="SWING SHADOW")
             CompactTradePrices(reference.price, null, null, entryLabel = if(label=="SWING SHADOW") "Pullback reference" else "Entry reference")
             Text(reference.source+" · research only", style = MaterialTheme.typography.labelSmall)
+             val watchKind=if(label=="SWING SHADOW")"SWING" else "INTRADAY"
+             val maturedWatch=snapshot.largeWatchOutcomes[watchKind+"|"+r.symbol]
+             val pulse=snapshot.entryPulsePrices[r.symbol]
+             val pulseFresh=pulse!=null && snapshot.currentPulseAtMs>0L && System.currentTimeMillis()-snapshot.currentPulseAtMs in 0L..180_000L
+             val swingZone=if(watchKind=="SWING")com.multify.traderpro.engine.SwingPullbackResearchPolicy.evaluate(r.close,r.ema20,r.ema50) else null
+             if(watchKind=="SWING") {
+                 val swingStatus=when {
+                     maturedWatch!=null -> "COMPLETED · 3-session benchmark "+String.format(Locale.US,"%+.2f%%",maturedWatch.returnPct)
+                     swingZone!=null && pulseFresh && pulse!! in swingZone.lower..swingZone.upper -> "ENTRY ZONE REACHED · WAIT FOR INDEPENDENT CONFIRMATION"
+                     swingZone!=null && pulseFresh && pulse!!<swingZone.lower -> "BELOW SUPPORT · WAIT FOR A NEW VALID SETUP"
+                     else -> "WAITING FOR PULLBACK"
+                 }
+                 Text("SWING STATUS · "+swingStatus,fontWeight=FontWeight.SemiBold,style=MaterialTheme.typography.bodySmall,
+                     color=if(swingStatus.startsWith("COMPLETED"))MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+             } else {
+                 Text(if(maturedWatch!=null) "INTRADAY EOD COMPLETE · "+String.format(Locale.US,"%+.2f%%",maturedWatch.returnPct)
+                     else "INTRADAY EOD RESULT · WAITING FOR VALIDATED CLOSE",style=MaterialTheme.typography.labelSmall)
+             }
             DisclosureSection("details", initiallyExpanded = false) {
             Text("${cap.replace('_',' ')} · ${r.sector.ifBlank{"sector unknown"}} · EOD ${price(r.close)}",style=MaterialTheme.typography.bodySmall)
             val dailyMove=snapshot.eodDailyMovePct[r.symbol]
             Text("Daily EOD move · "+(dailyMove?.let{String.format(Locale.US,"%+.2f%%",it)}?:"unavailable")+" · "+eodDate,
                 style=MaterialTheme.typography.labelSmall,
                 color=when{dailyMove==null->MaterialTheme.colorScheme.onSurfaceVariant;dailyMove>0.05->MaterialTheme.colorScheme.primary;dailyMove< -0.05->MaterialTheme.colorScheme.error;else->MaterialTheme.colorScheme.onSurfaceVariant})
-            val watchKind=if(label=="SWING SHADOW")"SWING" else "INTRADAY"
-            val maturedWatch=snapshot.largeWatchOutcomes[watchKind+"|"+r.symbol]
             if(maturedWatch!=null) {
                 val result=when{maturedWatch.returnPct>=0.50->"POSITIVE";maturedWatch.returnPct< -0.05->"NEGATIVE";else->"FLAT / BELOW +0.50%"}
                 Text((if(watchKind=="SWING")"3-SESSION RESEARCH COMPLETE" else "INTRADAY EOD COMPLETE")+" · "+result+" · "+
