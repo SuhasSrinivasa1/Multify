@@ -901,10 +901,13 @@ class EquityEodResearchRepository @Inject constructor(
             val dbRead=db.readableDatabase
             for(report in snap.history.sortedByDescending{it.day}.take(60)) {
                 if(report.receivedAtMs<=0)continue
-                val received=java.time.Instant.ofEpochMilli(report.receivedAtMs).atZone(INDIA).toLocalDate().toString()
-                val startDay=maxOf(report.day,received)
+                val receivedAt=java.time.Instant.ofEpochMilli(report.receivedAtMs).atZone(INDIA)
+                val received=receivedAt.toLocalDate()
+                val afterClose=receivedAt.toLocalTime()>=LocalTime.of(15,30)
+                val baselineCutoff=if(afterClose)received.toString() else received.minusDays(1).toString()
+                val firstOutcomeCutoff=if(afterClose)received.plusDays(1).toString() else received.toString()
                 val futureDays=mutableListOf<String>()
-                dbRead.rawQuery("SELECT day FROM eod_days WHERE day>? ORDER BY day LIMIT 5",arrayOf(startDay)).use{c->
+                dbRead.rawQuery("SELECT day FROM eod_days WHERE day>=? ORDER BY day LIMIT 5",arrayOf(firstOutcomeCutoff)).use{c->
                     while(c.moveToNext())futureDays+=c.getString(0)
                 }
                 if(futureDays.isEmpty())continue
@@ -917,7 +920,7 @@ class EquityEodResearchRepository @Inject constructor(
                         if(!needOne&&!needFive)continue
                         val baseline=dbRead.rawQuery(
                             "SELECT day,close FROM eod WHERE symbol=? AND day<=? ORDER BY day DESC LIMIT 1",
-                            arrayOf(symbol,startDay)).use{c->if(c.moveToFirst())c.getString(0) to c.getDouble(1) else null}
+                            arrayOf(symbol,baselineCutoff)).use{c->if(c.moveToFirst())c.getString(0) to c.getDouble(1) else null}
                             ?:continue
                         val baselineDay=baseline.first
                         val baselineClose=baseline.second
