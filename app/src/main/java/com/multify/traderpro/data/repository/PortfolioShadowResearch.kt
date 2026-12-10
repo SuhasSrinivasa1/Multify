@@ -9,6 +9,8 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** Persistent sampled paper journal, never invokes any order or GTT endpoint. */
 @Singleton
@@ -21,6 +23,7 @@ class PortfolioShadowResearch @Inject constructor(@ApplicationContext context:Co
     data class Row(val holding:PortfolioHoldingPreview,val state:P.State?,val trend:P.Trend?,val candidate:P.Candidate)
     data class Snapshot(val inventoryAt:Long?,val rows:List<Row>,val cnc:List<String>,val budget:Double)
     private val trends=mutableMapOf<String,Pair<Long,P.Trend?>>()
+    private val cycleMutex=Mutex()
     @Synchronized fun budget():Double=prefs.getString("step","0")?.toDoubleOrNull()?.takeIf{it.isFinite()&&it>=0}?:0.0
     @Synchronized fun setBudget(value:Double):Boolean =
         value.isFinite()&&value>=0&&prefs.edit().putString("step",value.toString()).commit()
@@ -28,7 +31,7 @@ class PortfolioShadowResearch @Inject constructor(@ApplicationContext context:Co
     private fun state(h:PortfolioHoldingPreview):P.State?=prefs.getString(key(h),null)?.let{
         runCatching{gson.fromJson(it,P.State::class.java)}.getOrNull()
     }
-    @Synchronized fun cycle():Snapshot {
+    suspend fun cycle():Snapshot = cycleMutex.withLock {
         val now=System.currentTimeMillis()
         val z=ZonedDateTime.now(india)
         val inv=repository.refreshPortfolioPreview()
