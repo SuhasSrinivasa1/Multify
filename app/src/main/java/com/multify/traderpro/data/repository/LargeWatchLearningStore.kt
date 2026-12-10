@@ -24,7 +24,10 @@ data class LargeWatchLearningSummary(
     val holdoutCount:Int,
     val holdoutDays:Int,
     val holdoutWilsonLowerPct:Double,
-    val researchFreezeEligible:Boolean
+    val researchFreezeEligible:Boolean,
+    val losses:Int=0,
+    val flats:Int=0,
+    val meanReturnPct:Double=0.0
 )
 
 /**
@@ -214,13 +217,13 @@ internal class LargeWatchLearningStore(context:Context) {
     }
 
     fun learningSummaries():List<LargeWatchLearningSummary> = synchronized(lock){
-        data class Event(val day:String,val kind:String,val variants:Set<String>,val hit:Boolean)
+        data class Event(val day:String,val kind:String,val variants:Set<String>,val hit:Boolean,val ret:Double)
         val observed=mutableListOf<Event>()
         db.readableDatabase.rawQuery(
-            "SELECT day,kind,variant_codes,outcome_hit FROM watch_event WHERE outcome_day IS NOT NULL ORDER BY day,symbol",
+            "SELECT day,kind,variant_codes,outcome_hit,outcome_ret FROM watch_event WHERE outcome_day IS NOT NULL ORDER BY day,symbol",
             null).use{c->while(c.moveToNext()){
                 observed+=Event(c.getString(0),c.getString(1),
-                    c.getString(2).split('|').toSet(),c.getInt(3)==1)
+                    c.getString(2).split('|').toSet(),c.getInt(3)==1,c.getDouble(4))
             }}
         val result=mutableListOf<LargeWatchLearningSummary>()
         for(kind in listOf("SWING","INTRADAY")){
@@ -237,12 +240,14 @@ internal class LargeWatchLearningStore(context:Context) {
                 val holdoutHits=holdout.count{it.hit}
                 val eligible=LargeWatchLearningPolicy.freezeEligible(
                     data.size,days.size,hits,holdout.size,lastDays.size,holdoutHits)
+                val losses=data.count{it.ret< -0.05}
+                val flats=data.count{kotlin.math.abs(it.ret)<=0.05}
                 result+=LargeWatchLearningSummary(kind,variant,data.size,hits,days.size,
                     100.0*hits/data.size,
                     100.0*LargeWatchLearningPolicy.wilsonLower(hits,data.size),
                     holdout.size,lastDays.size,
                     100.0*LargeWatchLearningPolicy.wilsonLower(holdoutHits,holdout.size),
-                    eligible)
+                    eligible,losses,flats,data.map{it.ret}.average())
             }
         }
         result.sortedWith(compareBy<LargeWatchLearningSummary>{it.type}
