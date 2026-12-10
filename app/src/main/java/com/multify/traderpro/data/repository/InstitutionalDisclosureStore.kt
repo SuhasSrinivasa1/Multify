@@ -115,7 +115,7 @@ internal class InstitutionalDisclosureStore(context:Context) {
     }
 
     fun saveOutcomes(rows:List<InstitutionalOutcome>)=synchronized(lock){
-        val next=(cached.outcomes+rows).associateBy{it.source+"|"+it.day+"|"+it.symbol+"|"+it.side+"|"+it.horizonSessions}
+        val next=(cached.outcomes+rows).associateBy{it.source+"|"+it.day+"|"+it.symbol+"|"+it.side+"|"+it.horizonSessions+"|"+it.investorCategory}
             .values.sortedByDescending{it.day}.take(12000)
         prefs.edit().putString("outcomes",gson.toJson(next)).apply()
         cached=cached.copy(outcomes=next)
