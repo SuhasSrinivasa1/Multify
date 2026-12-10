@@ -1085,11 +1085,11 @@ internal fun LiteAveragesScreen(state: TraderUiState, viewModel:TraderViewModel)
     val fixedWins=fixed?.liveSampledTargetFirst?:0
     val fixedLosses=fixed?.liveSampledStopFirst?:0
     val fixedPending=fixed?.liveSampledUnresolved?:0
-    val wr=dashboard?.workingRangeRecommendations.orEmpty()
-    val wrWins=wr.count{it.targetFirstTouchAtMs>0L && (it.stopFirstTouchAtMs==0L || it.targetFirstTouchAtMs<it.stopFirstTouchAtMs)}
-    val wrLosses=wr.count{it.stopFirstTouchAtMs>0L && (it.targetFirstTouchAtMs==0L || it.stopFirstTouchAtMs<it.targetFirstTouchAtMs)}
-    val wrFlats=wr.count{it.targetFirstTouchAtMs>0L && it.stopFirstTouchAtMs>0L && it.targetFirstTouchAtMs==it.stopFirstTouchAtMs}
-    val wrPending=(wr.size-wrWins-wrLosses-wrFlats).coerceAtLeast(0)
+    val wrSummary=dashboard?.workingRangeOutcomeSummary
+    val wrWins=wrSummary?.targetFirst?:0
+    val wrLosses=wrSummary?.stopFirst?:0
+    val wrPending=wrSummary?.unresolved?:0
+    val wrDays=wrSummary?.independentDays?:0
 
     val newsEvents=news?.events.orEmpty().filter{it.liveNews?.eodOutcomePct?.isFinite()==true && it.liveNews?.eodOutcomeDay!=null}
         .distinctBy{it.symbol+"|"+it.category+"|"+it.publishedAtMs}
@@ -1124,7 +1124,7 @@ internal fun LiteAveragesScreen(state: TraderUiState, viewModel:TraderViewModel)
     val scores=buildList {
         add(ResearchSectionScore("Fixed","Sampled first-touch",fixedWins,fixedLosses,0,fixedPending,0,
             "Target-first versus stop-first sampled observations; unresolved observations excluded from win rate."))
-        add(ResearchSectionScore("Working Range","Sampled first-touch",wrWins,wrLosses,wrFlats,wrPending,1,
+        add(ResearchSectionScore("Working Range","Sampled first-touch",wrWins,wrLosses,0,wrPending,wrDays,
             "Current retained observations only; sparse LTP samples, not continuous price paths."))
         add(ResearchSectionScore("Live News","First eligible EOD",newsWins,newsLosses,newsFlats,newsPending,newsDays,
             "Directional sentiment compared with the first captured price and first eligible validated EOD close."))
@@ -1139,7 +1139,7 @@ internal fun LiteAveragesScreen(state: TraderUiState, viewModel:TraderViewModel)
         low?.let{add(ResearchSectionScore("Historical Lows","10-session EOD",it.successes,0,(it.matured-it.successes).coerceAtLeast(0),0,it.independentDays,
             "Success means a +5% future EOD rebound was observed; remaining matured cases are non-hits, not necessarily losses."))}
     }
-    val eligible=scores.filter{it.matured>=20 && it.independentDays>=5 && it.horizon!="Sampled first-touch"}
+    val eligible=scores.filter{it.matured>=20 && it.independentDays>=5}
     val leaders=eligible.groupBy{it.horizon}.values.mapNotNull{group->group.maxByOrNull{it.winRate}}
 
     val dailyMoves=research.eodDailyMovePct.values
