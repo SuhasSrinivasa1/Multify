@@ -64,6 +64,7 @@ import com.multify.traderpro.data.network.QuotePayload
 import com.multify.traderpro.data.network.RecentDecisionDto
 import com.multify.traderpro.data.network.ResearchDto
 import com.multify.traderpro.data.network.UnivestResearchDto
+import com.multify.traderpro.data.network.WorkingRangeOutcomeSummaryDto
 import com.multify.traderpro.data.network.SmartOrderPayload
 import com.multify.traderpro.data.network.RiskStatusDto
 import com.multify.traderpro.data.network.TokenRequest
