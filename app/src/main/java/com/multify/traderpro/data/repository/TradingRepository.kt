@@ -429,6 +429,7 @@ class TradingRepository @Inject constructor(
     private var lastFixedPreMarketWarmupAtMs = 0L
     private var lastFixedHotPrewarmForDueAtMs = 0L
     @Volatile private var brokerInventorySnapshot: BrokerInventorySnapshot? = null
+    @Volatile private var portfolioPreviewLastAttemptAtMs = 0L
     @Volatile private var activeGttSnapshot: ActiveGttSnapshot? = null
     private var lastClosedSessionReconcileAtMs = 0L
     private var lastIdlePortfolioAuditAtMs = 0L
@@ -1906,15 +1907,38 @@ class TradingRepository @Inject constructor(
         )
     }
 
-    /** Cached broker inventory only; no broker requests or ownership changes. */
+    /** Cached Alpha inventory only; this read-only preview never places or modifies an order. */
     fun portfolioPreview():PortfolioPreview {
-        val inventory=brokerInventorySnapshot?:return PortfolioPreview(null,emptyList(),emptyList())
+        val inventory=brokerInventorySnapshot?:return PortfolioPreview(null,emptyList(),emptyList(),"ALPHA_INVENTORY_NOT_LOADED")
+        val age=System.currentTimeMillis()-inventory.atMs
         val day=LocalDate.now(INDIA).toString()
         val sweep=fixedMarketDiscoveryStateStore.loadHealth(day)?.takeIf{!it.abortedForNetwork&&it.batchErrors==0&&it.coverageRatio>=.85}
             ?.let{fixedMarketDiscoveryStateStore.load(day)}?.takeIf{System.currentTimeMillis()-it.updatedAtMs in 0L..180_000L}
         return PortfolioPreview(inventory.atMs,inventory.holdings.entries.sortedBy{it.key}.map{(symbol,h)->
             PortfolioHoldingPreview(symbol,h.isin,h.quantity,h.averagePrice,h.dematFreeQuantity,h.t1Quantity,sweep?.previousLtps?.get(symbol),sweep?.updatedAtMs)
-        },inventory.positions.keys.sorted())
+        },inventory.positions.keys.sorted(),if(age in 0L..180_000L)"READY" else "ALPHA_INVENTORY_STALE")
+    }
+
+    /** First screen visit warms Alpha holdings/positions once; brokerInventory enforces its own cache TTL. */
+    suspend fun refreshPortfolioPreview():PortfolioPreview {
+        val now=System.currentTimeMillis()
+        val cached=portfolioPreview()
+        if(cached.inventoryStatus=="READY")return cached
+        if(now-portfolioPreviewLastAttemptAtMs in 0L..60_000L)return cached
+        portfolioPreviewLastAttemptAtMs=now
+        val token=ensureToken()
+        if(token==null){
+            val settings=preferences.settings.first()
+            return cached.copy(inventoryStatus=if(settings.brokerAuthenticated)"ALPHA_RECONNECT_REQUIRED" else "ALPHA_SETUP_REQUIRED")
+        }
+        return try {
+            brokerInventory(token,force=false)
+            portfolioPreview()
+        } catch(e:Exception) {
+            auditLogger.logAsync("PORTFOLIO_RESEARCH","ALPHA_INVENTORY_REFRESH_FAILED",mapOf(
+                "reason" to (e.message?:e.javaClass.simpleName).take(120),"read_only" to true))
+            portfolioPreview().copy(inventoryStatus="ALPHA_INVENTORY_REFRESH_FAILED")
+        }
     }
 
     suspend fun refreshDashboardLocal(): DashboardDto {
