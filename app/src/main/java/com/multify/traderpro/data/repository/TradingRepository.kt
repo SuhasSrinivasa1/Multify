@@ -430,6 +430,7 @@ class TradingRepository @Inject constructor(
     private var lastFixedHotPrewarmForDueAtMs = 0L
     @Volatile private var brokerInventorySnapshot: BrokerInventorySnapshot? = null
     @Volatile private var portfolioPreviewLastAttemptAtMs = 0L
+    @Volatile private var portfolioPreviewLastStatus = "ALPHA_INVENTORY_NOT_LOADED"
     @Volatile private var activeGttSnapshot: ActiveGttSnapshot? = null
     private var lastClosedSessionReconcileAtMs = 0L
     private var lastIdlePortfolioAuditAtMs = 0L
@@ -1923,21 +1924,22 @@ class TradingRepository @Inject constructor(
     suspend fun refreshPortfolioPreview():PortfolioPreview {
         val now=System.currentTimeMillis()
         val cached=portfolioPreview()
-        if(cached.inventoryStatus=="READY")return cached
-        if(now-portfolioPreviewLastAttemptAtMs in 0L..60_000L)return cached
+        if(cached.inventoryStatus=="READY"){portfolioPreviewLastStatus="READY";return cached}
+        if(now-portfolioPreviewLastAttemptAtMs in 0L..60_000L)return cached.copy(inventoryStatus=portfolioPreviewLastStatus)
         portfolioPreviewLastAttemptAtMs=now
         val token=ensureToken()
         if(token==null){
             val settings=preferences.settings.first()
-            return cached.copy(inventoryStatus=if(settings.brokerAuthenticated)"ALPHA_RECONNECT_REQUIRED" else "ALPHA_SETUP_REQUIRED")
+            portfolioPreviewLastStatus=if(settings.brokerAuthenticated)"ALPHA_RECONNECT_REQUIRED" else "ALPHA_SETUP_REQUIRED"
+            return cached.copy(inventoryStatus=portfolioPreviewLastStatus)
         }
         return try {
             brokerInventory(token,force=false)
-            portfolioPreview()
+            portfolioPreview().also{portfolioPreviewLastStatus=it.inventoryStatus}
         } catch(e:Exception) {
             auditLogger.logAsync("PORTFOLIO_RESEARCH","ALPHA_INVENTORY_REFRESH_FAILED",mapOf(
                 "reason" to (e.message?:e.javaClass.simpleName).take(120),"read_only" to true))
-            portfolioPreview().copy(inventoryStatus="ALPHA_INVENTORY_REFRESH_FAILED")
+            portfolioPreview().copy(inventoryStatus="ALPHA_INVENTORY_REFRESH_FAILED").also{portfolioPreviewLastStatus=it.inventoryStatus}
         }
     }
 
