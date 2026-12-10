@@ -1106,15 +1106,14 @@ internal fun LiteAveragesScreen(state: TraderUiState, viewModel:TraderViewModel)
     val newsPending=news?.events.orEmpty().count{(it.liveNews?.sentiment=="POSITIVE" || it.liveNews?.sentiment=="NEGATIVE") && it.liveNews?.eodOutcomePct==null}
     val newsDays=directionalNews.map{java.time.Instant.ofEpochMilli(it.publishedAtMs).atZone(ZoneId.of("Asia/Kolkata")).toLocalDate().toString()}.distinct().size
 
-    val institutional=research.institutional.outcomes.filter{it.investorCategory=="ALL"}
-        .distinctBy{it.source+"|"+it.day+"|"+it.symbol+"|"+it.side+"|"+it.horizonSessions}
-    fun institutionalScore(horizon:Int):ResearchSectionScore {
-        val rows=institutional.filter{it.horizonSessions==horizon}
+    val institutional=research.institutional.outcomes.distinctBy{it.source+"|"+it.day+"|"+it.symbol+"|"+it.side+"|"+it.horizonSessions+"|"+it.investorCategory}
+    fun institutionalScore(horizon:Int,category:String):ResearchSectionScore {
+        val rows=institutional.filter{it.horizonSessions==horizon && it.investorCategory==category}
         val wins=rows.count{if(it.side=="BUY")it.returnPct>0.05 else it.returnPct< -0.05}
         val losses=rows.count{if(it.side=="BUY")it.returnPct< -0.05 else it.returnPct>0.05}
         val flats=rows.size-wins-losses
-        return ResearchSectionScore("FII / DII","$horizon-session EOD",wins,losses,flats,0,
-            rows.map{it.day}.distinct().size,"Disclosed BUY aligned with positive return; SELL aligned with negative return.",
+        return ResearchSectionScore(category,"$horizon-session EOD",wins,losses,flats,0,
+            rows.map{it.day}.distinct().size,"Disclosed "+category+" BUY aligned with positive return; SELL aligned with negative return.",
             rows.map{if(it.side=="BUY")it.returnPct else -it.returnPct}.takeIf{it.isNotEmpty()}?.average())
     }
 
@@ -1129,8 +1128,10 @@ internal fun LiteAveragesScreen(state: TraderUiState, viewModel:TraderViewModel)
             "Current retained observations only; sparse LTP samples, not continuous price paths."))
         add(ResearchSectionScore("Live News","First eligible EOD",newsWins,newsLosses,newsFlats,newsPending,newsDays,
             "Directional sentiment compared with the first captured price and first eligible validated EOD close."))
-        add(institutionalScore(1))
-        add(institutionalScore(5))
+        add(institutionalScore(1,"FII"))
+        add(institutionalScore(1,"DII"))
+        add(institutionalScore(5,"FII"))
+        add(institutionalScore(5,"DII"))
         equityIntraday?.let{add(ResearchSectionScore("Equity Intraday","Same-day EOD",it.hits,it.losses,it.flats,0,it.independentDays,
             "Baseline large-watch observations; +0.50% close return is the success threshold.",it.meanReturnPct))}
         equitySwing?.let{add(ResearchSectionScore("Swing Watch","3-session EOD",it.hits,it.losses,it.flats,0,it.independentDays,
@@ -1227,7 +1228,7 @@ internal fun LiteAveragesScreen(state: TraderUiState, viewModel:TraderViewModel)
         }
         LiteCard {
             SectionTitle("FII / DII coverage","Disclosure side, not a buy/sell recommendation")
-            Text("Saved outcomes: "+institutional.size+" · 1-session: "+institutional.count{it.horizonSessions==1}+" · 5-session: "+institutional.count{it.horizonSessions==5},
+            Text("Saved outcomes: "+institutional.size+" · FII: "+institutional.count{it.investorCategory=="FII"}+" · DII: "+institutional.count{it.investorCategory=="DII"},
                 style=MaterialTheme.typography.bodySmall)
             Text("Bulk/block files and promoter filings update only when the exchange or issuer publishes new disclosures. Missing disclosure days are not zero flow.",
                 style=MaterialTheme.typography.bodySmall)
