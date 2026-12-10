@@ -137,6 +137,29 @@ jobs:
           assert 'applicationIdSuffix = if (stableSigningReady) ".test" else ".v9069test"' in build
           assert "9.0.69-unified-outcome-intelligence" in build
 
+          # Cross-source outcomes are research-only and use explicit EOD provenance/horizons.
+          portfolio_policy=(root/"engine/PortfolioShadowPolicy.kt").read_text()
+          portfolio_repo=(root/"data/repository/TradingRepository.kt").read_text()
+          portfolio_ui=(root/"ui/screens/PortfolioIntelligenceScreen.kt").read_text()
+          assert "pattern remains visible" in portfolio_policy
+          assert "refreshPortfolioPreview()" in portfolio_repo
+          assert "ALPHA_SETUP_REQUIRED" in portfolio_repo and "ALPHA_INVENTORY_STALE" in portfolio_repo
+          assert "Alpha inventory:" in portfolio_ui
+          eod=(root/"data/repository/EquityEodResearchRepository.kt").read_text()
+          news=(root/"data/repository/ForecastNewsJournal.kt").read_text()
+          institutional=(root/"engine/InstitutionalHistoryPolicy.kt").read_text()
+          working=(root/"data/logging/WorkingRangeRecommendationStore.kt").read_text()
+          ui=(root/"ui/screens/FixedLiteApp.kt").read_text()
+          equity_ui=(root/"ui/screens/EquityResearchScreens.kt").read_text()
+          assert "matureLiveNewsOutcomes" in eod and "eodOutcomeDay" in news
+          assert "baselineCutoff" in eod and "futureDays" in eod
+          assert "investorCategory" in institutional and "horizonSessions" in institutional
+          assert "outcomeSummary()" in working and "workingRangeOutcomeSummary" in ui
+          assert "Best-performing section" in ui and "20 matured observations across 5 independent days" in ui
+          assert "SWING STATUS" in equity_ui and "RESEARCH COMPLETE" in equity_ui
+          shadow_test=(pathlib.Path("app/src/test/java/com/multify/traderpro/engine/PortfolioShadowPolicyTest.kt")).read_text()
+          assert "zeroBudgetDoesNotHideQualifiedResearchPattern" in shadow_test
+
           # NSE archive 403 recovery is per-host exponential backoff; local import is validated and broker-free.
           nse=(root/"engine/NseArchiveRecoveryPolicy.kt").read_text()
           importer=(root/"data/repository/NseBhavcopyFileImporter.kt").read_text()
