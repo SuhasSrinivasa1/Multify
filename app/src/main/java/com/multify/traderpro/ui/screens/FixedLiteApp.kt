@@ -1103,6 +1103,7 @@ internal fun LiteAveragesScreen(state: TraderUiState, viewModel:TraderViewModel)
         if(row.liveNews?.sentiment=="POSITIVE")r< -0.05 else r>0.05
     }
     val newsFlats=(directionalNews.size-newsWins-newsLosses).coerceAtLeast(0)
+    val newsMeanReturn=directionalNews.mapNotNull{it.liveNews?.eodOutcomePct}.takeIf{it.isNotEmpty()}?.average()
     val newsPending=news?.events.orEmpty().count{(it.liveNews?.sentiment=="POSITIVE" || it.liveNews?.sentiment=="NEGATIVE") && it.liveNews?.eodOutcomePct==null}
     val newsDays=directionalNews.map{java.time.Instant.ofEpochMilli(it.publishedAtMs).atZone(ZoneId.of("Asia/Kolkata")).toLocalDate().toString()}.distinct().size
 
@@ -1127,7 +1128,7 @@ internal fun LiteAveragesScreen(state: TraderUiState, viewModel:TraderViewModel)
         add(ResearchSectionScore("Working Range","Sampled first-touch",wrWins,wrLosses,0,wrPending,wrDays,
             "Current retained observations only; sparse LTP samples, not continuous price paths."))
         add(ResearchSectionScore("Live News","First eligible EOD",newsWins,newsLosses,newsFlats,newsPending,newsDays,
-            "Directional sentiment compared with the first captured price and first eligible validated EOD close."))
+            "Directional sentiment compared with the first captured price and first eligible validated EOD close.",newsMeanReturn))
         add(institutionalScore(1,"FII"))
         add(institutionalScore(1,"DII"))
         add(institutionalScore(5,"FII"))
