@@ -894,7 +894,7 @@ class EquityEodResearchRepository @Inject constructor(
         requireAfterHours()
         val snap=institutionalStore.snapshot()
         val done=snap.outcomes.map{
-            it.source+"|"+it.day+"|"+it.symbol+"|"+it.side+"|"+it.horizonSessions+"|"+it.investorCategory
+            it.source+"|"+it.day+"|"+it.symbol+"|"+it.side+"|"+it.investorCategory+"|"+it.horizonSessions
         }.toHashSet()
         val observations=mutableListOf<com.multify.traderpro.engine.InstitutionalOutcome>()
         synchronized(lock) {
@@ -915,7 +915,7 @@ class EquityEodResearchRepository @Inject constructor(
                     for(category in listOf("FII","DII","ALL")) {
                     val symbols=com.multify.traderpro.engine.InstitutionalIntelligencePolicy.top(report,side,category).map{it.symbol}
                     for(symbol in symbols) {
-                        val baseKey=report.source+"|"+report.day+"|"+symbol+"|"+side
+                        val baseKey=report.source+"|"+report.day+"|"+symbol+"|"+side+"|"+category
                         val needOne=baseKey+"|1" !in done
                         val needFive=baseKey+"|5" !in done
                         if(!needOne&&!needFive)continue
