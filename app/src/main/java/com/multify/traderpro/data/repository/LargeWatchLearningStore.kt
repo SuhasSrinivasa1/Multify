@@ -8,6 +8,11 @@ import com.google.gson.Gson
 import java.time.LocalDate
 import kotlin.math.sqrt
 
+data class LargeWatchOutcome(
+    val day:String,val symbol:String,val kind:String,val referencePrice:Double,
+    val outcomeDay:String,val returnPct:Double,val hit:Boolean
+)
+
 data class LargeWatchLearningSummary(
     val type:String,
     val variant:String,
@@ -189,6 +194,16 @@ internal class LargeWatchLearningStore(context:Context) {
             put("outcome_day",outcomeDay);put("outcome_ret",ret)
             put("outcome_hit",if(ret>=LargeWatchLearningPolicy.HIT_PCT)1 else 0)
         },"day=? AND symbol=? AND kind=? AND outcome_day IS NULL",arrayOf(day,symbol,kind))
+    }
+
+    fun outcome(symbol:String,kind:String):LargeWatchOutcome?=synchronized(lock){
+        db.readableDatabase.rawQuery(
+            "SELECT day,symbol,kind,ref_price,outcome_day,outcome_ret,outcome_hit FROM watch_event WHERE symbol=? AND kind=? AND outcome_day IS NOT NULL ORDER BY day DESC LIMIT 1",
+            arrayOf(symbol,kind)).use{c->
+            if(!c.moveToFirst())null else LargeWatchOutcome(
+                c.getString(0),c.getString(1),c.getString(2),c.getDouble(3),
+                c.getString(4),c.getDouble(5),c.getInt(6)==1)
+        }
     }
 
     fun exportBackupBytes():ByteArray?=synchronized(lock){
