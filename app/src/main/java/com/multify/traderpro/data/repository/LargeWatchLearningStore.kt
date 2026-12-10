@@ -39,8 +39,10 @@ internal object LargeWatchLearningPolicy {
         val variants=linkedSetOf("BASELINE")
         val nifty=f["nifty_eod_move_pct"]
         val sector=f["sector_eod_move_pct"]
-        val stock5=f["return_5d_pct"]
+        val nifty5=f["nifty_5d_move_pct"]
         val sector5=f["sector_5d_move_pct"]
+        val breadth=f["sector_peer_breadth_pct"]
+        val stock5=f["return_5d_pct"]
         val rsi=f["rsi14"]
         val v=f["volume_avg5_to_avg20"]
         val e9=f["ema9"]; val e20=f["ema20"]
@@ -55,6 +57,16 @@ internal object LargeWatchLearningPolicy {
         if("NIFTY_AND_SECTOR_NONNEGATIVE" in variants &&
             "SECTOR_RELATIVE_LEADER" in variants)
             variants+="MARKET_SECTOR_COMBINED"
+        if(nifty!=null && sector!=null && nifty5!=null && sector5!=null &&
+            breadth!=null && nifty>=0.0 && sector>=0.0 && nifty5>=0.0 &&
+            sector5>=0.0 && breadth>=50.0)
+            variants+="MARKET_TREND_ALIGNED"
+        if(nifty!=null && sector!=null && nifty<0.0 && sector<0.0)
+            variants+="MARKET_HEADWIND"
+        if(nifty!=null && sector!=null && breadth!=null && stock5!=null &&
+            sector5!=null && nifty>=0.0 && sector>=0.0 && breadth>=50.0 &&
+            stock5>sector5)
+            variants+="SECTOR_LEADER_SUPPORTIVE_MARKET"
         return variants
     }
 
@@ -198,7 +210,8 @@ internal class LargeWatchLearningStore(context:Context) {
         val result=mutableListOf<LargeWatchLearningSummary>()
         for(kind in listOf("SWING","INTRADAY")){
             for(variant in listOf("BASELINE","NIFTY_AND_SECTOR_NONNEGATIVE",
-                "SECTOR_RELATIVE_LEADER","MOMENTUM_CONSISTENT","MARKET_SECTOR_COMBINED")){
+                "SECTOR_RELATIVE_LEADER","MOMENTUM_CONSISTENT","MARKET_SECTOR_COMBINED",
+                "MARKET_TREND_ALIGNED","MARKET_HEADWIND","SECTOR_LEADER_SUPPORTIVE_MARKET")){
                 val data=observed.filter{it.kind==kind && variant in it.variants}
                 if(data.isEmpty())continue
                 val days=data.map{it.day}.distinct()

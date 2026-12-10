@@ -12,11 +12,11 @@ import java.util.Locale
 
 /** Presentation only: no orders, requests, calculator or new strategy thresholds. */
 @Composable
-internal fun CompactTradePrices(entry: Double?, target: Double?, stop: Double?) {
+internal fun CompactTradePrices(entry: Double?, target: Double?, stop: Double?, entryLabel: String = "Entry price") {
     Row(Modifier.fillMaxWidth().testTag("compact-trade-prices"),
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f)) {
-            Text("Entry price", style = MaterialTheme.typography.labelMedium)
+            Text(entryLabel, style = MaterialTheme.typography.labelMedium)
             Text(displayTradePrice(entry), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         }
         Column(Modifier.weight(1f)) {

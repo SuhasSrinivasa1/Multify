@@ -17,6 +17,8 @@ import com.multify.traderpro.data.repository.EquityResearchSnapshot
 import com.multify.traderpro.data.repository.LargeWatchEvidence
 import com.multify.traderpro.engine.LargeCapEquityObservation
 import com.multify.traderpro.engine.SwingPullbackResearchPolicy
+import com.multify.traderpro.engine.SwingMarketContextPolicy
+import com.multify.traderpro.engine.NseEquitySessionCalendar
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -172,6 +174,21 @@ private fun LargeCapRow(r: LargeCapEquityObservation, label: String, eodDate: St
                 val ratio=evidence.features["stock_pe"]
                 Text("NIFTY EOD ${evidence.niftyRegime} ${pc(niftyDaily)} · NSE sector ${evidence.sectorIndex ?: "not mapped"}: ${evidence.sectorRegime} ${pc(sectorDaily)}",
                     style=MaterialTheme.typography.bodySmall)
+                if(label=="SWING SHADOW") {
+                    val context=SwingMarketContextPolicy.classify(evidence.features)
+                    val niftyFive=evidence.features["nifty_5d_move_pct"]
+                    val sectorFive=evidence.features["sector_5d_move_pct"]
+                    val breadth=evidence.features["sector_peer_breadth_pct"]
+                    Text("Market alignment: ${context.label} · Nifty 5D ${pc(niftyFive)} · sector 5D ${pc(sectorFive)} · sector breadth ${pc(breadth)}",
+                        fontWeight=FontWeight.SemiBold,style=MaterialTheme.typography.bodySmall,
+                        color=when(context.code) {
+                            "SUPPORTIVE" -> MaterialTheme.colorScheme.primary
+                            "HEADWIND" -> MaterialTheme.colorScheme.error
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        })
+                    Text("Market context is measured alongside stock strength; it is a research filter, not an automatic trade veto.",
+                        style=MaterialTheme.typography.labelSmall)
+                }
                 Text("Stock P/E ${ratio?.let{String.format(Locale.US,"%.2fx",it)} ?: "unavailable"} · Stock P/B unverified · ${evidence.features.size} tracked daily measures",
                     style=MaterialTheme.typography.bodySmall)
                 Text("Sector index data: ${evidence.marketDate.ifBlank{"not yet imported"}} · no inferred live Nifty quote",
@@ -195,6 +212,23 @@ private fun LargeCapRow(r: LargeCapEquityObservation, label: String, eodDate: St
                         fontWeight=FontWeight.Bold,style=MaterialTheme.typography.bodyMedium)
                     val decline=(1.0-zone.preferred/r.close)*100.0
                     Text("Based on ${eodDate.ifBlank { "latest saved EOD" }} close; requires a ${String.format(Locale.US,"%.2f%%",decline)} decline to the reference. ${if(zone.distantPullback)"EXTENDED — do not chase." else "Watch for a pullback."} A decline is not predicted; no buy until independently confirmed. A break below support may invalidate the setup.",
+                        style=MaterialTheme.typography.labelSmall)
+                    val now=System.currentTimeMillis()
+                    val pulseAt=snapshot.currentPulseAtMs
+                    val pulse=snapshot.entryPulsePrices[r.symbol]
+                    val today=Instant.ofEpochMilli(now).atZone(india).toLocalDate()
+                    val pulseFresh=pulseAt>0L && now-pulseAt in 0L..180_000L &&
+                        Instant.ofEpochMilli(pulseAt).atZone(india).toLocalDate()==today &&
+                        NseEquitySessionCalendar.isOpen(Instant.ofEpochMilli(now).atZone(india)) &&
+                        pulse!=null && pulse.isFinite() && pulse>0.0
+                    val status=when {
+                        !pulseFresh -> "AWAITING FRESH LIVE PRICE · EOD reference only"
+                        pulse!! in zone.lower..zone.upper -> "PULLBACK ZONE REACHED · CONFIRMATION PENDING"
+                        pulse < zone.lower -> "BELOW EMA20 WATCH ZONE · REASSESS; NOT A BUY"
+                        else -> "WAITING FOR PULLBACK · latest sweep ${price(pulse)}"
+                    }
+                    Text(status,fontWeight=FontWeight.SemiBold,style=MaterialTheme.typography.labelMedium)
+                    Text("A zone touch does not trigger a BUY. Wait for separately validated stabilization and recovery evidence. No swing target, stop or order is defined here.",
                         style=MaterialTheme.typography.labelSmall)
                 }
             }
