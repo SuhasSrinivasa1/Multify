@@ -155,6 +155,8 @@ private fun LargeCapRow(r: LargeCapEquityObservation, label: String, eodDate: St
             val reference = researchEntryReference(snapshot,r.symbol,preferPullback=label=="SWING SHADOW",preferEodPullback=label=="SWING SHADOW")
             CompactTradePrices(reference.price, null, null, entryLabel = if(label=="SWING SHADOW") "Pullback reference" else "Entry reference")
             Text(reference.source+" · research only", style = MaterialTheme.typography.labelSmall)
+            SessionMoveLabel(snapshot,r.symbol)
+            SectionWatchLabel(snapshot,(if(label=="SWING SHADOW")"Swing / " else "Equity intraday / ")+cap,r.symbol)
             DisclosureSection("details", initiallyExpanded = false) {
             Text("${cap.replace('_',' ')} · ${r.sector.ifBlank{"sector unknown"}} · EOD ${price(r.close)}",style=MaterialTheme.typography.bodySmall)
             Text("5-day ${pc(r.fiveDayPct)} · 20-day ${pc(r.twentyDayPct)} · ${if(r.comparisonBasis=="SECTOR_PEERS")"sector peers" else "broad peers"} ${pc(r.sectorFiveDayPct)}",
@@ -455,6 +457,8 @@ internal fun SixMonthLowResearchScreen(state: TraderUiState, onScan: (Int) -> Un
                     Text(c.symbol,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
                     val reference=researchEntryReference(research,c.symbol)
                     CompactTradePrices(reference.price, null, null)
+                    SessionMoveLabel(research,c.symbol)
+                    SectionWatchLabel(research,"${c.months}M "+(if(c.distancePct<0)"low breakdown" else "near low"),c.symbol)
                     Text((if(c.distancePct<0)"Support breakdown · not a BUY" else "Watchlist only · no confirmed entry")+" · "+reference.source, style=MaterialTheme.typography.labelSmall)
                     DisclosureSection("details",initiallyExpanded=false) {
                     if(c.companyName.isNotBlank())Text(c.companyName,style=MaterialTheme.typography.bodySmall)
@@ -470,7 +474,7 @@ internal fun SixMonthLowResearchScreen(state: TraderUiState, onScan: (Int) -> Un
             }
         }
         items(visible,key={"${lowMode}_${selectedMonths}M_${it.symbol}"}) { c ->
-            AdaptiveLowOpportunityRow(c,lowMode=="SINGLE")
+            AdaptiveLowOpportunityRow(c,lowMode=="SINGLE",research)
         }
         item {
             Text(if(discoveryMode)"Original rebound research audit (not discovery outcomes)" else "Adaptive research audit · ${selectedMonths}M",
@@ -496,13 +500,15 @@ internal fun SixMonthLowResearchScreen(state: TraderUiState, onScan: (Int) -> Un
 }
 
 @Composable
-private fun AdaptiveLowOpportunityRow(c: com.multify.traderpro.engine.AdaptiveLowCandidate, singleShadow:Boolean=false) {
+private fun AdaptiveLowOpportunityRow(c: com.multify.traderpro.engine.AdaptiveLowCandidate, singleShadow:Boolean=false,research:EquityResearchSnapshot=EquityResearchSnapshot()) {
     var expanded by rememberSaveable(c.symbol,c.months,c.asOfDay) { mutableStateOf(false) }
     Card(shape=MaterialTheme.shapes.large,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)) {
         Column(Modifier.fillMaxWidth().padding(12.dp),
             verticalArrangement=Arrangement.spacedBy(5.dp)) {
             Text(c.symbol,fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleMedium)
             CompactTradePrices(c.preferredEntry, null, null)
+            SessionMoveLabel(research,c.symbol)
+            SectionWatchLabel(research,"${c.months}M "+(if(singleShadow)"single rebound" else "repeated rebound"),c.symbol)
             Text("Research only · no confirmed target or stop",style=MaterialTheme.typography.labelSmall)
             DisclosureSection("details",initiallyExpanded=false) {
             if(singleShadow)Text("SINGLE-REBOUND SHADOW · not an executable BUY",style=MaterialTheme.typography.labelSmall)

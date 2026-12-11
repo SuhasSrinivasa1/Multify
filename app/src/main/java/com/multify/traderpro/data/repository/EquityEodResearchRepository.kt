@@ -117,7 +117,9 @@ data class EquityResearchSnapshot(
     val lowDiscoveryReady3: Boolean = false,
     val lowDiscoveryReady6: Boolean = false,
     val entryEodCloses: Map<String, Double> = emptyMap(),
-    val entryPulsePrices: Map<String, Double> = emptyMap()
+    val entryPulsePrices: Map<String, Double> = emptyMap(),
+    val sessionBars: Map<String,Map<String,com.multify.traderpro.engine.SectionDailyOutcomePolicy.Bar>> = emptyMap(),
+    val sectionResults: List<com.multify.traderpro.engine.SectionDailyOutcomePolicy.Result> = emptyList()
 )
 data class EquityEodRefreshProgress(
     val importedDays: Int,
@@ -242,6 +244,11 @@ class EquityEodResearchRepository @Inject constructor(
             db.execSQL("CREATE TABLE eod_days(day TEXT PRIMARY KEY, symbols INTEGER NOT NULL, updated_ms INTEGER NOT NULL)")
             db.execSQL("CREATE TABLE attempts(day TEXT PRIMARY KEY, attempt_day TEXT NOT NULL, failure TEXT NOT NULL)")
             db.execSQL("CREATE TABLE members(symbol TEXT PRIMARY KEY, sector TEXT NOT NULL)")
+        }
+        // Additive optional research table: old portable schema-v2 backups remain compatible.
+        override fun onOpen(db: SQLiteDatabase) {
+            super.onOpen(db)
+            if(!db.isReadOnly) SectionWatchJournal.create(db)
         }
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
             // Preserve all existing 3M/6M history, membership and broker-independent
@@ -770,6 +777,7 @@ class EquityEodResearchRepository @Inject constructor(
         offHoursStep("OHLC"){refreshExistingOhlcAfterHours(maxDays = 6)}
         offHoursStep("INSTITUTIONAL"){refreshInstitutionalAfterHours();refreshPromoterLocked(false)}
         offHoursStep("SUPPORT_RETEST"){refreshAdaptiveLowsAfterHours()}
+        offHoursStep("SECTION_BENCHMARK"){snapshot()}
         val summary="Imported $imported · archive attempts $wireRequests · missing files $missingFiles · deferred $skipped"
         prefs.edit().putLong("last_eod_attempt_ms",System.currentTimeMillis())
             .putString("last_eod_error",lastFailure)
@@ -1523,6 +1531,11 @@ class EquityEodResearchRepository @Inject constructor(
         rows.reversed()
     }
 
+    /** Existing recorded signals only; independent of execution and never calls the broker. */
+    fun recordSectionSignalWatches(watches:List<com.multify.traderpro.engine.SectionDailyOutcomePolicy.Watch>)=synchronized(lock){
+        SectionWatchJournal.capture(db.writableDatabase,watches)
+    }
+
     fun snapshot(): EquityResearchSnapshot = synchronized(lock) {
         val marketCaps = amfiMarketCapDataset
         val valuation = valuationStore.snapshot()
@@ -1791,7 +1804,7 @@ class EquityEodResearchRepository @Inject constructor(
             }
         }
         val learning=largeWatchStore.learningSummaries()
-        EquityResearchSnapshot(
+        val built=EquityResearchSnapshot(
             threeMonthLowRows=threeMonthRows,
             entryEodCloses=if(latest.isBlank()) emptyMap() else sql.rawQuery("SELECT symbol,close FROM eod WHERE day=?",arrayOf(latest)).use { c ->
                 buildMap<String, Double> { while(c.moveToNext()) { val v=c.getDouble(1); if(v.isFinite() && v>0.0) put(c.getString(0),v) } }
@@ -1871,5 +1884,52 @@ class EquityEodResearchRepository @Inject constructor(
                 niftyEodPct=niftyToday?.changePct,contextDay=latest
             )
         )
+        // Record only actually calculated cohorts, never retrospectively select yesterday's winners.
+        // Full next SAVED session open->close is a direction benchmark, not a fill or entry return.
+        val nowMs=System.currentTimeMillis()
+        val anchor=today.toString()
+        val watches=mutableListOf<com.multify.traderpro.engine.SectionDailyOutcomePolicy.Watch>()
+        fun watch(section:String,symbol:String,mode:String="NEXT_SESSION",price:Double?=null,side:Int=1,at:Long=nowMs,day:String=anchor){
+            watches+=com.multify.traderpro.engine.SectionDailyOutcomePolicy.Watch(section,symbol,at,day,mode,price,side)
+        }
+        if(latest.isNotBlank() && !LocalDate.parse(latest).isBefore(today.minusDays(4))){
+            for(row in built.largeCaps){
+                val cap=built.researchMarketCaps[row.symbol]?:"UNCLASSIFIED"
+                if(row.swingResearch){
+                    val zone=com.multify.traderpro.engine.SwingPullbackResearchPolicy.evaluate(row.close,row.ema20,row.ema50)
+                    if(zone!=null)watch("Swing / "+cap,row.symbol,"SWING_TOUCH",zone.preferred)
+                }
+                if(row.intradayResearch && fresh){
+                    val at=built.currentPulseAtMs
+                    val signalDay=com.multify.traderpro.engine.SectionDailyOutcomePolicy.signalDay(at)
+                    val price=pulse[row.symbol]
+                    if(signalDay!=null && price!=null)watch("Equity intraday / "+cap,row.symbol,"SIGNAL_CLOSE",price,at=at,day=signalDay)
+                }
+            }
+            fun lows(months:Int,ready:Boolean,strictReady:Boolean,discovery:List<com.multify.traderpro.engine.HistoricalLowDiscovery>,strict:List<AdaptiveLowCandidate>,single:List<AdaptiveLowCandidate>){
+                if(!strictReady)return
+                if(ready){
+                    for(row in discovery)watch("${months}M "+(if(row.distancePct<0)"low breakdown" else "near low"),row.symbol)
+                    for(row in single)watch("${months}M single rebound",row.symbol)
+                }
+                for(row in strict)watch("${months}M repeated rebound",row.symbol)
+            }
+            lows(3,built.lowDiscoveryReady3,built.adaptiveLowThreeRun?.day==latest,built.historicalLow3,built.adaptiveLowThreeRows,built.singleRebound3)
+            lows(6,built.lowDiscoveryReady6,built.adaptiveLowSixRun?.day==latest,built.historicalLow6,built.adaptiveLowSixRows,built.singleRebound6)
+            // Standard dashboard comparison is the same combined, five-session, top-ten cohort.
+            // A SELL is directionally correct on a fall, not a simulated short transaction.
+            for(category in listOf("FII","DII","MF","PROMOTER","DISCLOSED")){
+                for(side in listOf("BUY","SELL")){
+                    val cohort=com.multify.traderpro.engine.InstitutionalHistoryPolicy.window(built.institutional,"COMBINED",side,category,5,null,10)
+                    for(row in cohort.rows)watch(category+" "+side,row.symbol,side=if(side=="BUY")1 else -1)
+                }
+            }
+        }
+        SectionWatchJournal.capture(db.writableDatabase,watches)
+        val closedDays=sql.rawQuery("SELECT day FROM eod_days WHERE day<=? ORDER BY day DESC LIMIT 7",arrayOf(latestEligibleDate(ZonedDateTime.now(INDIA)).toString())).use{c->
+            buildList{while(c.moveToNext())add(c.getString(0))}
+        }
+        val sessionBars=closedDays.associateWith{SectionWatchJournal.bars(sql,it)}
+        built.copy(sessionBars=sessionBars,sectionResults=SectionWatchJournal.refresh(db.writableDatabase,closedDays.firstOrNull().orEmpty()))
     }
 }

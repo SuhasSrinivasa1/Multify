@@ -76,7 +76,6 @@ object PortfolioShadowPolicy {
         if(t==null)return Candidate("WAIT","At least 60 valid daily bars required")
         if(s.armed&&s.stages>0)return Candidate("WAIT","Protection triggered; no further additions")
         val n=stepQty(price,budget)
-        if(n==0)return Candidate("WAIT","No whole share within step budget")
         val a=s.samples.groupBy{it.at/300_000L}.values.map{it.last()}.takeLast(4)
         if(a.size<4||a.last().at-a.first().at<10*60_000L||a.last().at-a.first().at>25*60_000L)
             return Candidate("WAIT","Need distinct recent sampled buckets")

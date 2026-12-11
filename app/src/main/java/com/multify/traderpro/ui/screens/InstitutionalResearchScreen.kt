@@ -161,6 +161,9 @@ private fun InstitutionalDisclosuresContent(state:TraderUiState,onRefresh:()->Un
                     Text("${index+1}. ${row.symbol}",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
                     val reference=researchEntryReference(state.equityResearch,row.symbol,preferPullback=side=="BUY")
                     CompactTradePrices(reference.price,null,null)
+                    SessionMoveLabel(state.equityResearch,row.symbol)
+                    if(source=="COMBINED"&&days==5&&sector.isBlank()&&filter in setOf("FII","DII","MF","PROMOTER","DISCLOSED"))SectionWatchLabel(state.equityResearch,filter+" "+side,row.symbol)
+                    else Text("Custom disclosure view · daily stock move only; benchmark uses standard combined 5-session top 10",style=MaterialTheme.typography.labelSmall)
                     Text((if(row.net>0)"Net buy disclosure" else "Net sell disclosure · not a BUY")+" · "+reference.source,style=MaterialTheme.typography.labelSmall)
             DisclosureSection("details",initiallyExpanded=false) {
                     if(row.company.isNotBlank())Text(row.company,style=MaterialTheme.typography.bodySmall)

@@ -1906,6 +1906,51 @@ class TradingRepository @Inject constructor(
         )
     }
 
+    // Read-only archive import, rate limited in the background and never used for order decisions.
+    private var lastSectionSignalCaptureMs=0L
+    @Synchronized
+    fun captureSectionSignalBenchmarks(force:Boolean=false):Int {
+        val now=System.currentTimeMillis()
+        if(!force && (!EquityEodResearchRepository.afterHours(ZonedDateTime.now(INDIA)) ||
+            now-lastSectionSignalCaptureMs in 0L..15*60_000L))return 0
+        val cutoff=LocalDate.now(INDIA).minusDays(7).toString()
+        val watches=mutableListOf<com.multify.traderpro.engine.SectionDailyOutcomePolicy.Watch>()
+        fun add(section:String,symbol:String,price:Double?,at:Long?,side:Int=1){
+            val day=com.multify.traderpro.engine.SectionDailyOutcomePolicy.signalDay(at)?:return
+            if(day<cutoff || at==null || at>now || price==null || !price.isFinite() || price<=0.0)return
+            watches+=com.multify.traderpro.engine.SectionDailyOutcomePolicy.Watch(section,symbol,at,day,"SIGNAL_CLOSE",price,side)
+        }
+        for(row in fixedRecommendationStore.archivedRecommendations().filter{it.recommendationDate>=cutoff}){
+            val pub=fixedAutoBuyPublicationEvidence.find(row.id)?.takeIf{
+                it.recommendationId==row.id && it.scanStartedAtMs==row.generatedAtMs
+            }
+            add("Fixed",row.symbol,row.entryPrice,pub?.publishedAtMs)
+        }
+        for(offset in 0L..7L){
+            val day=LocalDate.now(INDIA).minusDays(offset).toString()
+            for(row in workingRangeRecommendationStore.recent(day)){
+                if(row.confirmedAtMs>0L)add("Working Range",row.symbol,row.entryPrice,row.confirmedAtMs)
+            }
+        }
+        for(row in forecastNewsJournal.recent(10000)){
+            val m=row.liveNews?:continue
+            if((m.baselineAtMs?:0L)<maxOf(row.firstSeenAtMs,row.publishedAtMs))continue
+            val side=when(m.sentiment){"POSITIVE"->1;"NEGATIVE"->-1;else->0}
+            if(side!=0)add(if(side==1)"Live news positive" else "Live news negative",row.symbol,m.baseline,m.baselineAtMs,side)
+        }
+        equityEodResearch.recordSectionSignalWatches(watches)
+        lastSectionSignalCaptureMs=now
+        return watches.size
+    }
+
+    /** Explicit operator read only. Reuses the shared inventory mutex/cache; never enrolls holdings or invokes orders. */
+    suspend fun refreshPortfolioInventoryReadOnly():String {
+        val token=ensureToken() ?: return "Authenticate Alpha first."
+        val now=System.currentTimeMillis()
+        if((recoveryGate.status().categoryCooldownUntilMs[GrowwApiUsageLedger.Category.NON_TRADING] ?: 0L)>now) return "Alpha inventory cooldown active; try after recovery."
+        return runCatching { val inv=brokerInventory(token,false); "Alpha snapshot: ${inv.holdings.size} holdings" }.getOrElse { "Inventory unavailable: "+(it.message?:it.javaClass.simpleName).take(120) }
+    }
+
     /** Cached broker inventory only; no broker requests or ownership changes. */
     fun portfolioPreview():PortfolioPreview {
         val inventory=brokerInventorySnapshot?:return PortfolioPreview(null,emptyList(),emptyList())

@@ -324,6 +324,9 @@ class TradingEngineService : Service() {
                 try { portfolioShadow.cycle() } catch(e:CancellationException){throw e} catch(e:Exception) {
                     auditLogger.logAsync("PORTFOLIO_SHADOW","CYCLE_FAILED",mapOf("type" to e.javaClass.simpleName,"no_orders" to true))
                 }
+                try { repository.captureSectionSignalBenchmarks() } catch(e:CancellationException){throw e} catch(e:Exception) {
+                    auditLogger.logAsync("SECTION_BENCHMARK","LOCAL_CAPTURE_FAILED",mapOf("type" to e.javaClass.simpleName,"no_orders" to true))
+                }
                 delay(120_000L)
             }
         }

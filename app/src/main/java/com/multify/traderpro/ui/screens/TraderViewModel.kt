@@ -126,6 +126,14 @@ class TraderViewModel @Inject constructor(
     suspend fun liveNewsSnapshot()=withContext(Dispatchers.IO){liveNews.snapshot()}
     suspend fun portfolioPreview()=withContext(Dispatchers.IO){repository.portfolioPreview()}
     suspend fun portfolioShadowSnapshot()=withContext(Dispatchers.IO){portfolioShadow.cycle()}
+    suspend fun refreshPortfolioInventory()=withContext(Dispatchers.IO){repository.refreshPortfolioInventoryReadOnly()}
+    suspend fun refreshSectionResults():String=withContext(Dispatchers.IO){
+        runCatching {
+            repository.captureSectionSignalBenchmarks(force=true)
+            equityResearch.value=equityEodResearch.snapshot()
+            "Updated local section evidence · no broker requests"
+        }.getOrElse{ "Section results unavailable: "+(it.message?:it.javaClass.simpleName).take(120) }
+    }
     suspend fun savePortfolioStepBudget(v:Double)=withContext(Dispatchers.IO){portfolioShadow.setBudget(v)}
 
     /** Does not call broker dashboard, quotes, holdings, or archive backfill. */

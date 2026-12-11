@@ -58,6 +58,8 @@ internal fun LiveNewsScreen(viewModel:TraderViewModel, research: com.multify.tra
                     Text(row.symbol.ifBlank{"Unresolved issuer"}+" · "+m.sentiment,color=color,fontWeight=FontWeight.Bold)
                     val reference=researchEntryReference(research,row.symbol,preferPullback=m.sentiment=="POSITIVE",eventPrice=m.baseline,eventAtMs=m.baselineAtMs,eventSeenAtMs=row.firstSeenAtMs)
                     CompactTradePrices(reference.price,null,null)
+                    ReferenceOutcomeLabel(research,row.symbol,m.baseline,m.baselineAtMs,maxOf(row.firstSeenAtMs,row.publishedAtMs),when(m.sentiment){"POSITIVE"->1;"NEGATIVE"->-1;else->null})
+                    SessionMoveLabel(research,row.symbol)
                     Text(reference.source+" · news watch, not a BUY",style=MaterialTheme.typography.labelSmall)
                     Text(row.headline,style=MaterialTheme.typography.bodySmall,maxLines=2)
             DisclosureSection("details",initiallyExpanded=false) {
@@ -86,12 +88,15 @@ internal fun LiveNewsScreen(viewModel:TraderViewModel, research: com.multify.tra
 
 @Composable
 internal fun PortfolioIntelligenceScreen(viewModel:TraderViewModel,
-    positions: List<com.multify.traderpro.data.network.PositionDto> = emptyList()){
+    positions: List<com.multify.traderpro.data.network.PositionDto> = emptyList(),
+    research: com.multify.traderpro.data.repository.EquityResearchSnapshot = com.multify.traderpro.data.repository.EquityResearchSnapshot()){
     var step by rememberSaveable{mutableStateOf("")}
     var saved by remember{mutableStateOf(false)}
     var filter by rememberSaveable{mutableStateOf("ALL")}
     var preview by remember{mutableStateOf<com.multify.traderpro.data.repository.PortfolioShadowResearch.Snapshot?>(null)}
     val scope=rememberCoroutineScope()
+    var inventoryMessage by remember{mutableStateOf("")}
+    var inventoryBusy by remember{mutableStateOf(false)}
     LaunchedEffect(viewModel){while(true){
         val s=viewModel.portfolioShadowSnapshot()
         preview=s
@@ -112,30 +117,41 @@ internal fun PortfolioIntelligenceScreen(viewModel:TraderViewModel,
 
             }
             Text("Cached Alpha inventory: "+stamp(preview?.inventoryAt),style=MaterialTheme.typography.labelSmall)
+            if(preview?.inventoryAt==null) Text("Authenticate Alpha in Settings, then refresh inventory. Missing inventory is not zero holdings.",style=MaterialTheme.typography.bodySmall)
+            OutlinedButton(onClick={scope.launch{inventoryBusy=true; try { inventoryMessage=viewModel.refreshPortfolioInventory(); preview=viewModel.portfolioShadowSnapshot() } finally { inventoryBusy=false }}},enabled=!inventoryBusy){Text(if(inventoryBusy)"Refreshing…" else "Refresh Alpha holdings")}
+            if(inventoryMessage.isNotBlank())Text(inventoryMessage,style=MaterialTheme.typography.labelSmall)
+            Text("UP/DOWN are research setups, not profit/loss. A zero budget only affects paper quantity.",style=MaterialTheme.typography.bodySmall)
             DisclosureSection("research methodology",initiallyExpanded=false) {
             Text("Daily EMA20/50 and ATR use unadjusted EOD data. Sweep samples are not closed 5m/15m candles. No live BUY eligibility.")
             Text("Paper profit milestones +10% steps; 33% remaining. After observed +20%: peak minus 5/8/10 points, non-loosening. Adoption skips earlier milestones.")
 
             }
             FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp)){
-                for(c in listOf("ALL","UP","DOWN","TRAIL"))FilterChip(selected=filter==c,onClick={filter=c},label={Text(c)})
+                for(c in listOf("ALL","PROFIT","LOSS","FLAT","UNKNOWN","UP","DOWN","TRAIL","WAIT","BLOCKED"))FilterChip(selected=filter==c,onClick={filter=c},label={Text(c)})
             }
         }
         if (positions.isNotEmpty()) item {
             Text("App-managed positions · broker protection", style=MaterialTheme.typography.titleMedium, fontWeight=FontWeight.Bold)
             positions.forEach { position ->
-                Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) { PositionRow(position) } }
+                Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) { PositionRow(position,research) } }
             }
         }
-        val rows=preview?.rows.orEmpty().filter{filter=="ALL"||it.candidate.kind.startsWith(filter)||(filter=="TRAIL"&&it.state?.armed==true)}
-        if(rows.isEmpty())item{Text("No matching cached holdings. Missing data is not an empty portfolio.")}
+        val allRows=preview?.rows.orEmpty()
+        fun mark(r:com.multify.traderpro.data.repository.PortfolioShadowResearch.Row):Double? = r.holding.price ?: research.entryEodCloses[r.holding.symbol]
+        val rows=allRows.filter{filter=="ALL"||it.candidate.kind.startsWith(filter)||(filter=="TRAIL"&&it.state?.armed==true)||com.multify.traderpro.engine.SectionDailyOutcomePolicy.pnlClass(it.holding.average,mark(it))==filter}
+        if(rows.isEmpty())item{Text(if(preview?.inventoryAt==null)"Alpha inventory unavailable." else if(allRows.isEmpty())"No holdings in the last Alpha snapshot." else "No matches · ${allRows.size} cached holdings. Select ALL, WAIT or BLOCKED to inspect them.")}
         items(rows,key={it.holding.isin.ifBlank{it.holding.symbol}}){r->
             val h=r.holding;val s=r.state
             Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)){
                 Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                     Text(h.symbol,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
                     CompactTradePrices(h.average, null, null)
-                    Text("Paper research only",style=MaterialTheme.typography.labelSmall)
+                    val mark=mark(r)
+                    val gross=com.multify.traderpro.engine.SectionDailyOutcomePolicy.move(h.average,mark)
+                    Text("Gross holding return: "+(gross?.let{String.format(Locale.US,"%+.2f%%",it)}?:"unavailable")+" · "+(if(h.price!=null)stamp(h.priceAtMs) else "EOD "+research.latestDay),style=MaterialTheme.typography.bodySmall)
+                    SessionMoveLabel(research,h.symbol)
+                    Text(r.candidate.kind+" · "+r.candidate.reason,style=MaterialTheme.typography.labelSmall)
+                    if(r.candidate.kind in setOf("UP_RESEARCH","DOWN_RESEARCH")&&r.candidate.quantity==0)Text("Setup observed · no paper quantity within budget",style=MaterialTheme.typography.labelSmall)
                     if(s?.changed==true)Text("Actual holding changed; reconciliation required.",color=MaterialTheme.colorScheme.error)
             DisclosureSection("details",initiallyExpanded=false) {
                     Text("Actual shares "+h.quantity+" · free "+h.free+" · T1 "+h.t1)

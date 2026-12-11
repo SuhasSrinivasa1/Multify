@@ -130,7 +130,7 @@ fun FixedLiteApp(viewModel: TraderViewModel = hiltViewModel()) {
                                     LitePage.SIX_MONTH_LOW -> "3M / 6M lows"
                                     LitePage.INSTITUTIONAL -> "Institutional & news intelligence"
                                     LitePage.PORTFOLIO -> "Portfolio profit ladder"
-                                    LitePage.AVERAGES -> "Observed Fixed outcomes"
+                                    LitePage.AVERAGES -> "Section results and Fixed benchmark"
                                     LitePage.SETTINGS -> "Accounts and controls"
                                     LitePage.RESEARCH -> "Phayra · research tools"
                                 },
@@ -143,6 +143,7 @@ fun FixedLiteApp(viewModel: TraderViewModel = hiltViewModel()) {
                         }
                     },
                     actions = {
+                        IconButton(onClick = { page = LitePage.AVERAGES }) { Icon(Icons.Default.Analytics, contentDescription = "Section results summary") }
                         IconButton(onClick = { page = LitePage.SETTINGS }) {
                             Icon(Icons.Default.Settings, contentDescription = "Open settings")
                         }
@@ -169,8 +170,8 @@ fun FixedLiteApp(viewModel: TraderViewModel = hiltViewModel()) {
                     importNseFiles.launch(arrayOf("*/*"))
                 }
                 LitePage.INSTITUTIONAL -> InstitutionalResearchScreen(state,viewModel::refreshInstitutionalResearch,viewModel)
-                LitePage.PORTFOLIO -> PortfolioIntelligenceScreen(viewModel, state.dashboard?.positions.orEmpty())
-                LitePage.AVERAGES -> LiteAveragesScreen(state)
+                LitePage.PORTFOLIO -> PortfolioIntelligenceScreen(viewModel, state.dashboard?.positions.orEmpty(),state.equityResearch)
+                LitePage.AVERAGES -> LiteAveragesScreen(state,viewModel)
                 LitePage.SETTINGS -> LiteSettingsScreen(
                     state, viewModel,
                     onEnableRequested = { confirmEnable = it },
@@ -552,7 +553,7 @@ internal fun LiteFixedScreen(
                     Text("No app-owned open holdings in this installation.", style = MaterialTheme.typography.bodyMedium)
                 } else {
                     positions.forEachIndexed { index, position ->
-                        PositionRow(position)
+                        PositionRow(position,state.equityResearch)
                         if (index != positions.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
                 }
@@ -583,7 +584,7 @@ internal fun LiteFixedScreen(
         } else {
             items(visibleRecommendations, key = { "fixed-" + it.symbol + "-" + it.generatedAtMs }) { row ->
                 FixedRecommendationCard(
-                    row, onBuy, nowMs,
+                    row, onBuy, nowMs, state.equityResearch,
                     state.settings.brokerAuthenticated && !state.brokerReconnectRequired && state.settings.staticIpMatched &&
                         !state.settings.safetyHalt && dashboard?.halted != true
                 )
@@ -642,7 +643,7 @@ internal fun LiteFixedScreen(
 }
 
 @Composable
-internal fun PositionRow(position: PositionDto) {
+internal fun PositionRow(position: PositionDto,research: com.multify.traderpro.data.repository.EquityResearchSnapshot = com.multify.traderpro.data.repository.EquityResearchSnapshot()) {
     val protected = GttProtectionReadinessPolicy.verified(position.smartOrderMode, position.smartOrderId, position.smartOrderStatus)
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -651,6 +652,7 @@ internal fun PositionRow(position: PositionDto) {
         }
         CompactTradePrices(position.averagePrice, position.targetPrice,
             if (protected) position.smartOrderTriggerPrice ?: position.stopPrice else null)
+        SessionMoveLabel(research,position.symbol)
         if (!protected) Text("Stop not broker-verified", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
         DisclosureSection("details", initiallyExpanded = false) {
             Text(position.quantity.toString() + " shares · LTP " + rupees(position.ltp), style = MaterialTheme.typography.bodySmall)
@@ -662,7 +664,7 @@ internal fun PositionRow(position: PositionDto) {
 
 @Composable
 private fun FixedRecommendationCard(
-    row: ForecastDto, onBuy: (String) -> Unit, nowMs: Long, brokerReady: Boolean
+    row: ForecastDto, onBuy: (String) -> Unit, nowMs: Long, research: com.multify.traderpro.data.repository.EquityResearchSnapshot, brokerReady: Boolean
 ) {
     val tierTone = when (row.qualityTier.uppercase(Locale.US)) {
         "PRIMARY" -> LiteTone.POSITIVE
@@ -685,6 +687,8 @@ private fun FixedRecommendationCard(
         CompactTradePrices(row.entryPrice, row.targetPrice,
             row.entryPrice.takeIf { it.isFinite() && it > 0.0 }?.let(HardStopLossPolicy::stopPrice))
         Text("Reference levels · actual stop based on fill", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        ReferenceOutcomeLabel(research,row.symbol,row.entryPrice,row.fixedActualPublishedAtMs)
+        SessionMoveLabel(research,row.symbol)
         Text("Published " + timeLabel(row.fixedActualPublishedAtMs ?: 0L),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         DisclosureSection("signal evidence",initiallyExpanded=false) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -806,6 +810,7 @@ internal fun LiteManualScreen(state: TraderUiState, viewModel: TraderViewModel) 
                     Text(row.symbol, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     CompactTradePrices(row.averagePrice, row.targetPrice,
                         row.smartOrderTriggerPrice.takeIf { !row.smartOrderId.isNullOrBlank() })
+                    SessionMoveLabel(state.equityResearch,row.symbol)
                     Text("SELL SL-M ${rupees(row.smartOrderTriggerPrice ?: row.stopPrice ?: 0.0)} · ${row.smartOrderStatus ?: "STATUS UNKNOWN"} · order ${row.smartOrderId ?: "NOT VERIFIED"}",
                         style = MaterialTheme.typography.labelSmall,
                         color = if (row.smartOrderMode == "MIS_LONG_SL_M" && !row.smartOrderId.isNullOrBlank())
@@ -819,6 +824,7 @@ internal fun LiteManualScreen(state: TraderUiState, viewModel: TraderViewModel) 
                 SectionTitle("Alpha intraday short · " + shortState.symbol, shortState.state)
                 CompactTradePrices(shortState.entryPrice, null,
                     shortState.stopTrigger.takeIf { shortState.brokerStopVerified() })
+                SessionMoveLabel(state.equityResearch,shortState.symbol)
                 Text("Broker stop order " + shortState.protectionOrderId.ifBlank { "NOT VERIFIED" } +
                     " · cover is a BUY, not a holdings SELL.", style = MaterialTheme.typography.bodySmall)
                 if (!shortState.brokerStopVerified()) {
@@ -837,6 +843,7 @@ internal fun LiteManualScreen(state: TraderUiState, viewModel: TraderViewModel) 
                     " · NSE CASH · Alpha MIS LONG" else " · NSE CASH · Alpha MIS SHORT",
                     style = MaterialTheme.typography.bodySmall)
                 CompactTradePrices(null, null, null)
+                SessionMoveLabel(state.equityResearch,activeSelection.symbol)
                 Text("Entry and protection levels are known after a broker fill.", style = MaterialTheme.typography.labelSmall)
                 DisclosureSection("trade details", initiallyExpanded = false) {
                 Text(if (manualSide == "BUY")
@@ -980,14 +987,14 @@ internal fun LiteRangeScreen(state: TraderUiState) {
             }
         } else {
             items(rows, key = { "range-" + it.symbol + "-" + it.scanStartedAtMs }) { row ->
-                WorkingRangeCard(row)
+                WorkingRangeCard(row,state.equityResearch)
             }
         }
     }
 }
 
 @Composable
-private fun WorkingRangeCard(row: WorkingRangeRecommendationDto) {
+private fun WorkingRangeCard(row: WorkingRangeRecommendationDto,research: com.multify.traderpro.data.repository.EquityResearchSnapshot) {
     val tone = when (row.state.uppercase(Locale.US)) {
         "IN_RANGE" -> LiteTone.POSITIVE
         "MOMENTUM_WEAKENING", "EXPIRED", "STOP_FIRST", "TARGET_HIT_SAMPLED" -> LiteTone.WARNING
@@ -1004,6 +1011,8 @@ private fun WorkingRangeCard(row: WorkingRangeRecommendationDto) {
         CompactTradePrices(row.entryPrice, row.targetPrice,
             row.entryPrice.takeIf { it.isFinite() && it > 0.0 }?.let(com.multify.traderpro.engine.WorkingRangeExitPolicy::stopPrice))
         Text("Reference levels · actual stop based on fill", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        ReferenceOutcomeLabel(research,row.symbol,row.entryPrice,row.confirmedAtMs)
+        SessionMoveLabel(research,row.symbol)
         Text(row.sampledOutcomeNote,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         DisclosureSection("details",initiallyExpanded=false) {
         Text("First qualified " + rupees(row.firstQualifiedPrice) + " · drift " + pct(row.driftFromFirstQualifiedPct) + " · recorded research stop -" + pct(row.researchStopPct), style = MaterialTheme.typography.labelSmall)
@@ -1036,7 +1045,7 @@ private fun WorkingRangeCard(row: WorkingRangeRecommendationDto) {
 }
 
 @Composable
-internal fun LiteAveragesScreen(state: TraderUiState) {
+internal fun LiteAveragesScreen(state: TraderUiState,viewModel:TraderViewModel) {
     val stats = state.dashboard?.fixedOutcomes
     val snapshot = state.dashboard?.fixedSnapshot
     val observed = stats?.observed ?: 0
@@ -1045,6 +1054,7 @@ internal fun LiteAveragesScreen(state: TraderUiState) {
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        SectionResultsSummary(state,viewModel)
         LiteCard {
             SectionTitle("Fixed performance", "Observed samples only · not broker P&L")
             Text(
