@@ -1943,6 +1943,9 @@ class TradingRepository @Inject constructor(
         return watches.size
     }
 
+    /** Read-only prior Working Range confirmations for Daily Top Five; no order API. */
+    internal fun dailyTopFiveRangeEvidence() = workingRangeRecommendationStore.confirmedResearchRows()
+
     /** Explicit operator read only. Reuses the shared inventory mutex/cache; never enrolls holdings or invokes orders. */
     suspend fun refreshPortfolioInventoryReadOnly():String {
         val token=ensureToken() ?: return "Authenticate Alpha first."

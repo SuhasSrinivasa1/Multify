@@ -58,6 +58,7 @@ class MultifyApp : Application(), Configuration.Provider {
         // Recurring research refresh: bounded off-hours NSE imports, local hourly market research.
         // This worker has its own hard per-request after-hours guard and never calls Groww.
         EquityEodRefreshScheduler.scheduleNext(this)
+        com.multify.traderpro.worker.DailyTopFiveScheduler.schedule(this)
         // Local-only nightly diagnostic/research backup. This worker makes no Groww or NSE requests.
         DailyDiagnosticBackupScheduler.scheduleNext(this)
         com.multify.traderpro.worker.IntradayDiagnosticCheckpointWorker.schedule(this)

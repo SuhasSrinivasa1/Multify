@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.TrendingUp
@@ -60,7 +61,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-internal enum class LitePage { FIXED, WORKING_RANGE, MANUAL, LARGE_CAP, SIX_MONTH_LOW, INSTITUTIONAL, PORTFOLIO, AVERAGES, SETTINGS, RESEARCH }
+internal enum class LitePage { FIXED, WORKING_RANGE, MANUAL, LARGE_CAP, SIX_MONTH_LOW, INSTITUTIONAL, PORTFOLIO, AVERAGES, DAILY_TOP_FIVE, SETTINGS, RESEARCH }
 private enum class LiteTone { POSITIVE, WARNING, NEGATIVE, INFO, NEUTRAL }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -113,6 +114,7 @@ fun FixedLiteApp(viewModel: TraderViewModel = hiltViewModel()) {
                                     LitePage.INSTITUTIONAL->"Market intelligence"
                                     LitePage.PORTFOLIO->"Portfolio"
                                     LitePage.AVERAGES->"Performance"
+                                    LitePage.DAILY_TOP_FIVE->"Daily Top 5"
                                     LitePage.SETTINGS->"Settings"
                                     LitePage.RESEARCH->"Research"
                                 },
@@ -131,6 +133,7 @@ fun FixedLiteApp(viewModel: TraderViewModel = hiltViewModel()) {
                                     LitePage.INSTITUTIONAL -> "Institutional & news intelligence"
                                     LitePage.PORTFOLIO -> "Portfolio profit ladder"
                                     LitePage.AVERAGES -> "Section results and Fixed benchmark"
+                                    LitePage.DAILY_TOP_FIVE -> "Locked 09:00–09:15 IST · research only"
                                     LitePage.SETTINGS -> "Accounts and controls"
                                     LitePage.RESEARCH -> "Phayra · research tools"
                                 },
@@ -143,7 +146,7 @@ fun FixedLiteApp(viewModel: TraderViewModel = hiltViewModel()) {
                         }
                     },
                     actions = {
-                        IconButton(onClick = { page = LitePage.AVERAGES }) { Icon(Icons.Default.Analytics, contentDescription = "Section results summary") }
+                        IconButton(onClick = { page = LitePage.DAILY_TOP_FIVE }) { Icon(Icons.Default.Star, contentDescription = "Daily Top 5") }
                         IconButton(onClick = { page = LitePage.SETTINGS }) {
                             Icon(Icons.Default.Settings, contentDescription = "Open settings")
                         }
@@ -172,6 +175,7 @@ fun FixedLiteApp(viewModel: TraderViewModel = hiltViewModel()) {
                 LitePage.INSTITUTIONAL -> InstitutionalResearchScreen(state,viewModel::refreshInstitutionalResearch,viewModel)
                 LitePage.PORTFOLIO -> PortfolioIntelligenceScreen(viewModel, state.dashboard?.positions.orEmpty(),state.equityResearch)
                 LitePage.AVERAGES -> LiteAveragesScreen(state,viewModel)
+                LitePage.DAILY_TOP_FIVE -> DailyTopFiveScreen(viewModel)
                 LitePage.SETTINGS -> LiteSettingsScreen(
                     state, viewModel,
                     onEnableRequested = { confirmEnable = it },

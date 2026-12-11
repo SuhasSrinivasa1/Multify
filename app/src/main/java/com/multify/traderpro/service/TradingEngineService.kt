@@ -49,6 +49,7 @@ class TradingEngineService : Service() {
     @Inject lateinit var repository: TradingRepository
     @Inject lateinit var portfolioShadow: com.multify.traderpro.data.repository.PortfolioShadowResearch
     @Inject lateinit var liveNews: com.multify.traderpro.data.repository.LiveNewsIntelligence
+    @Inject lateinit var dailyTopFive: com.multify.traderpro.data.repository.DailyTopFiveRepository
     @Inject lateinit var auditLogger: AuditLogger
     @Inject lateinit var recoveryGate: GrowwRecoveryGate
     @Inject lateinit var betaResearchGate: BetaResearchGate
@@ -239,6 +240,15 @@ class TradingEngineService : Service() {
             }
         }
         // V907_AUTOBUY_WAKE_OBSERVER_END
+        // Local research-only cycle. Separate from Fixed and position workers.
+        scope.launch(Dispatchers.IO.limitedParallelism(1)) {
+            while(isActive){
+                try { dailyTopFive.cycle() } catch(e:CancellationException){throw e}
+                catch(e:Exception){auditLogger.logAsync("DAILY_TOP_FIVE","CYCLE_FAILED",
+                    mapOf("type" to e.javaClass.simpleName,"no_orders" to true))}
+                delay(60_000L)
+            }
+        }
         startEngineLoop()
     }
 

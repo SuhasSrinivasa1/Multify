@@ -44,6 +44,7 @@ class DailyTopFiveRepository @Inject constructor(
     private val mutex=Mutex()
     private var lastCapture=0L
     private var lastEvaluate=0L
+    private var lastNewsAttempt=0L
     private fun now()=ZonedDateTime.now(P.india)
     private fun file(name:String)=File(dir,name)
     private fun <T> read(name:String,clazz:Class<T>):T?=runCatching {
@@ -83,6 +84,16 @@ class DailyTopFiveRepository @Inject constructor(
                 else->"Waiting for 09:00–09:15 IST; first observed session is learning only."
             })
     }
+    // Called by OS fallback only; the existing service collector remains primary.
+    // Shared LiveNewsIntelligence mutex prevents parallel exchange polling.
+    suspend fun backgroundCycle() {
+        val at=now()
+        if(!P.morning(at) && !NseEquitySessionCalendar.isOpen(at)){
+            try { liveNews.cycle() } catch(e:kotlinx.coroutines.CancellationException){throw e}
+            catch(e:Exception){audit.logAsync("DAILY_TOP_FIVE","NEWS_FALLBACK_FAILED",mapOf("type" to e.javaClass.simpleName))}
+        }
+        cycle()
+    }
     suspend fun cycle()=mutex.withLock {
         val at=now();val date=at.toLocalDate().toString()
         if(!prefs.contains("first_local_day"))prefs.edit().putString("first_local_day",date).commit()
@@ -94,7 +105,7 @@ class DailyTopFiveRepository @Inject constructor(
             val cap=read("capture.json",Capture::class.java)
             val cutoff=P.cutoff(at.toLocalDate())
             if(cap!=null && cap.session<date && cap.atMs<=cutoff &&
-                cutoff-cap.atMs<=2*60*60_000L && cap.eodDay==cap.session){
+                cutoff-cap.atMs<=30*60_000L && cap.eodDay==cap.session){
                 val learned=learning(date,cutoff)
                 val picks=P.rank(cap.candidates,learned.weights,cutoff)
                 val day=Day(date,cutoff,System.currentTimeMillis(),cap.session,
@@ -110,7 +121,7 @@ class DailyTopFiveRepository @Inject constructor(
         }
         val ms=System.currentTimeMillis()
         val preCutoff=at.toLocalTime()<LocalTime.of(9,0)
-        val off=EquityEodResearchRepository.afterHours(at)
+        val off=EquityEodResearchRepository.afterHours(at)||preCutoff
         // Local snapshots only, bounded cadence; do not run expensive EOD queries in active scanning.
         if(off && observed!=null && (ms-lastCapture>=15*60_000L ||
             (preCutoff && at.toLocalTime()>=LocalTime.of(8,45) && ms-lastCapture>=3*60_000L))){
@@ -169,7 +180,7 @@ class DailyTopFiveRepository @Inject constructor(
             val window=InstitutionalHistoryPolicy.window(verified,"COMBINED",side,"ALL",5,null,20)
             for(r in window.rows)if(abs(r.net)>0)
                 add(r.symbol,"institutional",if(side=="BUY").7 else -.7,
-                    "Disclosed net "+r.net+" INR; FII/DII categories are partial")
+                    "Disclosed net "+r.net+" INR; matched FII side "+r.fiiSide+", DII side "+r.diiSide)
         }
         val headlines=news.recent(Int.MAX_VALUE).filter{it.publishedAtMs in start..time &&
             it.firstSeenAtMs in start..time && it.symbol.isNotBlank() && !it.symbol.startsWith("BSE:")}
