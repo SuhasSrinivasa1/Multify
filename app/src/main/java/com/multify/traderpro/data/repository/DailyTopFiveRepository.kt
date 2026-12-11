@@ -112,7 +112,7 @@ class DailyTopFiveRepository @Inject constructor(
         if(P.morning(at)&&read(dayName(date),Day::class.java)==null && !file(dayName(date)).exists()){
             val cap=read("capture.json",Capture::class.java)
             val cutoff=P.cutoff(at.toLocalDate())
-            if(cap!=null && cap.session<date && cap.atMs<=cutoff &&
+            if(cap!=null && cap.session==P.previousRegularSessionDate(at.toLocalDate()).toString() && cap.atMs<=cutoff &&
                 cutoff-cap.atMs<=30*60_000L && cap.eodDay==cap.session){
                 val learned=learning(date,cutoff)
                 val candidates=withCutoffNews(cap,cutoff)

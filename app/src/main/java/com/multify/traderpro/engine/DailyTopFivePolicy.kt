@@ -24,6 +24,11 @@ object DailyTopFivePolicy {
     fun regularSessionDate(date:LocalDate):Boolean =
         date.dayOfWeek!=java.time.DayOfWeek.SATURDAY && date.dayOfWeek!=java.time.DayOfWeek.SUNDAY &&
             date!=LocalDate.of(2026,12,25)
+    fun previousRegularSessionDate(day:LocalDate):LocalDate {
+        var prior=day.minusDays(1)
+        while(!regularSessionDate(prior))prior=prior.minusDays(1)
+        return prior
+    }
     fun morning(at:ZonedDateTime):Boolean {
         val n=at.withZoneSameInstant(india)
         return NseEquitySessionCalendar.isPreOpenAuctionWindow(n) &&
