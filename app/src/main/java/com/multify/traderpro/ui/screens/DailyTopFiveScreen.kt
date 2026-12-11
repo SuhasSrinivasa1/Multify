@@ -19,6 +19,18 @@ import kotlinx.coroutines.delay
 internal fun DailyTopFiveScreen(vm:TraderViewModel){
     var view by remember{mutableStateOf<DailyTopFiveRepository.View?>(null)}
     LaunchedEffect(Unit){while(true){view=vm.dailyTopFiveSnapshot();delay(30_000L)}}
+    var report by remember{mutableStateOf<com.multify.traderpro.data.repository.IntelligencePreviewRepository.Report?>(null)}
+    var loading by remember{mutableStateOf(false)}
+    var requested by remember{mutableIntStateOf(0)}
+    LaunchedEffect(requested){
+        if(requested>0){
+            loading=true
+            try{report=vm.intelligenceReport()}
+            catch(e:kotlinx.coroutines.CancellationException){throw e}
+            catch(e:Exception){report=com.multify.traderpro.data.repository.IntelligencePreviewRepository.Report(listOf("Research report unavailable: "+e.javaClass.simpleName),0)}
+            finally{loading=false}
+        }
+    }
     val v=view
     val day=v?.day
     val formatter=DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.of("Asia/Kolkata"))
@@ -34,6 +46,15 @@ internal fun DailyTopFiveScreen(vm:TraderViewModel){
                 Text("Long slots filled: "+day.picks.count{it.side==1}+"/3 · bearish: "+day.picks.count{it.side==-1}+"/2")
                 if(day.picks.size<5)Text("Unfilled slots: "+(5-day.picks.size)+" · insufficient qualifying evidence")
             }
+        }
+        item {
+            OutlinedButton(onClick={requested++},enabled=!loading){Text(if(loading)"Reading local evidence…" else "Intelligence research preview")}
+            report?.let{r->Card(Modifier.fillMaxWidth()){
+                Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
+                    for(line in r.lines)Text(line,style=MaterialTheme.typography.bodySmall)
+                    Text("Report elapsed: "+r.elapsedMs+" ms",style=MaterialTheme.typography.labelSmall)
+                }
+            }}
         }
         items(day?.picks.orEmpty(),key={it.symbol}){pick->
             val result=v?.outcomes?.get(pick.symbol)
