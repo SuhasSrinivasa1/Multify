@@ -491,6 +491,11 @@ class WorkingRangeRecommendationStore(context: Context) {
             .map { it.dto.copy(firstQualifiedPrice = it.firstQualifiedPrice) }
     }
 
+    /** Snapshot for independent sampled outcome export; never restores or authorizes orders. */
+    fun confirmedResearchRows(): List<WorkingRangeRecommendationDto> = synchronized(lock) {
+        rows.asSequence().filter { it.dto.confirmedAtMs > 0L }.map { it.dto }.toList()
+    }
+
     fun export(): Map<String, Any?> {
         runCatching { queue.submit {}.get(5, TimeUnit.SECONDS) }
         return synchronized(lock) {
