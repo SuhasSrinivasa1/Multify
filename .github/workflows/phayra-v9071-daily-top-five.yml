@@ -33,7 +33,7 @@ jobs:
           changed=set(subprocess.check_output(["git","diff","--name-only",base,"HEAD"],text=True).splitlines())
           extra=changed-allowed
           extra={p for p in extra if not (p.startswith("docs/learning/") or
-              p in {".github/PULL_REQUEST_TEMPLATE.md",".github/workflows/phayra-learning-gate.yml",
+              p in {"AGENTS.md",".github/PULL_REQUEST_TEMPLATE.md",".github/workflows/phayra-learning-gate.yml",
                     "scripts/verify_learning_gate.py"} or
               p.startswith("tools/working-range-replay-2026-12-11/"))}
           assert not extra, "Unexpected non-learning change: "+str(extra)
@@ -44,6 +44,8 @@ jobs:
           assert pathlib.Path(path).read_text()==expected
           print("All existing production policy files unchanged; TradingRepository has only a read-only accessor")
           PY
+      - name: Verify exact strategy source lock before build
+        run: python3 docs/learning/strategy-lock/verify.py
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
