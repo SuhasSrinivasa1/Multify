@@ -56,7 +56,7 @@ jobs:
           python -m pip install openpyxl==3.1.5
           python tools/fetch_amfi_market_cap.py --output app/src/main/assets/amfi_market_cap_categories.csv --metadata build/amfi-market-cap-source.txt
       - name: Android regression suite
-        run: gradle --no-daemon :app:testDebugUnitTest
+        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
       - name: Verify test results
         run: |
           python - <<'PY'
@@ -68,3 +68,25 @@ jobs:
               assert any(name in x.attrib.get("name","") for x in rows),name
           print("Android tests passed",sum(int(x.attrib.get("tests",0)) for x in rows))
           PY
+
+      - name: Verify APK identity and signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/daily-delivery
+          apk="app/build/outputs/apk/debug/app-debug.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk" > build/daily-delivery/signer.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" > build/daily-delivery/package.txt
+          grep -F "name='com.multify.traderpro.vivoy73final.v9071dailytest'" build/daily-delivery/package.txt
+          grep -F "versionCode='9071'" build/daily-delivery/package.txt
+          grep -F "versionName='9.0.71-daily-top-five-TEST-debug'" build/daily-delivery/package.txt
+          cp "$apk" build/daily-delivery/Phayra-v9.0.71-Daily-Top-5-TEST.apk
+          (cd build/daily-delivery && sha256sum Phayra-v9.0.71-Daily-Top-5-TEST.apk > SHA256.txt)
+          cp docs/DAILY-TOP-FIVE-V1.md build/daily-delivery/
+          printf '%s\n' 'Research TEST only. Keep AutoBuy OFF. Do not run two authenticated trading engines concurrently. Existing P0-P2 acceptance backlog remains open.' > build/daily-delivery/INSTALLATION-WARNING.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Phayra-v9.0.71-Daily-Top-5-TEST
+          path: build/daily-delivery/
+          if-no-files-found: error
+          retention-days: 14
