@@ -46,6 +46,8 @@ jobs:
           PY
       - name: Verify exact strategy source lock before build
         run: python3 docs/learning/strategy-lock/verify.py
+      - name: Verify permanent governance before build
+        run: python3 -B docs/learning/governance/verify.py
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

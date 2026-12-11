@@ -47,3 +47,7 @@ Read HISTORICAL_ENGINEERING_LEARNINGS.md for the durable findings from the v6.9â
 ## Exact strategy source freeze
 
 Before any edit or build read [strategy-lock/README.md](strategy-lock/README.md), verify the pinned source with `python docs/learning/strategy-lock/verify.py`, and record the result. Do not regenerate the manifest to hide a change. The full Git snapshot and exact file fingerprints preserve the current implementation, including source conflicts requiring separate owner review.
+
+## Permanent governance framework
+
+Read [governance/README.md](governance/README.md) and its constitution, issue register, APK identity register, safety contract, factor dictionary, architecture, source registry, benchmark champions, release scorecard, migration and recovery manuals before each change. Run python -B docs/learning/governance/verify.py as well as the existing learning and strategy-lock checks. Formal validated champions are distinct from in-sample research leaders and remain unassigned without matched evidence.
