@@ -25,3 +25,6 @@ jobs:
         env:
           GITHUB_BASE_REF: ${{ github.base_ref || (startsWith(github.ref_name, 'v9072-project-learning-benchmark-') && 'v9071-daily-top-five-research-20261211') || '' }}
         run: python scripts/verify_learning_gate.py
+      - name: Run deterministic Working Range replay tests
+        run: python -m unittest -v
+        working-directory: tools/working-range-replay-2026-12-11
