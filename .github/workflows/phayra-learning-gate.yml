@@ -1,0 +1,27 @@
+name: Phayra permanent learning and benchmark gate
+on:
+  push:
+    branches:
+      - main
+      - "v907*"
+  pull_request:
+    branches:
+      - main
+      - "v907*"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  learning-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Enforce learning corpus, no-repeat register and benchmark
+        env:
+          GITHUB_BASE_REF: ${{ github.base_ref || (startsWith(github.ref_name, 'v9072-project-learning-benchmark-') && 'v9071-daily-top-five-research-20261211') || '' }}
+        run: python scripts/verify_learning_gate.py

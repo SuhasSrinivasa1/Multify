@@ -1,0 +1,209 @@
+# Multify Dynamic Timeframe Architecture
+
+**I like your idea of using 15-minute candles in the morning and five-minute candles later. But I would make it more intelligent than switching at exactly 9:45 AM.**
+
+My recommendation is a **dual-timeframe architecture with an adaptive timing layer**.
+
+The 15-minute strategy would remain our trusted Fixed foundation. Five-minute candles would help us investigate whether a stock is accelerating, consolidating, or approaching exhaustion—and whether an earlier entry would have been better.
+
+## 1. Why I wouldn't simply replace 15-minute candles with five-minute candles
+
+In v8.3.23, the Fixed engine calculates RSI, EMA, ATR, VWAP, volume and candle structure using its 15-minute candle data.
+
+Changing that input directly to five-minute candles changes the meaning of those indicators:
+
+| Indicator | 15-minute candles | Five-minute candles |
+|---|---|---|
+| RSI 14 | Roughly 210 minutes of bars | Roughly 70 minutes |
+| EMA 20 | 20 bars covering 300 minutes | 20 bars covering 100 minutes |
+| ATR 14 | Longer-period volatility | Shorter-period volatility |
+| VWAP | Uses the day's completed 15-minute bars | Can update every completed five-minute bar |
+| Price structure | More stable, slower | Faster, noisier |
+
+The same stock could qualify as PRIMARY using 15-minute candles but fail using five-minute candles, or vice versa.
+
+That would change Fixed's actual selection criteria—not merely improve its timing.
+
+**The better architecture is to preserve the 15-minute Fixed decision and develop a separate five-minute intelligence layer before allowing either to influence trading.**
+
+## 2. My proposed architecture
+
+<box border radius="xl" padding={3} gap={2}>
+  <box background="surface-secondary" radius="lg" padding={3} align="center" gap={1}>
+    <text weight="medium">NSE market-wide scan</text>
+    <text size="xs" color="secondary">Every ~90 seconds · existing Alpha/Beta pipeline</text>
+  </box>
+  <row justify="center">
+    <icon name="arrow-down" color="tertiary"/>
+  </row>
+  <grid columns={2} gap={2}>
+    <grid-item>
+      <box border radius="lg" padding={3} gap={2} height="100%">
+        <row align="center" gap={2}>
+          <icon name="shield-check" color="success"/>
+          **15-minute Fixed**
+        </row>
+        <text size="xs">Existing 40 factors, trend, VWAP, liquidity, PRIMARY confirmation and execution eligibility</text>
+        <badge>Production authority</badge>
+      </box>
+    </grid-item>
+    <grid-item>
+      <box border radius="lg" padding={3} gap={2} height="100%">
+        <row align="center" gap={2}>
+          <icon name="activity" color="info"/>
+          **Five-minute intelligence**
+        </row>
+        <text size="xs">Short-term momentum, volume acceleration, breakout age, RSI slope and exhaustion</text>
+        <text color="secondary" size="xs">Shadow research only</text>
+      </box>
+    </grid-item>
+  </grid>
+  <row justify="center">
+    <icon name="arrow-down" color="tertiary"/>
+  </row>
+  <box border radius="lg" padding={3} align="center" gap={1}>
+    **Adaptive timeframe controller**
+
+    <text color="secondary" size="xs" textAlign="center">Considers time of day, trend maturity, volatility, momentum and data freshness. Labels opportunities without modifying Fixed decisions.</text>
+  </box>
+  <row justify="center">
+    <icon name="arrow-down" color="tertiary"/>
+  </row>
+  <grid columns={3} gap={2}>
+    {#each [{name:"EARLY WATCH",note:"5m leads; 15m pending"},{name:"CONTINUATION",note:"15m confirmed; 5m strong"},{name:"EXHAUSTION",note:"15m confirmed; 5m weakening"}] as item}
+      <grid-item>
+        <box background="surface-secondary" radius="lg" padding={2} align="center" gap={1} height="100%">
+          <text weight="medium" size="2xs" textAlign="center">{item.name}</text>
+          <text color="secondary" size="2xs" textAlign="center">{item.note}</text>
+        </box>
+      </grid-item>
+    {/each}
+  </grid>
+  <caption>Initially, all three labels are diagnostics. Only the original Fixed engine can authorize a production BUY.</caption>
+</box>
+
+## 3. How the system should behave during the trading day
+
+Rather than one universal switch, I would use this starting schedule for the research engine.
+
+| Time (IST) | Fixed production | Adaptive research behaviour |
+|---|---|---|
+| **9:15–9:30** | Existing 15m requirements remain | Analyze completed 5m bars for early-watch opportunities |
+| **9:30–9:45** | 15m remains authoritative | Establish opening trend and compare 5m momentum |
+| **9:45–11:30** | 15m remains authoritative | Aggressively study whether 5m identifies earlier continuation or exhaustion |
+| **11:30–2:30** | 15m remains authoritative | Choose 5m research priority based on volume, volatility and trend age |
+| **2:30–3:30** | Existing Fixed trading-session restrictions | Study late-entry reversals; no new eligibility override |
+
+The 9:45 transition is a sensible experimental boundary because two regular 15-minute bars will have completed by then. NSE's regular equity session begins at 9:15 AM. <Cite ref="turn333683search3"/>
+
+But the adaptive controller should eventually become **stock-specific**, not merely clock-based.
+
+For example, at 10:15 AM, one stock might have an established 15-minute uptrend and newly accelerating five-minute volume. Another might be up 12% with an RSI above 90 and decelerating five-minute momentum.
+
+They should not receive the same short-term assessment simply because the clock shows 10:15.
+
+## 4. What should trigger a five-minute signal?
+
+Here is how I would initially classify candidates.
+
+| Pattern | 15m evidence | 5m evidence | Research interpretation |
+|---|---|---|---|
+| Early acceleration | Not yet PRIMARY | Rising highs/lows, increasing relative volume | Potential early-watch stock |
+| Healthy continuation | PRIMARY | Positive momentum, stable spread, sustained volume | Potentially timely entry |
+| Exhausted momentum | PRIMARY | Price stretched above VWAP, weakening RSI/momentum | Potential late-entry warning |
+| Conflicting trend | PRIMARY | Repeated lower highs or weak volume | Examine false-breakout risk |
+| Noisy market | Any | Wide spreads, unstable volume or incomplete candles | Prefer 15m reference; suppress 5m conclusions |
+
+I would not rely on a single RSI threshold or two green candles. Those are too easy to fit to the small historical sample.
+
+The important interaction is between **trend direction, trend age, acceleration, trading participation and price extension**.
+
+## 5. The data architecture matters as much as the strategy
+
+Groww supports actual five-minute and 15-minute historical OHLCV candles through its candle-data API. <Cite ref="turn333683search7"/> That makes a real paired experiment feasible.
+
+However, fetching five-minute history for the entire NSE universe every 90 seconds would be unnecessarily expensive, especially given the API cooldowns we observed.
+
+I would implement a shared candle service with these safeguards:
+
+- Keep separate, timestamp-validated 5m and 15m candle caches per symbol and broker account.
+- Fetch 5m history for a **small, representative research sample** of recently evaluated PRIMARY, near-PRIMARY and rejected candidates. This avoids studying winners alone.
+- Refresh completed candles only when a new five-minute bar is available, not on every 90-second scan.
+- Compare each set of three completed 5m candles with the corresponding 15m bar, checking timestamps, volume and OHLC consistency.
+- Give order protection and official full-market scans priority. If broker data is missing, late or rate-limited, skip the research calculation.
+
+That lets the five-minute model learn about early entries without destabilizing the existing pipeline.
+
+## 6. How I would determine which architecture actually wins
+
+I would compare four versions simultaneously using the same timestamped candidate population.
+
+| Challenger | Logic | Production trading |
+|---|---|---|
+| **A — Fixed baseline** | Existing 15m model | Existing Fixed only |
+| **B — Hybrid** | 15m qualification, 5m timing assessment | Shadow |
+| **C — Scheduled switch** | 15m before 9:45, 5m afterward | Shadow |
+| **D — Adaptive** | Time, momentum and volatility determine which timeframe receives research priority | Shadow |
+
+For every candidate, we would record the first qualifying timestamp, hypothetical entry price, price at actual notification, maximum favourable and adverse movements, and target attainment within 15, 20, 30 and 60 minutes.
+
+We must also compare **net simulated returns after charges and slippage**, not just percentage target hits.
+
+Most importantly, I would judge B, C and D against A on the same trading days, using held-out sessions rather than choosing whichever conditions look best retrospectively.
+
+The historical logs currently have too few true paired 5m/15m evaluations to declare a winner.
+
+## 7. When should the dynamic strategy be allowed to trade?
+
+I would use three stages.
+
+<box gap={3}>
+  <row align="start" gap={3}>
+    <box background="surface-secondary" radius="lg" size="36px" align="center" justify="center">
+      <icon name="flask-conical"/>
+    </box>
+    <box flex="1" gap={1}>
+      **Stage 1 — Shadow experiment**
+
+      Run the four comparisons using existing Fixed scans and bounded additional candle requests. No changes to the official BUY recommendation.
+    </box>
+  </row>
+  <divider color="subtle"/>
+  <row align="start" gap={3}>
+    <box background="surface-secondary" radius="lg" size="36px" align="center" justify="center">
+      <icon name="bar-chart-3"/>
+    </box>
+    <box flex="1" gap={1}>
+      **Stage 2 — Prove improvement**
+
+      Evaluate multiple independent market sessions, preferably several weeks of data. Require consistent improvement in target attainment, net returns and downside, with no unacceptable API or latency degradation.
+    </box>
+  </row>
+  <divider color="subtle"/>
+  <row align="start" gap={3}>
+    <box background="surface-secondary" radius="lg" size="36px" align="center" justify="center">
+      <icon name="shield-check"/>
+    </box>
+    <box flex="1" gap={1}>
+      **Stage 3 — Optional separate strategy**
+
+      If proven, introduce an independently enabled Adaptive strategy. Fixed remains unchanged. Any use of five-minute signals to approve, reject, delay or accelerate live BUYs must be treated as a new trading rule requiring explicit approval and separate safety validation.
+    </box>
+  </row>
+</box>
+
+## My recommendation
+
+I would **not implement a direct 15m-to-5m production switch at 9:45** yet.
+
+I would implement the *15m + 5m adaptive shadow architecture* first, making the 9:45 switch one of the challenger models. That tests your exact hypothesis without risking our Fixed strategy.
+
+And I would give special attention to the **9:15–9:30 opening window**, because that is where v8.3.16 had its strongest observed results. Switching to 5m only after 9:45 would not recover those opportunities.
+
+The goal is to answer three questions with evidence:
+
+**Can five-minute candles identify the same winners earlier? Can they warn us before momentum reverses? And do those benefits outweigh the additional false signals and API workload?**
+
+That is the architecture I would build next. It gives us a controlled way to improve timing while preserving the Fixed baseline, rather than repeatedly changing the main trading engine and hoping the next version performs better.
+
+No APK or source code has been modified in this response.

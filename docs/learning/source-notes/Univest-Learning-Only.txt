@@ -1,0 +1,39 @@
+## Multify Auto BUY/SELL — Update status
+
+I’ve verified the common trailing-stop code and identified the changes needed for parallel Multify buying. **I could not complete the APK build:** the repository operation required to create a new release branch was blocked, so no updated APK has been produced or tested. I don't want to give you v7.9.38 and incorrectly claim that its SELL issue is fixed.
+
+### Confirmed findings
+
+| Area | Finding | Required correction |
+|---|---|---|
+| Multify parallel BUYs | A global BUY mutex serializes order placement | Use per-symbol order coordination and synchronized cash reservations |
+| Protection after BUY | GTT creation is deferred to the position monitor | Attempt and verify protection immediately after confirmed fill |
+| Shared SELL logic | Multify, Fixed and Forecast already use the same trailing policy | Preserve and test across all sources |
+| Failed GTT | Monitoring can continue without verified server protection | Critical alert, retry and prevent additional unprotected exposure |
+| Multiple simultaneous BUYs | A shared Boolean tracks critical trading activity | Use a concurrency-safe active-operation counter |
+| Duplicate SELL prevention | Broker-order reconciliation checks already exist | Preserve them and add failure-path tests |
+
+### Trailing-stop logic to preserve
+
+<box border radius="lg" padding={3} gap={2}>
+  <text color="secondary" size="xs" weight="medium">ILLUSTRATIVE — ₹1,000 BUY PRICE</text>
+  <table>
+    <table-row><table-cell>Initial hard stop</table-cell><table-cell align="end">₹980</table-cell></table-row>
+    <table-row><table-cell>Price reaches ₹1,005.50</table-cell><table-cell align="end">Stop rises to ₹1,005</table-cell></table-row>
+    <table-row><table-cell>Price reaches ₹1,006.50</table-cell><table-cell align="end">Stop rises to ₹1,006</table-cell></table-row>
+    <table-row><table-cell>Price reaches ₹1,007.50</table-cell><table-cell align="end">Stop rises to ₹1,007</table-cell></table-row>
+  </table>
+  <caption>The stop only moves upward. Actual execution may differ from the trigger price because of slippage or broker behavior.</caption>
+</box>
+
+### Parallel buying requirements
+
+Multify should be capable of accepting every valid, distinct-stock notification without an arbitrary daily recommendation cap. However, actual orders must remain subject to available cash, broker limits, duplicate-order protection and verified SELL protection.
+
+A BUY for stock A should not prevent stock B from being evaluated. But an unprotected fill must receive priority over opening additional exposure.
+
+**My recommendation remains to disable new automatic BUYs until this correction has been implemented and verified.** Check any existing position and active protective GTT directly in Groww.
+
+The previous stable-signing-key issue also remains unresolved, so even a future successful debug build would not automatically be a safe in-place upgrade.
+
+I haven't changed Fixed's 15-minute scoring or trailing percentages, and I haven't made any new broker trades.

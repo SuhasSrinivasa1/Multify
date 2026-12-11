@@ -1,0 +1,136 @@
+# Fixed engine review — before the next build
+
+**I agree with your proposed architecture: Fixed should be a version-locked strategy, while Forecast remains the experimental, adaptive engine.**
+
+After comparing the available logs and the actual source versions, I found something important: **we changed more of Fixed than just an entry filter.** That should be corrected in the next build.
+
+## 1. Which Fixed version produced the best observed results?
+
+Among the available logs, **v7.9.17 is the strongest verified baseline for recommendation count and +0.5%/+1.0% price-movement completion.**
+
+<box gap={2}>
+  <grid columns={3} gap={2}>
+    <grid-item>
+      <box border radius="lg" padding={3} gap={1}>
+        <text color="secondary" size="xs">Published Fixed calls</text>
+        <title size="2xl" tabularNums>19</title>
+      </box>
+    </grid-item>
+    <grid-item>
+      <box border radius="lg" padding={3} gap={1}>
+        <text color="secondary" size="xs">Reached +0.5%</text>
+        <title size="2xl" tabularNums>10</title>
+        <caption>52.6%</caption>
+      </box>
+    </grid-item>
+    <grid-item>
+      <box border radius="lg" padding={3} gap={1}>
+        <text color="secondary" size="xs">Reached +1.0%</text>
+        <title size="2xl" tabularNums>9</title>
+        <caption>47.4%</caption>
+      </box>
+    </grid-item>
+  </grid>
+  <caption>Source: v7.9.17 Fixed recommendation records, October 30, 2026, 11:15 AM export. These are recorded maximum favourable price movements, not realised net trading profits.</caption>
+</box>
+
+Nine recommendations were marked `TARGET_HIT`, but 11 of the 19 also recorded an adverse movement of at least 2%. We do not know from these summary records whether the favourable or adverse movement occurred first.
+
+So v7.9.17 is the appropriate **restore candidate**, but not proof of a 52.6% profitable-trade rate.
+
+## 2. What precisely changed after v7.9.17?
+
+The source comparison reveals three facts:
+
+| Fixed component | v7.9.17 | v7.9.26 |
+|---|---|---|
+| Original strategy scoring | Present | Largely retained |
+| Added entry-safety veto | Absent | Present |
+| PRIMARY repeat confirmation | Present | **Unchanged** |
+| VWAP/opening-range feature construction | Original implementation | Modified to use current-session candles |
+| Spread and timestamp handling | Original implementation | Modified |
+| Quality publication decision | PRIMARY eligible after original checks | Also requires the new entry-safety verdict |
+
+I need to correct something from our previous discussion: **repeated confirmation was already present in v7.9.17.** It was not newly introduced in v7.9.18.
+
+The major new reason for zero publications was the entry-safety overlay. However, changes to feature construction also mean the underlying Fixed inputs are no longer exactly those of v7.9.17.
+
+**For an authentic restoration, I recommend recovering the complete v7.9.17 Fixed scoring, feature construction and quality/publication implementation—not merely disabling one rejection rule.**
+
+That also restores some older data-handling behaviour, so this needs regression testing before live trading. The purpose of Fixed immutability is reproducibility, not an assertion that its earlier signals are risk-free.
+
+## 3. Has Fixed become slower?
+
+The latest available market-hours logs are from v7.9.23 on October 30. There is not yet a post-installation v7.9.26 scan log.
+
+<box gap={2}>
+  <text weight="medium">Completed Fixed scan duration</text>
+  <Chart content={{"chartType":"bar","xKey":"version","series":[{"dataKey":"median","label":"Median scan","valueSuffix":" sec"},{"dataKey":"p90","label":"90th percentile","valueSuffix":" sec"}],"yAxisMin":0,"data":[{"version":"v7.9.17","median":90.2,"p90":99.1},{"version":"v7.9.19","median":86.4,"p90":89.2},{"version":"v7.9.23 day-end","median":90.8,"p90":153.3}]}}/>
+  <caption>Same October 30 trading day; 29, 23 and 16 completed scans respectively. Different market conditions and API availability limit direct comparison.</caption>
+</box>
+
+The median speed did not deteriorate dramatically, but the **slowest scans became much worse**. v7.9.23 reached 216.9 seconds on its slowest completed scan, and broker cooldowns also prevented other scans from running.
+
+There is a further concern in the newly installed v7.9.26 source.
+
+Its Alpha LTP throttle limits the endpoint to **40 requests per minute with a minimum 1.2-second gap**. Fixed divides approximately 2,620 NSE symbols into 53 batches of up to 50 stocks.
+
+Under that policy, a complete discovery sweep has an estimated pacing floor of approximately **74 seconds**, before accounting for additional network latency. Detailed stock evaluations previously took about another 64 seconds.
+
+That means v7.9.26 **could be slower than v7.9.17**, although we cannot measure the actual effect without a v7.9.26 live scan log.
+
+My recommendation is to optimise the market-data transport and broker scheduling separately from the Fixed decision algorithm. The objective should be reliable scans without 429 errors, while keeping the original strategy inputs and ranking reproducible.
+
+## 4. Are Fixed candles currently 15 minutes or 5 minutes?
+
+**Fixed is already using 5-minute candles.** Both the older v7.9.17 logs and the v7.9.26 source confirm this.
+
+The code explicitly requests `candleInterval = "5minute"` and builds Fixed features with a five-minute interval.
+
+The presence of a 15-minute opening range (`ORB15`) does **not** mean the engine requests 15-minute candles. It is a 15-minute opening-range indicator constructed using the five-minute series.
+
+Therefore, **we should not make a 15-to-5-minute change: that is already the configuration.**
+
+## 5. Could Groww handle one-minute candles?
+
+**Yes.**
+
+Groww's current official historical-candle API supports `1minute`, `2minute`, `3minute`, `5minute` and `15minute`, among other intervals. <Cite refs={["turn473185search2","turn473185search4"]}/>
+
+There is also evidence from your logs that the app was successfully obtaining historical data:
+
+| October 30 Beta historical API | Count |
+|---|---:|
+| Successful requests | 469 |
+| Failed requests | 5 |
+| Recorded historical HTTP 429 responses | 3 |
+
+Forecast explicitly requested one-minute historical candles, and its evaluations successfully produced research observations from that data.
+
+This demonstrates that one-minute candles are usable. It does **not** establish that every request will succeed or that Fetching 1-minute candles for Fixed would improve its performance.
+
+My preference is:
+
+**Fixed: 5-minute candles, permanently. Forecast: 1-minute candles for early-entry analysis, with five-minute confirmation.**
+
+That provides Forecast with room to improve timing without changing the Fixed baseline.
+
+## 6. My proposed permanent architecture
+
+| Section | Decision |
+|---|---|
+| Fixed baseline | Restore the complete verified v7.9.17 selection behaviour |
+| Fixed 40-factor model | Lock permanently |
+| Fixed candle interval | Five minutes |
+| Fixed publication and target rules | Restore and freeze with the baseline |
+| Fixed speed | Optimise network scheduling only, benchmark separately |
+| Forecast | Continue adapting and learning |
+| Forecast candle interval | One-minute analysis, five-minute context |
+| Multify fast BUY | Keep unchanged |
+| SELL, GTT, hard stop and cost protections | Keep unchanged |
+
+The next source lock should compare Fixed selection code **byte-for-byte against the chosen v7.9.17 baseline**, rather than against v7.9.18, which already includes the unwanted changes. That will prevent future releases from accidentally restoring the restriction.
+
+**Bottom line:** v7.9.17 is the best-supported restoration candidate in the evidence available. Fixed was already using five-minute candles, Groww supports one-minute candles, and the latest installed version has a potential scan-speed bottleneck that needs measurement.
+
+I have **not changed the repository or generated a new APK in this review**, as you asked to examine these questions first. The proposed next build should restore Fixed from the verified baseline while leaving Forecast and the established trading protections intact.

@@ -1,0 +1,130 @@
+# Multify Fixed — v8.3.4 baseline audit
+
+The first important result is that **the 107 historical Multify reference calls have not disappeared or changed in the available logs**.
+
+I checked all six uploaded diagnostic exports from v8.3.9 and v8.3.11. Every export contains:
+
+- The same 107 frozen historical reference records.
+- The same Fixed snapshot identifier: `FIXED-V741-20261021-190239-FINAL`.
+- Identical reference-record content across all six exports.
+
+These are 107 historical Multify calls used in the reference baseline, **not a restriction to scanning 107 NSE stocks**. The frozen target calibration remains 1.1161043%.
+
+A second important distinction: preserving Fixed's selection formula is not the same as preserving every behavior of v8.3.4. BUY execution guards, broker scheduling, cooldowns and recovery handling have changed. Those changes require separate verification.
+
+## Confirmed baseline preservation
+
+I compared the actual GitHub source at v8.3.4, v8.3.9, v8.3.11 and the delivered v8.3.13.
+
+| Fixed component | Result |
+|---|---|
+| 40-factor selection engine | Identical |
+| Market discovery ranking policy | Identical |
+| PRIMARY quality and filtering policy | Identical |
+| Original 107-call reference contract | Identical |
+| Fixed snapshot storage logic | Identical |
+| Recommendation event storage | Identical |
+| Entry liquidity and price-extension rules | Identical |
+| Hard-stop calculation | Identical |
+| Profitable trailing-stop calculation | Identical |
+
+The live v8.3.9 and v8.3.11 records also agree on the frozen snapshot checksum and target calibration.
+
+**One issue needs attention:** the v8.3.13 Settings screen describes a −2% hard-loss floor, but the underlying `HardStopLossPolicy` still calculates −5%. The runtime integrity logs also report −5%.
+
+That is a user-interface discrepancy, not evidence that the stop changed between these versions. I would correct the displayed description to match the verified policy rather than silently change the trading calculation.
+
+## Major change discovered: two different v8.3.13 implementations
+
+The available release packages contain **different v8.3.13 source versions using the same Android version code, 8394**. This needs resolving before calling any build final production.
+
+| Build lineage | Key difference |
+|---|---|
+| v8.3.13 based on **v8.3.11** (the APK delivered in this conversation) | Shared Alpha/Beta API coordinator; no new late-entry selection veto |
+| Alternative v8.3.13 based on **v8.3.12** | Different API budgeting and targeted missing-symbol retries; also inherits a new anti-chase BUY restriction |
+
+The v8.3.12 anti-chase rule blocks execution when four price-extension conditions coincide, including proximity to a multi-day high and substantial ATR extension.
+
+Although that rule does not change the frozen scoring model, **it changes which Fixed recommendations can actually be bought**. That is a material execution-filter change compared with v8.3.4.
+
+For your requirement, I would retain the v8.3.4 Fixed eligibility behavior and keep such experimental entry filters observational only. We should also use one unique version code and one authoritative source commit per release.
+
+## Performance comparison — what the logs prove
+
+I analysed the latest cumulative diagnostic export for each installed version, rather than counting overlapping log exports multiple times.
+
+| Measurement | v8.3.9 | v8.3.11 |
+|---|---:|---:|
+| Completed Fixed scans | 27 | 26 |
+| Median scan duration | 26.0 sec | 34.8 sec |
+| 90th-percentile duration | 94.0 sec | 62.3 sec |
+| Slowest completed scan | 204.0 sec | 112.1 sec |
+| Median scan-start spacing | 90.9 sec | 90.6 sec |
+| Median API permit waiting per scan | 16.5 sec | 27.6 sec |
+| NSE price coverage | 92.1% | 92.1% |
+| Alpha HTTP 429 events | 5 | 2 |
+| Beta HTTP 429 events | Recorded | 2 |
+
+<caption>Different periods on November 9, not controlled identical-market benchmarks. A raw v8.3.4 live diagnostic export was not available, and there are no v8.3.13 live-session logs yet.</caption>
+
+The finding is mixed. **The worst scan delays improved in v8.3.11, but the typical scan became slower.** Therefore, we have not established a consistent performance improvement.
+
+The roughly 90-second scan cadence remains in place. However, v8.3.13 adds a new shared Alpha/Beta rate limiter, so compilation alone does not establish that scans will be faster.
+
+## The remaining problems I would address
+
+| Priority | Issue still outstanding | Required correction |
+|---|---|---|
+| P0 | Conflicting v8.3.13 release builds | Consolidate into one authoritative source and release identifier |
+| P0 | Shared admission can consume an account-level request permit before the shared permit is granted | Prevent unused quota reservations and avoid needless throttling |
+| P0 | No end-to-end Fixed BUY and protective GTT validation on v8.3.13 | Test broker acknowledgement, actual fill and confirmed GTT |
+| P0 | Actual −5% hard stop displayed as −2% | Correct the UI; preserve the frozen trading formula |
+| P1 | Failed sweeps can cause previously successful batches to be requested again | Add safe, timestamp-validated partial-sweep reuse |
+| P1 | Approximately 208–210 NSE symbols lack valid prices despite successful batch sweeps | Classify missing symbols before introducing targeted retries |
+| P1 | New shared cooldown governor has no dedicated concurrency/stress tests | Test simultaneous Alpha/Beta requests, 429 bursts and half-open recovery |
+| P1 | Separate-stock BUYs still share a global execution lock | Benchmark and improve queue latency without removing ownership or protection safeguards |
+
+A particularly important finding is that the 92.1% coverage ceiling does not simply result from failed batches. The logs include full discovery sweeps with all 53 batches successful, yet approximately 208 symbols still lack valid reported prices. **Increasing API requests indiscriminately would not be justified.**
+
+We need to establish which symbols are missing and why before deciding whether targeted retries are worthwhile.
+
+## What will actually become better?
+
+With unchanged Fixed rules, the intended gain is not a different stock-selection model. It is a higher proportion of valid opportunities being discovered, evaluated and acted on promptly.
+
+The ideal outcome is fewer redundant broker calls, fewer failed cooldown retries, more consistently completed sweeps, lower notification-to-order latency and more reliable protective GTT reconciliation. None of these improvements requires changing the 40-factor model or its thresholds.
+
+The profitable trailing logic remains unchanged: **+0.55% activation, +0.50% protected gain, followed by +0.10% steps**. Whether the actual broker GTT transitions execute reliably is a separate question requiring live verification.
+
+## Final audit verdict
+
+<row align="start" gap={2}>
+  <icon name="check-circle" color="success"/>
+  <box flex="1">
+    **Passed:** Frozen 107-call reference integrity, core Fixed selection source parity, target calibration and trailing calculation parity.
+  </box>
+</row>
+<row align="start" gap={2}>
+  <icon name="alert-triangle" color="secondary"/>
+  <box flex="1">
+    **Not yet proven:** Consistently faster scanning, fewer live API cooldowns, increased timely order execution and reliable post-fill GTT protection on v8.3.13.
+  </box>
+</row>
+
+I would not describe v8.3.13 as fully production-validated yet. Its CI verification passed, but the release-lineage inconsistency and the remaining execution and scheduler checks matter too much to overlook.
+
+I have prepared the full audit, including the version comparison, source-preservation results, material changes and outstanding acceptance tests.
+
+<box border radius="lg" padding={3} gap={2}>
+  <row align="center" gap={3}>
+    <icon name="file-text" size="xl" color="secondary"/>
+    <box flex="1" gap={1}>
+      **Multify v8.3.4–v8.3.13 Audit**
+
+      <text color="secondary" size="xs">Detailed Markdown report · November 9, 2026</text>
+    </box>
+  </row>
+  [Download the complete audit report](sandbox:/mnt/data/Multify_v834_to_v8313_audit_2026-11-09.md)
+</box>
+
+**The standard I recommend for the next production release:** preserve v8.3.4's Fixed decisions exactly, choose one authoritative build, eliminate avoidable request duplication, and demonstrate real improvements in scan latency, API reliability and protected order execution before declaring the release final.

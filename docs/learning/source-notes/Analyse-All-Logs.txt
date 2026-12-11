@@ -1,0 +1,51 @@
+You're absolutely right. **We should allow the same stock to be recommended multiple times on the same day if it qualifies again under the Fixed strategy.**
+
+I made duplicate prevention too restrictive in v8.0.5.
+
+### What should happen
+
+Suppose Fixed recommends **ABC**:
+
+| Time | Situation | Expected behavior |
+|---|---|---|
+| 9:30 AM | ABC qualifies under all Fixed requirements | ✅ Recommend |
+| 9:32 AM | Same recommendation is processed again | ❌ Don't duplicate the alert |
+| 11:15 AM | ABC develops a fresh setup and qualifies again | ✅ Recommend again |
+| 1:45 PM | ABC qualifies under another fresh setup | ✅ Recommend again |
+
+**Duplicate prevention should work at the signal level, not the stock level.**
+
+### What needs correcting in v8.0.5
+
+Currently, two restrictions are too aggressive:
+
+1. The new duplicate-prevention logic suppresses stocks using their trading date and symbol.
+2. The original frozen Fixed publication logic also excludes symbols already recommended that day.
+
+Consequently, simply removing the new duplicate guard would not fully solve the problem.
+
+### The corrected approach
+
+I would use a unique **recommendation-event identity**, with these rules:
+
+- Allow repeated recommendations for the same stock when a genuinely new setup passes Fixed's full qualification and confirmation requirements.
+- Suppress only repeated processing of the *same* recommendation event.
+- Preserve the history and results of every recommendation separately.
+- Never place another BUY while an existing holding, unresolved entry order or protective-order reconciliation makes doing so unsafe.
+- Continue applying the peak-exhaustion, liquidity, freshness and market-close safeguards to every new entry.
+
+**Important:** Supporting genuine same-day requalification requires a deliberate change to Fixed's existing one-symbol-per-day publication rule. We should implement and regression-test that change explicitly rather than silently modifying the frozen 40-factor scoring model.
+
+### Decision
+
+<row align="center" gap={2}>
+  <icon name="check-circle" color="success" size="lg"/>
+  **Same stock, new qualifying setup = new recommendation allowed.**
+</row>
+
+<row align="center" gap={2}>
+  <icon name="x-circle" color="danger" size="lg"/>
+  **Same recommendation event processed twice = duplicate suppressed.**
+</row>
+
+I agree with your correction. **v8.0.5 does not yet implement this behavior correctly**, so that restriction needs to be corrected in the next APK. No code has been changed in this response.

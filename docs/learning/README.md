@@ -1,0 +1,41 @@
+# Multify / Phayra — permanent learning and benchmark system
+
+This directory is the mandatory pre-build reference. Start here on every issue, experiment, code change, APK build and release review.
+
+## Reading order
+1. MASTER_LEARNINGS.md — current architecture, durable findings and non-negotiable rules.
+2. BENCHMARKS.md and benchmarks/v9.0.69-2026-12-11.json — what current evidence measures.
+3. NO_REPEAT_REGISTER.md — experiments already attempted and why they must not be repeated unchanged.
+4. DECISION_REGISTER.md — decisions, authority and status.
+5. RELEASE_GATE.md — required evidence before a change can ship.
+6. SOURCE_INVENTORY.md and DATA_PROVENANCE.md — what was inspected and what was deliberately not published.
+7. Existing Daily Top 5 and P0–P3 acceptance docs in docs/.
+8. Exact archived source note(s) relevant to the change in source-notes/.
+
+## Authority and conflict resolution
+Archived source notes are preserved verbatim as historical evidence. They include old proposals, old app states, interim findings and recommendations later superseded. They are not all current instructions.
+
+When sources conflict, use this order:
+1. Explicit current user instruction and project safety charter.
+2. Current locked production source and its regression tests.
+3. Current raw diagnostic export with exact timestamps and event IDs.
+4. Deduplicated, reproducible replay from those exports.
+5. Versioned project documents and release notes.
+6. Archived assistant analysis / hypotheses.
+
+Never silently reconcile contradictory source notes. Record the conflict and why the higher-authority source controls.
+
+## How to add a learning
+Every PR must add a dated docs/learning/changes/YYYY-MM-DD-short-name.md using CHANGE_IMPACT_TEMPLATE.md. Strategy or research changes must also update the experiment register and benchmark artifacts. The learning-gate workflow enforces this on future PRs after this corpus is merged into the active development branch.
+
+## Benchmark language
+- Observed means recorded in a source export.
+- Sampled means observed at discrete broker/client LTP sweep times; it is not a continuous path or exchange tick.
+- Matured means the stated observation horizon was available.
+- Censored / unresolved means insufficient evidence; never silently count it as a loss.
+- Simulated means a counterfactual calculation with explicit fill/cost assumptions.
+- Realized means a broker-confirmed fill and exit. Never substitute a target touch for realized P&L.
+- Champion means the best in-sample research variant, not a validated production strategy.
+
+## Public-repository data policy
+The repository is public. Raw research-backup ZIPs and full audit JSONL files are intentionally not committed because they contain account-level request traces, inventory/position detail and other private operational data. Their SHA-256 hashes, file counts, dedup results and sanitized aggregates are committed instead. The original 28 text notes are archived verbatim because they contain project decisions and historical analysis, not broker credentials.

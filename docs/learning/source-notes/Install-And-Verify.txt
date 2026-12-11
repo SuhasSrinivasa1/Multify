@@ -1,0 +1,241 @@
+# Multify Fixed — Major Architecture Upgrade
+
+I agree with your direction: **freeze Forecast completely, use Alpha and Beta together for Fixed market data, and keep all trading and protective SELL orders exclusively on Alpha.**
+
+The main problem in v8 was not necessarily stock selection. It was that multiple systems were competing for API capacity while the Fixed engine was trying to discover and evaluate stocks.
+
+There is an important distinction in the performance figures you mentioned. The approximately 80% reaching +0.5% and 60% reaching +1% were favourable price movements observed in particular earlier test samples, not verified realised trading returns or a proven success rate across all recommendations. We should preserve that promising baseline and test improvements against it.
+
+## The architecture I recommend
+
+<box border radius="xl" padding={3} gap={2}>
+  <grid columns={2} gap={2}>
+    <grid-item>
+      <box background="surface-secondary" radius="lg" padding={3} gap={1}>
+        <row align="center" gap={2}>
+          <icon name="shield-check" color="success"/>
+          **Alpha**
+        </row>
+        <text size="xs">Trading account</text>
+        <text size="sm">BUY orders, SELL orders, GTT protection, position monitoring and reserved market-data capacity</text>
+      </box>
+    </grid-item>
+    <grid-item>
+      <box background="surface-secondary" radius="lg" padding={3} gap={1}>
+        <row align="center" gap={2}>
+          <icon name="database" color="info"/>
+          **Beta**
+        </row>
+        <text size="xs">Read-only research account</text>
+        <text size="sm">Fixed discovery batches, quotes and 15-minute historical candles within separate throttling limits</text>
+      </box>
+    </grid-item>
+  </grid>
+  <row justify="center"><icon name="arrow-down" color="tertiary" size="lg"/></row>
+  <box border radius="lg" padding={3} gap={1}>
+    **One unified Fixed data scheduler**
+
+    <text size="sm">Splits safe market-data work between Alpha and Beta, checks freshness, controls request budgets and assembles one complete market snapshot.</text>
+  </box>
+  <row justify="center"><icon name="arrow-down" color="tertiary" size="lg"/></row>
+  <box border radius="lg" padding={3} gap={1}>
+    **Original frozen Fixed engine**
+
+    <text size="sm">Unchanged 40 factors, full NSE universe, 15-minute candles, 150-second scheduling target, existing confirmation and 1.1161% target.</text>
+  </box>
+  <row justify="center"><icon name="arrow-down" color="tertiary" size="lg"/></row>
+  <box background="surface-secondary" radius="lg" padding={3} gap={1}>
+    <row align="center" gap={2}>
+      <icon name="lock-keyhole" color="success"/>
+      **Alpha-only execution**
+    </row>
+    <text size="sm">Fresh Alpha quote → existing BUY safeguards → MARKET order → verified broker GTT → existing trailing SELL rules</text>
+  </box>
+</box>
+
+Groww's published API documentation permits up to 50 instruments per LTP request and describes shared rate limits by API category. However, the application's actual HTTP 429 records show that the effective limits experienced in practice can be tighter than those published ceilings. The scheduler must respect both. <Cite refs={["turn644161search0","turn644161search6"]}/>
+
+**The design objective is faster delivery of the same Fixed recommendations—not fewer stocks, lower confirmation standards or more speculative BUY calls.**
+
+## What the latest logs confirm
+
+I recalculated the favourable movements from the available recommendation records.
+
+| Export | Fixed calls | Reached +0.5% in sampled prices | Reached +1% |
+|---|---:|---:|---:|
+| v8.0.0 | 6 | 2 | 2 |
+| v8.0.6 | 17 | 7 | 4 |
+| v8.2.0 | 11 | 2 | 1 |
+
+These are different observation windows and some outcomes are unfinished, so this is **not** a fair head-to-head strategy comparison. It does show why we must retain historical test evidence, replay identical market inputs, and avoid concluding that fewer or faster recommendations automatically mean better stock selection.
+
+The latest v8.2.0 export also records **43 Forecast scans and 11 news-polling cycles** despite the app being described as Fixed-only. That confirms a real resource-isolation problem.
+
+My implementation priorities are therefore:
+
+1. Stop all Forecast scanning, replay, learning and news polling—not merely Forecast Auto Buy.
+2. Split Fixed's full-market discovery between Alpha and Beta with independent account budgets.
+3. Allow Fixed to use Beta for selected quote/candle data, with controlled fallback to Alpha.
+4. Keep Alpha's trading, holding reconciliation and protective GTT requests highest priority.
+5. Validate unchanged Fixed logic using source locks and regression tests.
+
+The dual-account design must also fail safely: if Beta is disconnected or throttled, it must not quietly use invalid data or interfere with Alpha's protective orders.
+
+## Why using Beta is promising
+
+The latest export recorded **823 Beta market-data request profiles**, with no recorded Beta HTTP 429 failures. Meanwhile, Alpha encountered four HTTP 429 responses, including three nearly simultaneous quote failures that disrupted Fixed.
+
+This suggests Beta has useful capacity we are currently spending on Forecast rather than Fixed.
+
+The practical change would be:
+
+| Current v8.2 | Proposed dual-account Fixed |
+|---|---|
+| Alpha collects all 53 NSE LTP batches | Alpha and Beta share the 53 batches |
+| Alpha retrieves all Fixed detailed quotes | Selected Fixed quotes can use Beta |
+| Alpha retrieves Fixed historical candles | Both accounts contribute within their own historical limits |
+| Beta performs Forecast research | Forecast frozen; Beta dedicated to Fixed |
+| Forecast news poller runs independently | Poller stopped |
+| Alpha creates orders and GTTs | **Unchanged — Alpha only** |
+
+Splitting 53 batches approximately 27/26 between accounts could materially reduce discovery latency, provided the two account limits are genuinely independent. I would not double the request rate without verifying that condition.
+
+For comparison, v8.2's latest logs show a median **104-second complete scan**, with approximately **42 seconds of detailed evaluation** and repeated waiting for prepared discovery data. That gives us specific bottlenecks to optimise.
+
+The essential safeguard is that if Beta stops responding, Fixed degrades to Alpha-only scanning rather than placing an order or publishing a decision from missing data.
+
+## Implementation design for one major release: v8.3.0 Fixed Dual-Account
+
+I would make this a single coordinated release with the following components.
+
+### 1. Hard-freeze Forecast
+
+The application must stop the Forecast scan worker, news-polling worker, after-market replay, Forecast historical backfill and Univest feature-research requests.
+
+This must be enforced in the service and repository—not merely by setting Forecast Auto Buy to OFF.
+
+Existing Forecast records remain stored for historical reference. Multify notification processing, official Fixed and the Alpha position monitor remain operational.
+
+**Acceptance test:** Zero Forecast market-data requests and zero Forecast publications throughout an entire test session.
+
+### 2. Introduce one central Alpha/Beta API coordinator
+
+Both accounts get separate, conservative request budgets. Within each account, LTP, quote and historical endpoints also have individual pacing limits, alongside Groww's shared category limits.
+
+For the initial test, I would use a conservative live-data ceiling around 30 requests/minute per account, with capacity reserved on Alpha for holdings and protective actions. This is an engineering starting point, not a claim that Groww's official limit is 30.
+
+Each HTTP 429 should reduce the affected account's permitted rate, honour any `Retry-After`, and prevent immediate retry bursts. Rates can increase cautiously after sustained stable operation.
+
+Beta failure must not put Alpha into an unnecessary cooldown. Similarly, a Beta 401 must trigger Beta reauthentication rather than interfere with Alpha credentials.
+
+### 3. Parallel full-NSE market discovery
+
+<box border radius="lg" padding={3} gap={2}>
+  <text weight="medium" size="sm">Full market: approximately 2,630 symbols</text>
+  <grid columns={2} gap={2}>
+    <grid-item>
+      <box background="surface-secondary" radius="md" padding={3} gap={1}>
+        **Alpha lane**
+        <title size="xl" tabularNums>27</title>
+        <text size="xs" color="secondary">LTP batches of up to 50 stocks</text>
+      </box>
+    </grid-item>
+    <grid-item>
+      <box background="surface-secondary" radius="md" padding={3} gap={1}>
+        **Beta lane**
+        <title size="xl" tabularNums>26</title>
+        <text size="xs" color="secondary">LTP batches of up to 50 stocks</text>
+      </box>
+    </grid-item>
+  </grid>
+  <row justify="center">
+    <icon name="arrow-down" color="tertiary"/>
+  </row>
+  <box border radius="md" padding={3} align="center" gap={1}>
+    **One validated NSE snapshot**
+    <text color="secondary" size="xs" textAlign="center">Timestamp checks · Symbol reconciliation · Coverage check · No partial publication</text>
+  </box>
+</box>
+
+With independent pacing, the approximate minimum batch-spacing time drops from 53 × 1.2 seconds to 27 × 1.2 seconds for the slower lane.
+
+That is approximately **32 seconds of request-spacing time**, before network latency, retries and other work. It is a theoretical improvement, not a measured complete scan time.
+
+The coordinator should preserve Fixed's existing minimum coverage requirement. It must never invent missing stock prices or use an incomplete snapshot to generate recommendations.
+
+### 4. Optimise detailed Fixed evaluation
+
+Once the full NSE snapshot is ready, retain the original candidate ranking and detailed 40-factor evaluation.
+
+Distribute permitted quote and historical requests between the accounts. Use a verified candle cache to reuse completed 15-minute bars, while retrieving current or missing candle data when required.
+
+Critically, Beta and Alpha observations need source, receipt-time and symbol metadata. Different accounts do not guarantee identical quote timestamps. If data is inconsistent or stale, it must be rejected or fetched again—not silently treated as equivalent.
+
+The existing Fixed scoring function should receive the same types of inputs and perform the same calculations. We should test output parity using recorded, identical inputs.
+
+### 5. Replace late prefetching with one timed pipeline
+
+Keep the official 150-second scheduling target, but prepare the next market snapshot at an appropriate point before the next scan.
+
+The scheduler should learn the actual elapsed time of recent sweeps and plan their start accordingly.
+
+It must guarantee that:
+
+- Only one upcoming full-market snapshot is being prepared.
+- No duplicate Alpha/Beta batch is submitted after a timeout.
+- Broker protection takes priority.
+- Recent, adequately complete data is reused.
+- Incomplete or stale data triggers a safe fallback.
+- Missing Beta authentication results in an explicit Alpha-only mode.
+
+This replaces speculative research requests with useful preparation for the next official scan.
+
+### 6. Preserve the complete Alpha order lifecycle
+
+I would not change the working trade-entry and exit rules in this release.
+
+The architecture must retain the current fresh Alpha execution quote, MARKET BUY, actual-fill accounting, hard stop, trailing GTT, broker reconciliation and duplicate-order protections.
+
+Beta must never submit, modify or cancel orders.
+
+The UI should display the original Fixed signal price separately from any fresh executable quote, so situations like TONBO are easier to understand.
+
+---
+
+## Release acceptance criteria
+
+I would not label the version successful merely because it builds.
+
+| Area | Required proof |
+|---|---|
+| Forecast activity | Zero active Forecast or Forecast-news API requests |
+| Fixed engine | Identical outputs for identical replayed inputs |
+| Recommendation frequency | No artificial caps or added suppression |
+| Same-stock requalification | Existing independent-signal tests pass |
+| Market coverage | Existing minimum coverage maintained |
+| Alpha/Beta routing | Separate verified per-account usage logs |
+| Scan performance | Measured improvement over v8.2 under comparable workloads |
+| Broker throttling | No regression in 429 frequency |
+| Orders and GTT | Alpha-only execution and complete protection-lifecycle tests |
+| Beta disconnected | Safe Alpha-only fallback |
+| Data integrity | No mixed, stale or fabricated candle data |
+
+The first meaningful goal would be to reduce the roughly 75–100-second market-discovery work toward a 35–50-second range under healthy dual-account conditions, while preserving the 150-second official cadence. This is a target requiring measurement.
+
+## SEBI-grade controls
+
+I would design the audit trail around immutable signal records, timestamped data sources, account-level permissions, complete order/GTT reconciliation and reproducible decision evidence.
+
+This does not make the application or its recommendations SEBI-registered. The current retail algorithmic-trading framework has broker and exchange requirements, including API access and applicable strategy controls, which need to be verified with Groww before enabling unattended execution. <Cite refs={["turn642921search24","turn642921search25","turn642921search2"]}/>
+
+---
+
+## My final recommendation
+
+**Use v8.2.0 as the code baseline, retain the v8.0.6 recommendation-event improvements and v8.0.7 protection fixes, and build one v8.3.0 Fixed Dual-Account release.**
+
+Do not add another Early Watch engine. Do not change the frozen Fixed factors to chase higher hit rates. First make the existing strategy faster, give it reliable data, protect trading bandwidth and measure its actual outcomes.
+
+One delivery distinction: I completed this source and log review, but the repository write operation was blocked, so **I have not created or verified a new v8.3.0 APK**. There is no new installation file to use from this review. The implementation above is the specification I would use for that major release, not a claim that it is already installed or tested.
+
+Until the dual-account implementation is built and validated, keep the existing Fixed Auto Buy OFF during testing and preserve any live Alpha GTT protection.

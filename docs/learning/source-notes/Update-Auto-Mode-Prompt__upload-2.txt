@@ -1,0 +1,27 @@
+Here it is — **Multify Trader Pro v5.0.0**, built from the simplified architecture and fully verified by CI.
+
+### APK
+
+[**Download Multify Trader Pro v5.0.0 — installable APK**](sandbox:/mnt/data/Multify-TraderPro-v5.0.0-first-long-short-forecast-debug-signed.apk)
+
+This version includes:
+- **No active Wave 2–10 engine** — runtime and UI are now focused only on the first LONG and first SHORT.
+- **Multify Auto** remains independent: Multify BUY → LONG; Book Profit → close LONG → optional immediate SHORT.
+- **Independent Forecast LONG and SHORT tables**, building toward up to 5 recommendations per side during 09:15–15:00 IST.
+- Forecast opportunities arrive progressively as **app notifications**, rather than all at once.
+- **BUY / SHORT buttons** can place independent Groww MIS orders when live execution is enabled.
+- LONG uses the rolling positive Multify average as its success/trailing-arm target; SHORT uses the learned direct average downside.
+- Five qualified wins across at least **3 days and 3 stocks** can freeze a contextual champion strategy.
+- Reaching the average target **arms trailing profit protection rather than immediately selling**.
+
+Build verification passed: backend tests, Android unit tests, debug APK, release compilation, APK verification and artifact packaging. CI run **38029939220**, source commit **`7fc1c30d2c488bc9d5f02e0b9a5ac4425f97aa0e`**.
+
+APK SHA-256:  
+`d2699c71d26db49e28e9ffe741fc33da134249b3709d9694b9a379f7a791b16a`
+
+The APK is **debug-signed and installable**, verified with APK Signature Scheme v2. Production release signing secrets are still not configured, so I am not representing the unsigned release build as a production-signed APK.
+
+[Verified v5.0.0 build package](sandbox:/mnt/data/Multify-TraderPro-v5.0.0-verified.zip)  
+[Exact v5.0.0 source](sandbox:/mnt/data/v500/Multify-TraderPro-v5.0.0-source.zip)  
+[SHA-256 report](sandbox:/mnt/data/Multify-TraderPro-v5.0.0-SHA256SUMS.txt)  
+[Signature verification](sandbox:/mnt/data/Multify-TraderPro-v5.0.0-signature.txt)

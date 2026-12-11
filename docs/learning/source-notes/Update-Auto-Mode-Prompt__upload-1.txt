@@ -1,0 +1,50 @@
+Use this as a generic reusable prompt for almost any application:
+
+> **Redesign this application to feel clean, modern, intuitive, and production-grade.**
+>
+> Start with the **information architecture before changing visual styling**.
+>
+> Audit the entire app and identify:
+> - duplicated information
+> - overlapping screens
+> - unnecessary navigation items
+> - settings shown in multiple places
+> - important information that is buried
+> - information that should be shown in a table instead of repeated cards
+> - screens that mix too many different purposes
+>
+> Then reorganize the application around the **main jobs the user is trying to accomplish**, not around the internal code structure.
+>
+> Follow these principles:
+>
+> - Keep primary navigation to roughly **3–5 clear destinations**.
+> - Give every important concept **one authoritative home**.
+> - Avoid showing the same data or control in multiple screens.
+> - Put the most important information in the **first visible section** of each screen.
+> - Use a clear hierarchy: **page purpose → primary information/action → supporting information → diagnostics/details**.
+> - Use **tables for comparable structured data** rather than many repetitive cards.
+> - If a table or structure is expected but data is not yet available, still show the complete structure and use values such as **Learning, Pending, No data, or —**.
+> - Use cards only for summaries, important states, warnings, grouped controls, or primary actions.
+> - Separate **current/live state, historical analytics, forecasts/recommendations, and settings** into different mental models.
+> - Consolidate all configuration into a single **Settings** area unless there is a very strong reason not to.
+> - Use simple, human-readable terminology instead of internal technical names.
+> - Important metrics should explain what they mean, where they came from, and how they are used.
+> - Preserve good existing screens instead of redesigning them unnecessarily; use the best existing screen as the visual language for the rest of the app.
+> - Keep styling restrained and consistent: spacing, typography, corner radius, icons, colors, and component behavior should feel like one design system.
+> - Optimize primarily for a normal mobile screen and make the interface easy to scan within a few seconds.
+> - Use progressive disclosure: important information first, advanced details later.
+> - Do not add a new navigation tab every time a feature is added; place new functionality under the most appropriate existing user goal.
+>
+> **Do not simply reskin the existing UI.** You may merge, rename, relocate, simplify, or remove screens and components when it improves clarity.
+>
+> Before implementing, propose the new information architecture and briefly explain the purpose of every main screen.
+>
+> After implementation, perform a final **duplication and usability audit** and verify that:
+> - every important metric has one clear home
+> - every setting has one clear home
+> - there are no unnecessary repeated sections
+> - the user can immediately understand what the application is showing and where to go next
+>
+> The final application should feel **calm, deliberate, coherent, easy to navigate, and visually polished**, rather than like a collection of individually designed features.
+
+You can use that almost unchanged for trading apps, finance apps, dashboards, productivity tools, health apps, admin apps, or consumer applications.

@@ -1,0 +1,312 @@
+{
+  "schema": "phayra-learning-benchmark-v1",
+  "snapshot_date": "2026-12-11",
+  "source_version": "9.0.69-section-outcomes-TEST-debug",
+  "source_branch": "v9071-daily-top-five-research-20261211",
+  "source_commit": "fef0516b136234cc9ed1e57afbd834c6bbb26da2",
+  "archive_deduplication": {
+    "diagnostics_zip": {
+      "entries": 52,
+      "bytes": 10085113,
+      "sha256": "43f1f3b6eb00439ef28a90eb1f09efa144f90b46fc6b6f071952071ef7e62f2f"
+    },
+    "research_backup_zip": {
+      "entries": 60,
+      "bytes": 16840222,
+      "sha256": "cea99b2addbf4ae174d1526fe4fa7957c08228d18a553d241fd2eddba8cbdfec"
+    },
+    "shared_filenames": 52,
+    "identical_shared_files": 27,
+    "different_shared_files": 25,
+    "backup_only_files": 8
+  },
+  "fixed": {
+    "recommendation_events": 44,
+    "first_touch": {
+      "target_first": 22,
+      "stop_first": 7,
+      "unresolved_or_ambiguous": 15,
+      "all_event_target_first_pct": 50,
+      "resolved_target_first_pct": 75.8621
+    },
+    "session_sampled_mfe_pct": {
+      "median": 1.125967,
+      "p90": 4.252822,
+      "max": 11.31724
+    },
+    "session_sampled_mae_magnitude_pct": {
+      "median": 1.08026,
+      "p90": 2.693904,
+      "max": 5.812245
+    },
+    "sampled_horizons": [
+      {
+        "minutes": 15,
+        "matured": 41,
+        "censored": 3,
+        "plus_050": 10,
+        "plus_055": 10,
+        "plus_100": 3,
+        "full_target_1_1161": 2
+      },
+      {
+        "minutes": 20,
+        "matured": 39,
+        "censored": 5,
+        "plus_050": 14,
+        "plus_055": 14,
+        "plus_100": 4,
+        "full_target_1_1161": 3
+      },
+      {
+        "minutes": 30,
+        "matured": 36,
+        "censored": 8,
+        "plus_050": 19,
+        "plus_055": 18,
+        "plus_100": 10,
+        "full_target_1_1161": 8
+      },
+      {
+        "minutes": 60,
+        "matured": 30,
+        "censored": 14,
+        "plus_050": 23,
+        "plus_055": 21,
+        "plus_100": 17,
+        "full_target_1_1161": 16
+      }
+    ],
+    "scan": {
+      "attempts": 175,
+      "completed": 172,
+      "failed_or_deferred": 3,
+      "duration_median_ms": 91874,
+      "duration_p90_ms": 128324,
+      "duration_max_ms": 507650,
+      "start_spacing_median_ms": 93457,
+      "start_spacing_p90_ms": 132890,
+      "start_spacing_max_ms": 802551
+    },
+    "discovery": {
+      "sweeps": 174,
+      "universe_median": 2648,
+      "valid_prices_median": 2441,
+      "coverage_median_pct": 92.1828,
+      "scan_observations": 3793,
+      "scan_generations": 172,
+      "unique_symbols": 115,
+      "primary": 766,
+      "secondary": 509,
+      "research": 2518
+    },
+    "publication": {
+      "events": 44,
+      "first_primary_to_publication_median_ms": 449585,
+      "first_primary_to_publication_p90_ms": 4953173,
+      "first_primary_to_publication_max_ms": 16404672,
+      "current_episode_to_publication_median_ms": 274273.5,
+      "client_quote_to_publication_median_ms": 26217,
+      "client_quote_to_publication_p90_ms": 41902,
+      "client_quote_to_publication_max_ms": 58918,
+      "exchange_quote_timestamp_verified": 0,
+      "first_primary_to_reference_drift_median_pct": 0.0068306,
+      "first_primary_to_reference_drift_p90_pct": 0.8635498,
+      "first_primary_to_reference_drift_min_pct": -0.8899676,
+      "first_primary_to_reference_drift_max_pct": 1.2755548
+    }
+  },
+  "working_range": {
+    "evaluations": 3811,
+    "qualifying_observations": 144,
+    "rejected_observations": 3667,
+    "first_qualification_events": 14,
+    "confirmed_events": 11,
+    "pending_expired": 2,
+    "pending_dropped": 1,
+    "rejection_observations_retained": 600,
+    "additional_groww_discovery_calls": 0,
+    "confirmation_delay_median_minutes": 2.0667,
+    "all_11_confirmations_same_completed_15m_candle": true,
+    "app_tracker_full_session": {
+      "target": 8,
+      "stop": 2,
+      "unresolved": 1
+    },
+    "independent_broad_sweep_full_session": {
+      "target": 7,
+      "stop": 3,
+      "unresolved": 1
+    },
+    "matched_60m_baseline": {
+      "events": 11,
+      "matured": 11,
+      "target_first": 6,
+      "stop_first": 3,
+      "unresolved": 2,
+      "median_mfe_pct": 1.622,
+      "median_mae_pct": -0.708,
+      "mean_simulated_net_pct": 0.099,
+      "mean_sampled_stop_stress_net_pct": -0.065,
+      "cost_assumption_pct": 0.3
+    },
+    "best_in_sample_challenger": {
+      "name": "stabilization_normalized_continuation",
+      "events": 6,
+      "matured": 6,
+      "target_first": 5,
+      "stop_first": 0,
+      "unresolved": 1,
+      "mean_simulated_net_pct": 0.614,
+      "cost_assumption_pct": 0.3,
+      "production_validated": false
+    }
+  },
+  "api": {
+    "wire_total": 22473,
+    "http_200": 22470,
+    "http_429": 3,
+    "accounts": {
+      "ALPHA": 22473,
+      "BETA": 0
+    },
+    "categories": {
+      "LIVE_DATA": {
+        "total": 17496,
+        "http_429": 2,
+        "app_limit_per_second": 10,
+        "app_limit_per_minute": 300
+      },
+      "HISTORICAL": {
+        "total": 3816,
+        "http_429": 0,
+        "app_limit_per_second": 1,
+        "app_limit_per_minute": 45
+      },
+      "NON_TRADING": {
+        "total": 1160,
+        "http_429": 1,
+        "app_limit_per_second": 12,
+        "app_limit_per_minute": 360
+      },
+      "AUTH": {
+        "total": 1,
+        "http_429": 0,
+        "app_limit_per_second": 3,
+        "app_limit_per_minute": 20
+      },
+      "ORDERS": {
+        "total": 0,
+        "http_429": 0,
+        "app_limit_per_second": 6,
+        "app_limit_per_minute": 150
+      }
+    },
+    "endpoints": {
+      "ltp": 9196,
+      "quote": 8300,
+      "historical_candles": 3816,
+      "holdings": 387,
+      "positions": 386,
+      "order_list": 386,
+      "token": 1,
+      "user_detail": 1
+    },
+    "governor_waits": {
+      "count": 19059,
+      "live_count": 16522,
+      "live_wait_ms": 34545677,
+      "historical_count": 1772,
+      "historical_wait_ms": 1030792,
+      "non_trading_count": 765,
+      "non_trading_wait_ms": 405693,
+      "total_wait_ms": 35982162,
+      "max_single_wait_ms": 13880
+    },
+    "research_cache": {
+      "hits": 0,
+      "misses": 21312,
+      "singleflight_followers_prevented": 0
+    },
+    "429_events": [
+      {
+        "time_ist": "2026-12-11 10:14:32.021",
+        "account": "ALPHA",
+        "method": "GET",
+        "endpoint": "/v1/live-data/ltp",
+        "category": "LIVE_DATA",
+        "usage_1s": 1,
+        "usage_60s": 27,
+        "spacing_ms": 597,
+        "cooldown_ms": 90000,
+        "retry_after": false,
+        "response_ms": 596
+      },
+      {
+        "time_ist": "2026-12-11 11:04:06.685",
+        "account": "ALPHA",
+        "method": "GET",
+        "endpoint": "/v1/live-data/quote",
+        "category": "LIVE_DATA",
+        "usage_1s": 2,
+        "usage_60s": 73,
+        "spacing_ms": 81,
+        "cooldown_ms": 300000,
+        "retry_after": false,
+        "response_ms": 74
+      },
+      {
+        "time_ist": "2026-12-11 14:52:21.325",
+        "account": "ALPHA",
+        "method": "GET",
+        "endpoint": "/v1/holdings/user",
+        "category": "NON_TRADING",
+        "usage_1s": 1,
+        "usage_60s": 4,
+        "spacing_ms": 676,
+        "cooldown_ms": 90000,
+        "retry_after": false,
+        "response_ms": 665
+      }
+    ]
+  },
+  "safety": {
+    "auto_buy_enabled": false,
+    "order_wire_calls": 0,
+    "gtt_verification_audit_events": 10,
+    "tracked_holdings_during_each_gtt_audit": 0,
+    "verified_active_broker_gtts_during_each_audit": 0,
+    "live_protection_test_passed": false,
+    "watchdog": {
+      "running": 63,
+      "broker_api_cooldown": 3,
+      "fixed_scan_progress_stale": 3,
+      "fixed_worker_down": 1,
+      "fixed_warming": 1
+    }
+  },
+  "data_backup": {
+    "full_backup_zip_status": "VERIFIED_COMPLETE_STAGED_ZIP",
+    "research_data_manifest": "PARTIAL_OR_EMPTY_RESEARCH_DATA",
+    "empty_research_databases": 5,
+    "factor_rows": 3811,
+    "factor_bytes": 55138425,
+    "factor_dropped_tasks": 0,
+    "system_audit_rows": 92653,
+    "research_outcome_chronology_rows": 4045,
+    "five_minute_shadow_pairs": 1,
+    "five_minute_forward_observations": 0
+  },
+  "caveats": [
+    "One trading day only.",
+    "Repeated symbols may cluster; recommendation events are not independent statistical trials.",
+    "LTP observations are sparse and are not intrabar highs/lows or fills.",
+    "Sampled target-ever is not target-before-stop.",
+    "Unresolved and censored observations are not failures.",
+    "No orders were sent; no realized Dec 11 P&L.",
+    "App-level API limits are not official Groww limits.",
+    "Beta had no actual wire usage.",
+    "GTT audits had zero tracked holdings and do not validate live protection.",
+    "Five research databases in the full backup had zero business rows."
+  ]
+}

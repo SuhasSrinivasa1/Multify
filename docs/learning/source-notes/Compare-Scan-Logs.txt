@@ -1,0 +1,32 @@
+The reason is that Working Range was deliberately introduced as a **manual-review-only pilot**.
+
+Currently:
+- Working Range is ON.
+- It identifies matching candidates using existing Fixed scans and quotes.
+- It requires two consecutive matching scans.
+- It displays separate recommendations.
+- It cannot initiate BUY orders.
+- Fixed Auto-Buy remains independent.
+
+The Settings screen explicitly says `no Auto-Buy` because that functionality has not yet been implemented.
+
+### What we should do
+
+I agree that Working Range should eventually support Auto-Buy.
+
+However, I suggest we take it up after the current preparation work is complete.
+
+When we implement it, we should ensure:
+
+1. Independent Working Range Auto-Buy switch.
+2. Alpha exclusively executes BUY orders.
+3. Beta remains strictly read-only.
+4. Fresh quote and price-drift validation.
+5. Available cash and concurrent holding checks.
+6. Verified GTT protection immediately after execution.
+7. No duplicate BUYs.
+8. No BUY if an existing app-owned holding is unprotected.
+
+**For now, leave Working Range ON and manual-only. Don't change Fixed or its Auto-Buy logic.**
+
+We'll take up Working Range Auto-Buy as a separate development task later.
