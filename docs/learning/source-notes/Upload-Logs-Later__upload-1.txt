@@ -1,0 +1,72 @@
+## Multify Trader Pro v7.9.42 — Univest & Multify Learning Update
+
+The updated source has been prepared with **Fixed's original 15-minute trading logic preserved**. The source-lock verification and backend tests have passed.
+
+The changes are focused on Forecast learning:
+
+| Improvement | v7.9.42 |
+|---|---|
+| Capture additional official Univest equity recommendation formats | Implemented |
+| Preserve unmatched Univest entry/exit notifications for diagnosis | Implemented |
+| Display Univest research records and 48-factor completeness in Forecast | Implemented |
+| Preserve verified same-day Univest returns separately from estimated prices | Implemented |
+| Capture Multify entry-time factor snapshots | Implemented |
+| Learn from officially completed, positive same-day Multify calls | Implemented |
+| Transfer those entry patterns into Forecast's cross-stock research | Implemented |
+| Fixed recommendation selection and 15-minute candles | Unchanged |
+| Hard stop-loss and trailing-SELL formulas | Unchanged |
+
+**Important:** The three Univest positive closes you mentioned cannot be reconstructed automatically if their original entry notifications were not captured by the new installation. This update improves future collection; it does not invent missing historical observations.
+
+Univest remains research-only. The application does not place trades directly from Univest recommendations.
+
+## Download v7.9.42 TEST
+
+<box border radius="lg" padding={3} gap={3}>
+  <row align="center" gap={3}>
+    <icon name="smartphone" size="2xl" color="secondary"/>
+    <box flex="1" gap={1}>
+      **Multify Trader Pro v7.9.42**
+
+      <text color="secondary" size="xs">Android APK · 19.4 MB · November 3, 2026</text>
+    </box>
+    <badge color="success">Build passed</badge>
+  </row>
+  [**Download v7.9.42 TEST APK**](sandbox:/mnt/data/Multify-TraderPro-v7.9.42-Univest-Multify-Learning-TEST.apk)
+
+  [Verified build package](sandbox:/mnt/data/Multify-TraderPro-v7.9.42-verified.zip)
+
+  [Exact source code](sandbox:/mnt/data/v7942-artifact/Multify-TraderPro-v7.9.42-exact-source.zip)
+</box>
+
+### Verification results
+
+| Test | Result |
+|---|---|
+| Fixed strategy source comparison | <icon name="check-circle" color="success" inline/> Passed |
+| Fixed 15-minute logic preserved | <icon name="check-circle" color="success" inline/> Passed |
+| Univest and Multify unit tests | <icon name="check-circle" color="success" inline/> Passed |
+| Backend tests | <icon name="check-circle" color="success" inline/> Passed |
+| Android APK compilation | <icon name="check-circle" color="success" inline/> Passed |
+| APK package and signature checks | <icon name="check-circle" color="success" inline/> Passed |
+| Live notification-to-learning validation | Not yet tested |
+
+<text color="secondary" size="xs">APK SHA-256: `7ecd2b1021abd8c92a1be7e1009ef8ee6287fd205118e1903e09fa9b8440c09e`</text>
+
+### <icon name="alert-triangle" color="danger" inline/> Important installation warning
+
+**The v7.9.42 debug signing certificate differs from v7.9.41. It cannot be installed as an in-place update.**
+
+Do not uninstall your current application while it is managing any open holdings or protective GTTs. Uninstalling can erase the local learning history and managed-position records. Export the current diagnostics before any replacement, especially if you want to preserve today's Univest and Multify evidence.
+
+### How learning will work
+
+After an official same-day profitable close is matched with its earlier BUY and entry-time factors, the example can contribute to future Forecast learning. Historical cases are used only on subsequent trading days, avoiding same-day look-ahead.
+
+The Univest model still has its existing minimum-sample requirements before applying ranking bonuses. Three positive closes alone do not establish a reliable trading pattern.
+
+**Fixed remains frozen. Forecast is the only engine that adapts from these positive examples.**
+
+The verified source and build are also available through <Link url="https://github.com/SuhasSrinivasa1/Multify/pull/8" title="GitHub PR #8"/>.
+
+Once the signing and installation issue is safely resolved, v7.9.42 can be tested with new notification captures. The next diagnostic export will tell us whether actual Univest and Multify entry/exit pairs are being completed and used for learning.

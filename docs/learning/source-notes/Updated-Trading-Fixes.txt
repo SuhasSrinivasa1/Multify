@@ -1,0 +1,407 @@
+# Multify v7.9.17 — Fixed & Forecast Investigation
+
+I've inspected the October 30, 9:28 AM log export and compared it with the previous logs and the v7.9.17 source code.
+
+**I agree with your concern. Fixed is showing signs of the exact problem we previously tried to eliminate: entering stocks after a substantial upward move rather than identifying the earlier, healthier entry.**
+
+I have also found a separate Forecast issue. Its research pipeline has accumulated thousands of snapshots, but that does not mean it is producing usable recommendations.
+
+I would not release another APK until we understand both problems.
+
+## 1. Fixed: Evidence of late entries
+
+One particularly important finding is in the actual recommendation reasons.
+
+The current recommendation records include:
+
+- VWAP continuation at **7.51 ATR above VWAP**.
+- Other candidates at 4.24 ATR, 2.78 ATR and 2.62 ATR above VWAP.
+- EMA separation and breakout confirmation being treated as positive supporting evidence.
+
+These are warning signs.
+
+A stock being substantially above VWAP can mean that momentum is strong, but it can also mean that the best entry opportunity has already passed.
+
+**The engine appears to be rewarding trend strength without sufficiently penalising entry-price extension.**
+
+That is precisely the distinction we need to restore.
+
+## 2. The exact Fixed logic problem
+
+I inspected the actual `FixedLocalStrategyEngine.kt`, not just the recommendation descriptions.
+
+I found four problems.
+
+### Problem A: Overbought stocks are being rewarded
+
+The current code effectively does this:
+
+```kotlin
+if (regime == "TREND" && rsi > 55)
+    score += 0.28
+else if (rsi > 75)
+    score -= 0.18
+```
+
+The second condition is unreachable whenever the stock is classified as TREND.
+
+That means a stock with RSI of 90 can receive a positive momentum score instead of an exhaustion penalty.
+
+### Problem B: Price extension is rewarded
+
+The engine gives positive points for:
+
+- Price substantially above EMA20.
+- VWAP continuation.
+- Breakout confirmation.
+- Strong volume acceleration.
+- Positive day momentum.
+
+But it doesn't impose an adequate penalty for the distance between the current price and a reasonable entry zone.
+
+### Problem C: Bull traps are not sufficiently protected against
+
+The engine recognises:
+
+`Failed breakout / bull trap`
+
+But it only subtracts 0.65 points.
+
+It does not automatically disqualify a stock when the latest candle confirms a failed breakout.
+
+In fact, SHILPAMED was ranked fifth despite this warning appearing in its recommendation reason.
+
+### Problem D: Scores are saturating
+
+All eight current Fixed recommendations have a displayed score of approximately **0.99**.
+
+This is a serious ranking problem.
+
+The engine has so many positive momentum votes that negative evidence cannot sufficiently distinguish a healthy continuation from an exhausted move.
+
+**My conclusion: this isn't simply a bad market day. The current scoring architecture has a structural weakness in entry timing.**
+
+## 3. The most serious Fixed data problem: incorrect session calculations
+
+I found something more fundamental in the code.
+
+The Fixed evaluator requests **four days of five-minute candles**.
+
+However, `FixedLocalStrategyEngine.buildFeatures()` calculates several supposedly intraday indicators using the entire four-day dataset.
+
+Specifically:
+
+| Indicator | What the code currently does | What it should do |
+|---|---|---|
+| VWAP | Calculates VWAP across all four days | Reset VWAP at today's market open |
+| ORB 5-minute | Uses the first candle in the four-day dataset | Use today's first completed 5-minute candle |
+| ORB 15-minute | Uses the first three candles in the four-day dataset | Use today's first three completed candles |
+| Session high | Maximum across four days | Today's session high |
+| Session low | Minimum across four days | Today's session low |
+| RSI/EMA/ATR | Uses rolling historical candles | Historical rolling calculations can remain |
+
+This is a significant defect.
+
+For example, the code uses:
+
+```kotlin
+val selected = c.take(count)
+```
+
+That takes the earliest candles in the entire four-day history, not today's opening candles.
+
+Consequently, when Fixed reports:
+
+`5-min opening range breakout`
+
+it may be comparing the current stock price against an opening range from four days earlier.
+
+Similarly, the reported VWAP is not a proper current-session VWAP.
+
+Groww's current historical-candles API can return ISO-formatted timestamps, but the Fixed feature builder currently substitutes an index when timestamps are textual. That prevents reliable session identification. citeturn1search4
+
+This needs to be corrected.
+
+**I consider this one of the highest-priority findings in the entire investigation.**
+
+---
+
+## 4. Why the earlier anti-peak fix didn't protect Fixed
+
+I traced the architecture to find where our previous early-entry improvements went.
+
+There is a component called:
+
+`ForecastEarlyEntryPolicy.kt`
+
+It contains the anti-chasing conditions we discussed:
+
+- Avoid recent price spikes.
+- Check distance from previous resistance.
+- Check recent candle movement.
+- Check rising lows.
+- Check participation and spread.
+- Require sufficient volatility capacity.
+
+But the source explicitly describes this as:
+
+**Adaptive Forecast only. Fixed selection/publication is completely independent of this class.**
+
+That explains the confusion.
+
+We implemented early-entry intelligence in Forecast while keeping Fixed frozen to the v7.4.1 contract.
+
+Therefore, the early-entry protection never reached Fixed.
+
+I should have identified this distinction before describing the peak-entry problem as addressed.
+
+---
+
+# 5. Forecast investigation
+
+There is progress, but I would not call Forecast fully operational yet.
+
+### Current results
+
+| Measurement | October 30 |
+|---|---:|
+| NSE master universe | 2,620 |
+| Detailed candidate universe | 48 |
+| Successful evaluations | 8 |
+| PRIMARY candidates | 0 |
+| SECONDARY candidates | 0 |
+| RESEARCH candidates | 8 |
+| Candidates pending | 40 |
+| Published recommendations | 0 |
+
+The scanner is enabled.
+
+The engine is running, and Beta authentication was successful.
+
+However, the eight successfully evaluated candidates were correctly rejected by the current quality rules.
+
+### Problem A: Missing spread information
+
+This is particularly important.
+
+All eight Forecast research records have:
+
+- Bid price: NULL
+- Offer price: NULL
+- Spread: NULL
+
+The Forecast early-entry policy requires an actual spread measurement of 40 basis points or less for PRIMARY eligibility.
+
+When spread is missing, it rejects the candidate.
+
+That is a sensible safety rule.
+
+However, Groww's documented quote response includes `bid_price` and `offer_price`. We need to investigate why these values aren't reaching our feature builder. citeturn0search0
+
+There is also an inconsistency:
+
+- Forecast treats missing spread as unsafe.
+- Fixed treats missing spread as zero using `spreadBps ?: 0.0`.
+
+That means Fixed can pass a liquidity check without actually knowing the spread.
+
+We should correct this.
+
+### Problem B: One-minute and five-minute calculations are mismatched
+
+I found another implementation issue.
+
+Forecast retrieves one-minute candles:
+
+```kotlin
+LocalStrategyEngine.buildFeatures(quote, historical, 1)
+```
+
+But `ForecastEarlyEntryPolicy` describes its inputs as five-minute candles.
+
+It then uses:
+
+- Six candles for its supposed 30-minute resistance calculation.
+- Three candles for its supposed 15-minute structure calculation.
+- The previous candle for its supposed five-minute price change.
+
+Because the actual input is one-minute data, those calculations are effectively using 6-minute, 3-minute and 1-minute windows.
+
+The intended time horizons are not being respected.
+
+### Problem C: Five-minute aggregation isn't being demonstrated
+
+I also found zero `SHADOW_1M_5M` events in this export.
+
+The current `ForecastCandleShadow` implementation attempts to parse candle timestamps using:
+
+```kotlin
+c[0].asString.toLong()
+```
+
+That doesn't handle ISO-formatted timestamps.
+
+The current Groww historical-candles documentation demonstrates ISO-formatted timestamps. The existing unit test only tests numeric epoch-second timestamps. citeturn1search4
+
+This is a likely reason the five-minute aggregation is not completing.
+
+We need to fix the timestamp parser and test both formats.
+
+---
+
+## 6. Forecast learning is not progressing
+
+This is more serious than simply having zero recommendations.
+
+Your export contains:
+
+| Learning measurement | Result |
+|---|---:|
+| Historical research snapshots | 4,393 |
+| Snapshots with completed outcomes | **0** |
+| Pending outcomes | 4,393 |
+| Completed calibration sessions | 0 |
+| Required calibration sessions | 5 |
+
+The after-hours replay logs contain six HTTP 429 errors.
+
+There is no successful `OUTCOMES_BACKFILLED` event.
+
+This means the application has accumulated research observations but hasn't successfully completed their outcome reconstruction.
+
+**The model cannot learn properly from 4,393 observations if none have completed outcome labels.**
+
+This also explains why the five-session calibration counter remains at zero.
+
+One important distinction: the five-session calibration lock prevents Forecast Auto Buy. It does not, by itself, prevent Forecast recommendations from being published.
+
+The immediate publication problem is that none of the eight evaluated candidates qualified for PRIMARY or SECONDARY.
+
+### Another issue: Beta isn't getting enough independent research time
+
+Although Beta has its own API governor, the scheduler still pauses Forecast whenever:
+
+- Fixed has priority requested.
+- A critical trade is running.
+- The next Fixed scan is within 35 seconds.
+
+Your Fixed scan takes approximately 93 seconds every 150 seconds.
+
+This leaves roughly 20–25 seconds of useful Forecast research time between Fixed scans.
+
+That is not the degree of independence we intended when introducing Beta.
+
+We need to separate Alpha's broker capacity restrictions from Beta's research scheduling, while continuing to protect Fixed's CPU and trading priority.
+
+There is also no proper Beta-specific request/latency/429 counter. The current API usage export primarily reflects the Alpha governor.
+
+---
+
+# 7. Fixed performance — separate from Fixed recommendation quality
+
+The five completed scans show:
+
+| Metric | Measured |
+|---|---:|
+| Median scan duration | 93.1 seconds |
+| 90th percentile | 97.0 seconds |
+| Median discovery phase | 28.6 seconds |
+| Median detailed evaluation | 63.7 seconds |
+| Previous target | Approximately 88 seconds |
+
+We haven't achieved our 88-second objective yet.
+
+There is some good news.
+
+The incremental historical cache is now working:
+
+- 126 full-history requests.
+- 114 incremental-history requests.
+
+That's a meaningful improvement in historical-data reuse.
+
+However, the application still has substantial historical API waiting:
+
+- 428 historical requests.
+- 332 governor waits.
+- Approximately 18 minutes of accumulated waiting across requests.
+- No recorded Alpha HTTP 429 responses.
+
+One more thing: the current S24 Ultra configuration uses eight evaluation workers.
+
+Our earlier S24 tuning deliberately reduced this to four because Groww historical requests are restricted by our one-request-per-second governor.
+
+Increasing concurrency to eight does not increase that broker throughput.
+
+I recommend benchmarking four against eight again rather than assuming eight is faster.
+
+Fixed itself is not being blocked by Forecast: the five recorded Fixed cycles show zero milliseconds of Forecast blocking.
+
+---
+
+# 8. What I recommend correcting
+
+I would approach the next version in this order.
+
+| Priority | Correction | Expected benefit |
+|---|---|---|
+| P0 | Correct Fixed session-aware VWAP and ORB calculations | Stop using stale session references |
+| P0 | Add a separate Fixed anti-chase safety layer | Avoid buying exhausted momentum |
+| P0 | Treat failed breakouts as entry vetoes | Avoid bull traps |
+| P0 | Correct missing-spread handling | Prevent false liquidity confirmations |
+| P0 | Preserve Fixed's original scoring engine | Protect the frozen baseline |
+| P0 | Fix Forecast timestamp parsing | Restore reliable 1m/5m data |
+| P0 | Correct Forecast's timeframe mismatch | Make entry timing meaningful |
+| P0 | Fix Forecast outcome backfill | Start genuine model learning |
+| P1 | Give Beta more independent research capacity | Increase completed evaluations |
+| P1 | Add separate Beta API telemetry | Identify throttling accurately |
+| P1 | Benchmark Fixed concurrency 4 vs 8 | Reduce scan time |
+
+## One important decision about Fixed
+
+I remember your instruction that Fixed must not keep changing.
+
+I recommend preserving the original v7.4.1 40-factor scoring engine, its target calibration and all SELL calculations.
+
+Instead, introduce a separately versioned `FixedEntrySafetyOverlay`.
+
+It would examine correctly calculated current-session information before publication and reject obviously late entries.
+
+That means:
+
+- The original scoring formula remains frozen.
+- The original SELL logic remains untouched.
+- The existing target remains untouched.
+- Only candidates that pass the additional entry-safety checks can be published.
+
+However, this does change Fixed's publication eligibility. I won't pretend otherwise.
+
+We should validate the overlay against the historical outcomes before allowing it to influence live recommendations.
+
+---
+
+# My final assessment
+
+There are three separate problems.
+
+**1. Fixed is using incorrect intraday reference calculations.**
+
+The four-day history is being treated as though it were a single trading session. This is a major contributor to unreliable breakout and VWAP signals.
+
+**2. The anti-peak protection was implemented in Forecast, not Fixed.**
+
+That is why Fixed can still select stocks that have already moved substantially.
+
+**3. Forecast is collecting data but not completing its learning cycle.**
+
+Missing spread data, incorrect timeframe handling, Beta scheduling restrictions and failed historical outcome backfills are preventing meaningful progress.
+
+The good news is that the Alpha/Beta authentication architecture, Fixed priority scheduler and incremental historical cache are working in several important respects.
+
+**I would not install another APK until these issues are corrected.**
+
+I haven't changed the repository or built another APK during this investigation.
+
+My recommendation is to make the next release a proper **v7.9.18 Fixed Entry Quality & Forecast Recovery update**, with Fixed's original scoring and SELL calculations protected, but with the additional safety layer explicitly tested.
+
+I want our next release to solve the underlying problem rather than add another collection of patches.

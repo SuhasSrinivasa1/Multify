@@ -1,0 +1,213 @@
+I've analysed both the screenshot and the complete v9.0.51 diagnostic ZIP. There are some important findings. In particular, **the archive recovery fix is working, but NSE is still refusing the data requests. I also found an opportunity to reduce unnecessary Groww API calls.**
+
+# 1. NSE archive problem — confirmed
+
+The diagnostic confirms HTTP 403 from three related sources:
+
+| NSE source | Result |
+|---|---|
+| www.nseindia.com | 403 |
+| www.niftyindices.com | 403 |
+| nsearchives.nseindia.com | 403 |
+
+The importer made four actual archive attempts, all unsuccessful.
+
+Importantly, the new recovery mechanism behaved correctly:
+
+- It recorded the HTTP 403.
+- It persisted the source cooldown.
+- It suppressed unnecessary requests during cooldown.
+- It preserved existing research data.
+- It made zero additional Groww API calls.
+
+The latest attempt was at **07:14:52 IST**.
+
+The next permitted retry was:
+
+**25 November, 08:14:52 IST.**
+
+This is no longer an uncontrolled retry problem. It is an NSE source-access problem.
+
+A 403 does not establish whether NSE is blocking the network, IP, session or request headers. We need to investigate that before changing the archive format.
+
+# 2. Why historical sessions show zero
+
+This is particularly important.
+
+Your previous installation had 23 historical sessions.
+
+The new v9.0.51 installation reports:
+
+| Item | Current |
+|---|---:|
+| Archived EOD sessions | 0 |
+| Successful new imports | 0 |
+| Missing historical weekdays | 132 |
+| 3M research | Not ready |
+| 6M research | Not ready |
+
+The earlier 23 sessions were stored in the previous installation's local database.
+
+Uninstalling that version removed the local history. The new installation could not recover it because the NSE downloads were unsuccessful.
+
+**This confirms that portable research-data migration is a major outstanding requirement.**
+
+We should implement automatic backup and restoration of research databases in a future release.
+
+# 3. Alpha authentication — also investigated
+
+Your screenshot shows:
+
+ALPHA AUTH REQUIRED.
+
+The diagnostic explains why.
+
+| Time (IST) | Event |
+|---|---|
+| 06:29:11 | Groww returned HTTP 401 |
+| 06:29 | Application required explicit reconnection |
+| 07:15:03 | TOTP authentication attempted |
+| 07:15:13 | Authentication successful |
+| 07:15:25 | Broker recovery ready |
+
+The screenshot was captured before successful reauthentication.
+
+The diagnostic subsequently confirms:
+
+- Alpha authenticated.
+- Beta authenticated and read-only.
+- Static IP matched.
+- DDPI enabled.
+- Broker recovery gate cleared.
+
+So the authentication recovery worked.
+
+# 4. Another application improvement I found: API waste
+
+This is worth addressing.
+
+The latest diagnostic records:
+
+| Endpoint | Actual requests |
+|---|---:|
+| Alpha holdings | 77 |
+| Alpha positions | 69 |
+| Alpha order/GTT list | 69 |
+| Total across these endpoints | 215 |
+
+There were also:
+
+- 69 overnight protection verification events.
+- Zero tracked app-owned holdings in those verification summaries.
+- Zero verified active broker GTTs.
+- Zero unprotected holdings.
+
+This is repeated inventory reconciliation during an extended period with no recorded app-owned positions.
+
+It is not a trading failure, but it presents an optimization opportunity.
+
+### My recommendation
+
+Introduce a slower after-hours inventory heartbeat when all these conditions hold:
+
+1. No app-owned holdings.
+2. No pending BUY orders.
+3. Broker inventory has been successfully verified empty.
+4. No active GTTs exist.
+
+I would test a 10–15-minute interval instead of the current five-minute empty-portfolio reconciliation.
+
+**Do not change the monitoring frequency for actual app-owned holdings.** Their protection checks must retain priority.
+
+Every new BUY must still obtain fresh broker inventory and GTT verification.
+
+# 5. Groww API performance
+
+The diagnostic provides useful reassurance.
+
+| Metric | Result |
+|---|---:|
+| Alpha actual requests | 220 |
+| Beta actual requests | 4 |
+| Groww HTTP 429 | 0 |
+| Live-data requests | 0 |
+| Historical requests | 0 |
+| Order-category requests | 0 |
+| Client governor waits | 104 |
+| Cumulative governor wait | 24.5 seconds |
+| Maximum individual wait | 383 ms |
+
+The 104 waits are application-side pacing, not broker rate-limit responses.
+
+Beta also remained strictly read-only.
+
+There were eight failed holdings requests, including seven connection resets and one HTTP 401. There was one additional authentication transport failure.
+
+These should remain visible in the diagnostics rather than being silently retried.
+
+# 6. Working Range and Fixed — important clarification
+
+I checked the actual research export.
+
+| Metric | Result |
+|---|---:|
+| Fixed recommendations | 0 |
+| Fixed scan observations | 0 |
+| Working Range observations | 0 |
+| Working Range rejected candidates | 0 |
+| Working Range extra discovery requests | 0 |
+
+However, the diagnostic period ran from approximately 10:30 PM on November 24 to 7:15 AM on November 25.
+
+**There was no completed market session in this export.**
+
+Consequently, these zero counts cannot establish that Working Range is producing fewer recommendations or that the scanner is slow.
+
+Also, the Working Range research is configured to run independently of its Auto-Buy permission. Its disabled Auto-Buy setting does not itself disable research observations.
+
+We need a full market session to assess recommendation frequency.
+
+I do not recommend changing the Fixed or Working Range selection rules based on this export.
+
+---
+
+# 7. My next development priorities
+
+I would address the following in order.
+
+| Priority | Improvement |
+|---|---|
+| P0 | Permanent research database backup and migration |
+| P0 | Reliable authentication recovery and premarket warning |
+| P1 | Alternative reliable NSE historical-data retrieval |
+| P1 | Exponential backoff for repeated NSE 403 responses |
+| P1 | Reduce empty-portfolio after-hours polling |
+| P1 | Better distinction between stale, unavailable and genuinely empty data |
+| P1 | Working Range recommendation-throughput monitoring |
+| P1 | Fixed scan-duration and missed-scan diagnostics |
+| P2 | Full FPI identity registry |
+| P2 | Corporate-action-adjusted historical research |
+| P2 | Adaptive Lows research without changing production thresholds |
+
+## 8. What I recommend now
+
+Do not repeatedly press Refresh Research while the NSE cooldown is active.
+
+After 08:15 IST, allow one retry.
+
+For the next market session:
+
+- Confirm Alpha is connected.
+- Confirm Beta remains read-only.
+- Keep Auto-Buy disabled during initial validation.
+- Verify any existing broker holdings and GTTs directly in Groww.
+- Run Fixed and Working Range research normally.
+- Collect the complete market-session diagnostics.
+
+### Final assessment
+
+v9.0.51 has demonstrated that its NSE cooldown and recovery mechanism works. However, historical-data acquisition remains blocked externally, and the clean installation has lost the previous local archive.
+
+The most useful new discovery is the repeated empty-portfolio polling, which gives us another opportunity to reduce API consumption without compromising actual holding protection.
+
+**My recommendation is to make v9.0.52 a focused reliability and efficiency update, keeping Fixed, Working Range, Forecast and all production trading thresholds frozen.**

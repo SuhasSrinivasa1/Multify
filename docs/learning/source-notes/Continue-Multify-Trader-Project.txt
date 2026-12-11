@@ -1,0 +1,372 @@
+# Multify Trader Pro v7.9.6 — Diagnostic Audit
+**Trading session:** October 28, 2026  
+**Log export:** 11:50 AM IST  
+**Version:** 7.9.6
+
+## 1. The main findings
+
+The logs confirm that **Forecast is still not functioning adequately, and Fixed has not achieved the intended speed improvement**. They also show broker connectivity problems that could affect arming and order execution.
+
+| Component | Finding | Assessment |
+|---|---|---|
+| Forecast recommendations | No new recommendations | ❌ |
+| Forecast detailed evaluations | Only **1 successful evaluation** | ❌ |
+| Forecast candidate queue | 10 candidates still pending at export | ⚠️ |
+| Fixed recommendations | 22 recorded | ✅ |
+| Fixed typical scan speed | 94.4-second median for complete scans | ⚠️ |
+| Incremental historical-data requests | **0** | ❌ |
+| Historical cache hits | **0** | ❌ |
+| Groww HTTP 429 errors | 7 | ❌ |
+| Groww authentication | Previously successful; later reconnect attempt not confirmed successful | ⚠️ |
+| Multify ARM | OFF | ❌ |
+| Multify notification capture | Working | ✅ |
+| App-owned SELL activity | No trades or holdings recorded | No violation observed |
+
+### Fixed performance comparison
+
+For a fair comparison, I excluded scans that skipped their historical evaluation because broker access was unavailable.
+
+| Measurement | v7.9.3, October 27 | v7.9.6, October 28 |
+|---|---:|---:|
+| Complete 48-stock scans | 19 | 36 |
+| Median scan time | **93.1 sec** | **94.4 sec** |
+| 90th-percentile scan time | 107.5 sec | **133.9 sec** |
+| Historical requests per complete scan | 48 | **48** |
+| Recorded incremental requests | Not implemented | **0** |
+
+**The median has deteriorated slightly, and the slower scans have deteriorated considerably.**
+
+There was also an exceptional **873-second scan** during today's broker disruptions.
+
+The most important finding is that the incremental-history optimization added in v7.9.6 **did not engage in any recorded scan**. The logs show 1,770 full-history requests and zero incremental-history requests.
+
+That is a concrete reason the expected performance improvement has not materialized.
+
+## 2. Why Forecast is still producing no recommendations
+
+The latest logs reveal a more precise problem than before.
+
+**Forecast is receiving candidates but is failing almost every detailed evaluation.**
+
+| Forecast measurement | October 28 |
+|---|---:|
+| NSE universe | 2,615 stocks |
+| Detailed candidate universe | 48 stocks |
+| Forecast scan profiles recorded | 39 |
+| Candidate evaluation attempts | 38 |
+| Successful evaluations | **1** |
+| Failed evaluations | **37** |
+| New recommendations | **0** |
+| New research snapshots | **1** |
+| Candidates still pending | 10 |
+
+### What happened to the 37 failed evaluations?
+
+| Failure | Count |
+|---|---:|
+| Groww live-data cooldown | 22 |
+| Forecast yielded to Fixed priority | 14 |
+| Insufficient 1-minute candles | 1 |
+
+This is the clearest evidence yet that Forecast's problem is not primarily its strategy.
+
+**Only 1 out of 38 attempted evaluations succeeded.**
+
+The successful evaluation was for **VAML**, at approximately 9:39 AM.
+
+It was recorded as a RESEARCH candidate, not a PRIMARY recommendation. Its directional score was negative, and it failed several qualification conditions, including participation and volatility capacity.
+
+Consequently, it was correctly not published.
+
+### Another issue in the source code
+
+I found a weakness in the resumable evaluation implementation.
+
+When a Forecast candidate encounters an API error, the application advances its evaluation cursor anyway.
+
+The code contains:
+
+```kotlin
+forecastDetailCursor++
+processed++
+```
+
+This happens whether the evaluation succeeds or fails.
+
+Therefore, the application can move past a stock that was never successfully evaluated.
+
+The code can revisit it during a later complete queue cycle, but that may not happen before the market closes.
+
+**This needs correction. Failed API requests should remain eligible for retry, with bounded backoff and a separate attempt counter.**
+
+I would also make Forecast's post-Fixed evaluation opportunity more reliable. Currently, Fixed priority and API capacity checks still prevent most Forecast evaluations.
+
+### Is Forecast's historical research intact?
+
+Yes.
+
+The export contains:
+
+- 4,370 research snapshots from October 19 and 21.
+- One new research snapshot from October 28.
+- Ten historical published Forecast recommendations.
+- No new published recommendation today.
+
+The historical research database has not disappeared.
+
+However, the engine is barely adding new observations. This will prevent its optimal-entry model from accumulating meaningful new evidence.
+
+The source also shows that **Forecast automatic buying remains locked until five completed calibration sessions**. The logs report zero completed sessions toward that requirement. This is separate from Forecast recommendation publication, but the lack of successful evaluations also prevents meaningful calibration progress.
+
+---
+
+## 3. Why you cannot ARM Multify BUY
+
+I examined both the authentication logs and the actual v7.9.6 arming code.
+
+### What the logs confirm
+
+| ARM requirement | Exported state |
+|---|---|
+| Groww authenticated flag | Yes |
+| Static IP verified | Yes |
+| DDPI enabled | Yes |
+| Safety halt | OFF |
+| Configured holding budget | ₹10,000 |
+| Last confirmed CNC buying power | ₹6,699.92 |
+| Multify ARM | **OFF** |
+| Successful ARM-enabled event | **None** |
+
+The settings appear to satisfy the basic ARM eligibility checks.
+
+However, there are two additional conditions that the settings screen does not fully explain.
+
+**First:** The broker recovery process must have completed.
+
+**Second:** When you enable ARM, the application immediately attempts to refresh its Groww token and retrieve CNC buying power. If that operation fails, ARM is switched OFF again.
+
+This is relevant because Groww's non-trading API category was experiencing repeated rate-limit cooldowns today.
+
+### Authentication timeline
+
+| Time (IST) | Event |
+|---|---|
+| October 28, 6:12 AM | Groww returned HTTP 401 |
+| 7:40 AM | Authentication succeeded |
+| 7:41 AM | Broker recovery marked ready |
+| 11:37 AM | Another authentication attempt started |
+| By 11:50 AM | No corresponding success event recorded |
+
+The exported settings still say `broker_authenticated = true`, but that does not independently establish that the 11:37 AM authentication attempt succeeded.
+
+**My assessment:** The ARM problem is plausibly related to broker-token readiness, margin prewarming, or an API cooldown.
+
+However, the logs contain no successful `ARM_ENABLED` event and do not capture the exact error from your attempted ARM action. I cannot conclusively identify which guard failed.
+
+### A diagnostic weakness
+
+The application does not consistently log unsuccessful ARM attempts with the rejected condition.
+
+The error is displayed in the interface, but the exported audit file does not contain a matching structured ARM failure event.
+
+This should be corrected.
+
+The app should log a specific reason such as `AUTH_REQUIRED`, `BROKER_RECOVERY_PENDING`, or `MARGIN_PREWARM_FAILED`, without recording credentials.
+
+### What you should do now
+
+Once the broker cooldown has expired, authenticate Groww again and confirm that the app reports successful authentication. Then try enabling Multify ARM.
+
+If it still fails, the exact error displayed in the app would identify the remaining obstacle.
+
+Also note that your last confirmed available CNC balance was approximately ₹6,700, below the configured ₹10,000 per-call budget. That does **not**, by itself, explain ARM being OFF under the current code, but it can constrain actual order execution.
+
+**I would not bypass the ARM safety checks to make the switch work.**
+
+---
+
+## 4. Groww API — The biggest overall reliability problem
+
+Today's API behavior is considerably worse than the October 27 afternoon session.
+
+| Measurement | October 28 |
+|---|---:|
+| Live-data requests | 3,921 |
+| Historical-data requests | 1,912 |
+| Non-trading requests | 1,406 |
+| Authentication requests | 3 |
+| Historical governor waits | **1,544** |
+| Actual HTTP 429 responses | **7** |
+| Historical cache hits | **0** |
+| Order API requests | **0** |
+
+### The seven rate-limit responses
+
+| Time | API category | Endpoint |
+|---|---|---|
+| 9:50 AM | Live data | LTP |
+| 10:10 AM | Non-trading | Positions |
+| 10:11 AM | Historical | Candles |
+| 10:25 AM | Live data | Quote |
+| 10:45 AM | Non-trading | Positions |
+| 11:22 AM | Non-trading | Advanced orders |
+| 11:45 AM | Live data | LTP |
+
+Several responses triggered ten-minute or thirty-minute cooldowns.
+
+The historical category recorded **1,544 governor waits**, totaling approximately 119 minutes of accumulated request-wait time. This is aggregate waiting across requests, not 119 minutes of elapsed application time.
+
+One historical wait lasted more than ten minutes.
+
+### Why this is particularly concerning
+
+Some broker-side HTTP 429 responses occurred when the application's recorded minute usage was well below its configured limit.
+
+This suggests the current local limits are not sufficient to predict Groww's actual acceptance of every request.
+
+We should not assume that increasing concurrency will improve performance.
+
+Instead, the application needs better cooldown-aware scheduling and fewer redundant requests.
+
+---
+
+## 5. Fixed performance — Why the optimization did not work
+
+The current incremental-history cache has several eligibility checks.
+
+It requires a matching stock and original historical start time, a sufficiently recent snapshot, at least 50 candle rows, valid timestamps, and strictly increasing candle order.
+
+The logs show:
+
+- 1,770 full-history requests.
+- **Zero incremental-history requests.**
+- Zero fallback requests.
+
+The absence of fallback attempts means the incremental path was not successfully entered. It does not tell us exactly which eligibility condition rejected reuse.
+
+I would investigate the returned Groww candle timestamp format, row structure, snapshot eligibility, and cache keys.
+
+The current code doesn't log those rejection reasons.
+
+**Without that information, changing the cache again would be guesswork.**
+
+### Where Fixed spends time
+
+For the 36 complete scans:
+
+| Processing phase | Median duration |
+|---|---:|
+| Full-market discovery | 28.4 seconds |
+| Detailed stock evaluation | **63.9 seconds** |
+| Total scan | **94.4 seconds** |
+
+The detailed evaluation stage remains the main bottleneck.
+
+Fixed is still typically making 48 historical requests and approximately 101 live-data requests.
+
+The scan-to-notification processing after the Fixed cycle is ready is fast, with a median of **25 milliseconds**.
+
+Therefore, I would leave the Android notification pipeline unchanged and concentrate on data retrieval.
+
+---
+
+## 6. Fixed recommendations and outcomes
+
+Despite the performance problems, Fixed is still generating and tracking recommendations.
+
+| Measurement | Result |
+|---|---:|
+| Fixed recommendations | 22 |
+| Full targets reached | 9 |
+| Still active | 13 |
+| Observed target-hit percentage | **40.9%** |
+| Reached at least +0.55% | 11 |
+| Reached at least +1% | 9 |
+| Current target percentage | 1.1161% |
+
+The best observed favorable movements include AARTIDRUGS at +8.10%, RAMKY at +6.74%, and PPLPHARMA at +3.78%.
+
+These are tracked price movements, not realized profits, and the trading session was incomplete at export.
+
+**One important safety observation:** Fixed Auto Buy was enabled at 11:40 AM and disabled at 11:50 AM. It operates independently of Multify ARM. No BUY order was submitted during this interval, according to the export.
+
+---
+
+## 7. Multify notification processing — Healthy
+
+The application captured:
+
+| Notification type | Count |
+|---|---:|
+| Pre-alerts | 5 |
+| Trade releases | 5 |
+| Book-profit notifications | 4 |
+| **Total** | **14** |
+
+All 14 were recorded as successfully processed.
+
+The median notification-to-processing-completion time was approximately **283 milliseconds**.
+
+The five trade releases were captured, but no BUY orders were placed because Multify ARM was OFF.
+
+This is one subsystem that is already performing well.
+
+I would preserve its existing notification parser and immediate processing path.
+
+---
+
+## 8. Portfolio monitoring and SELL protections
+
+There is another issue that deserves attention.
+
+The logs contain **611 broker-inventory errors**.
+
+These include:
+
+- 513 non-trading cooldown errors.
+- 87 null-reference errors.
+- Five timeouts.
+- Three DNS-resolution errors.
+- Two direct HTTP 429 errors.
+- One HTTP 401 error.
+
+The null-reference errors include attempts to call `toUpperCase()` on a null value.
+
+This indicates a separate robustness defect in the broker-inventory processing path.
+
+The application catches these failures, but repeatedly attempting inventory retrieval during broker cooldowns produces unnecessary errors and load.
+
+The exported state shows zero app-managed positions, zero closed trades, and zero new BUY/SELL orders. No unauthorized SELL was observed.
+
+However, **a broker-inventory failure can also prevent the app from confirming position ownership or protective-order status**. The conservative response must remain to block unsafe selling, not to bypass ownership checks.
+
+Outstanding broker-side GTTs cannot be fully verified from this ZIP.
+
+---
+
+# 9. Recommended fixes — In priority order
+
+| Priority | Change | Expected benefit |
+|---|---|---|
+| **P0** | Add detailed ARM failure diagnostics and correct broker-prewarm recovery | Identify and resolve inability to ARM |
+| **P0** | Retry failed Forecast candidate evaluations without discarding them | Restore useful Forecast evaluation |
+| **P0** | Correct incremental-history cache eligibility and log rejection reasons | Enable actual Fixed historical reuse |
+| **P0** | Respect broker cooldowns across dependent workers | Reduce cascading API errors |
+| **P1** | Make Forecast post-Fixed scheduling genuinely effective | Improve Forecast research throughput |
+| **P1** | Fix null-safe broker inventory parsing | Improve monitoring reliability |
+| **P1** | Reduce repeated Fixed live-data requests where equivalent fresh data exists | Improve scan speed |
+| **P2** | Add full scan-phase and API-latency diagnostics | Support continued optimization |
+
+I would keep Fixed's 5-minute candles, Forecast's 1-minute candles, current recommendation formulas, and application-owned SELL protections intact.
+
+The first validation target should be **nonzero incremental-history usage and consistently successful Forecast evaluations**, alongside restoration of reliable Multify ARM operation.
+
+### Final verdict
+
+**v7.9.6 is not delivering the performance improvements we intended.**
+
+It continues to generate Fixed recommendations, capture Multify notifications, and maintain its conservative SELL restrictions. But its incremental historical-data optimization is inactive, Forecast is failing almost every candidate evaluation, and Groww rate-limit interruptions are affecting multiple components.
+
+The highest-value next revision is a **reliability and performance correction**, not another strategy change.
+
+This is a diagnosis of the uploaded logs and source code. **I have not modified the APK in this response.**

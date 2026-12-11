@@ -1,0 +1,86 @@
+## Replay findings from the available raw logs
+
+I completed the first deduplicated replay pass across the three available diagnostic exports: **v9.0.21, v9.0.22 and v9.0.23**.
+
+| Verified evidence | Count |
+|---|---:|
+| Independent completed Fixed scans | 49 |
+| Fixed recommendation events | 12 |
+| Fixed candidate observations | 1,030 |
+| Working Range confirmed candidates | 3 |
+| Actual broker network requests | 8,598 |
+| HTTP 429 responses | 9 |
+| Broker-recorded closed trades | 1 |
+
+The only recorded closed trade is **ASIANHOTNR**: ₹326.50 BUY, ₹319.93 SELL, **−₹584.73 gross**, or **−₹719.57 after estimated costs**.
+
+The scan-duration medians were **106.7 seconds in v9.0.21**, **113.4 seconds in v9.0.22**, and **82.4 seconds in v9.0.23**. That last improvement is real in the recorded samples, but these are different portions of one trading day—not controlled, equivalent market sessions.
+
+The replay also confirms your peak concern: **JASH and MPIMANIPAL both passed Fixed confirmation even though their publication-time VWAP extensions exceeded 5 ATR**. Neither produced a verified Fixed BUY in these logs.
+
+**Scope limitation:** The accessible raw exports cover only **20 November 2026**. Earlier v9.0.9–v9.0.20 source references and historical test fixtures do not substitute for their missing live diagnostic ZIPs. I will not present this as a multi-day profitability validation.
+
+## v9.0.24 — APK built and replay completed
+
+The updated Android build **passed all automated checks**, including the frozen Fixed regression tests, historical replay tests, Android unit tests, APK assembly and signature verification.
+
+<box gap={2}>
+  <row align="start" gap={2}>
+    <icon name="alert-triangle" color="danger" size="lg"/>
+    <box flex="1" gap={1}>
+      **Installation warning: this APK cannot update your previous v9.0.23 test APK in place.**
+
+      The signing certificates are different. **Do not uninstall your existing trading app** while holdings, pending orders, active GTTs or unexported state may exist.
+    </box>
+  </row>
+  <box border radius="lg" padding={3} gap={2}>
+    <row align="center" gap={2}>
+      <icon name="smartphone" size="lg"/>
+      **Multify Trader Pro v9.0.24 — TEST APK**
+    </row>
+    [Download updated APK](sandbox:/mnt/data/MultifyTraderPro-v9.0.24-Fixed-Peak-Entry-Safety-TEST.apk)
+
+    <caption>Android build verified · SHA-256: `bcdbddf45f630566ed064931d23e7e70601ab2efd8060c1308919afe264fef0b`</caption>
+  </box>
+</box>
+
+### Replay deliverables
+
+<box border radius="lg" padding={3} gap={2}>
+  <row align="center" gap={2}>
+    <icon name="file-archive" size="lg"/>
+    **Complete accessible-log replay package**
+  </row>
+  [Download full replay ZIP](sandbox:/mnt/data/MultifyTraderPro-v9.0.24-Deduplicated-Full-Replay-20261120.zip)
+
+  Includes the detailed report, all Fixed publication events, Working Range confirmations, scan latency, time-window statistics, API call counts, every HTTP 429, factor observations, reproducible replay script, and build verification files.
+
+  <divider color="subtle"/>
+  <row align="center" gap={2}>
+    <icon name="file-text" size="lg"/>
+    **Analysis report**
+  </row>
+  [Read the detailed replay report](sandbox:/mnt/data/Multify-v9.0.24-full-replay/REPORT.md)
+</box>
+
+### What v9.0.24 changes
+
+The main fix is an **independent Fixed entry-safety check**, not a replacement for Fixed's stock-selection engine.
+
+A new BUY is paused when its verified actual publication is more than 90 seconds old, or when three peak-risk conditions occur together: price at least 5 ATR above VWAP, target requiring at least 2 ATR, and price near an observed day-high reference.
+
+The replay indicates that this combined check would have paused **JASH and MPIMANIPAL** at their recorded publication conditions. EXIDEIND would not have been blocked by that particular check.
+
+The Fixed screen now separately displays scan-start time, actual publication time and client quote-receipt time. Its bounded historical-prefix cache has also increased from 128 to 256 symbols, with fresh broker-candle retrieval and timestamp verification retained.
+
+**Fixed's 40 factors, 15-minute production model, PRIMARY confirmation, target and existing SELL/trailing rules remain unchanged.** Working Range's separate entry and exit rules are preserved.
+
+### What remains unresolved
+
+This version **does not yet prove faster full-market scanning**. The cache adjustment may reduce repeated historical retrieval, but its benefit needs a new live diagnostic export. I deliberately did not increase API request rates because the replay found real broker 429 responses. Groww also limits a bulk LTP request to 50 instruments. <Cite ref="turn218581search0"/><Cite ref="turn218581search1"/>
+
+The replay covers **all three raw diagnostic ZIPs accessible here**, but only one trading day. It cannot establish multi-day profitability or a complete matched 5-minute-versus-15-minute backtest. The new peak thresholds are protective hypotheses, not independently validated winning parameters.
+
+The code is available in [GitHub PR #86](https://github.com/SuhasSrinivasa1/Multify/pull/86), and the passing build is recorded in [GitHub Actions](https://github.com/SuhasSrinivasa1/Multify/actions/runs/44717745736).
+
+**The next requirement before installing v9.0.24 on your live phone is a build signed with the same certificate as the currently installed application.** The APK and replay are ready for review, but I would not risk your broker-protection state by bypassing that requirement.

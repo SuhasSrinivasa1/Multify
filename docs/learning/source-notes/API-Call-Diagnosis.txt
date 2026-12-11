@@ -1,0 +1,65 @@
+# Multify Trader Pro v8.3.4 — Final Diagnostics Build
+
+**The updated application is ready.** I built it from v8.3.3, added the logging improvements we discussed, and verified the APK through GitHub Actions.
+
+The goal of this version is to collect substantially better evidence **without changing how Multify selects or trades stocks**.
+
+### Download the updated application
+
+**[⬇️ Download Multify Trader Pro v8.3.4 APK](sandbox:/mnt/data/v834-delivery/Multify-TraderPro-v8.3.4-fixed-90s-full-evidence-debug.apk)**
+
+[Download complete verified package](sandbox:/mnt/data/Multify-TraderPro-v8.3.4-final-evidence-verified-package.zip) · [Download exact source code](sandbox:/mnt/data/v834-delivery/Multify-TraderPro-v8.3.4-exact-source.zip)
+
+[Read the logging and analysis guide](sandbox:/mnt/data/v834-delivery/LOGGING-AND-ANALYSIS-GUIDE.md)
+
+### What's included
+
+| Feature | v8.3.4 |
+|---|---|
+| Fixed scan interval | **90 seconds** |
+| Production candle interval | 15 minutes — unchanged |
+| Original 40-factor selection formula | Unchanged |
+| PRIMARY confirmation rules | Unchanged |
+| Alpha/Beta account routing | Unchanged |
+| BUY, SELL and GTT protection | Unchanged |
+| Daily 9:00 AM pre-open startup | Retained |
+| November 8 Muhurat exception | Retained |
+| Full-market price history | **New logging** |
+| All-tier candidate confirmation timelines | **New logging** |
+| Actual scan-spacing measurements | **New logging** |
+| Candle-data-quality diagnostics | **New logging** |
+
+### What we'll be able to investigate
+
+The biggest improvement is the new full-market price history.
+
+Previously, we had detailed information about the stocks the Fixed engine evaluated, but much less information about stocks it never selected.
+
+Now, each completed market-wide scan records its observed stock prices. That will help us investigate whether a missed stock was already moving, whether discovery was late, and whether confirmation delayed publication.
+
+The logs also capture actual scan spacing, so we can measure whether the new 90-second schedule works consistently.
+
+**One limitation remains:** these are sampled broker prices, not tick-by-tick market data. We will still need suitable historical candles to test whether five-minute or ten-minute strategies would have performed better.
+
+### Verification results
+
+**All GitHub CI checks passed**, including the checks that protect the original trading formula and execution logic.
+
+- Build version: **8.3.4**
+- Version code: **8340**
+- APK SHA-256: `549101bdcc22fa5c268a60a9cd890f08fac403642e76013502b8448729ff7eb0`
+- Source commit: `8248f417f266ef232f00ad012ee5faa393c9ba6b`
+
+urlView successful build verificationhttps://github.com/SuhasSrinivasa1/Multify/actions/runs/42023983392 · urlView source changes — PR #25https://github.com/SuhasSrinivasa1/Multify/pull/25
+
+**Important installation warning:** This APK has a different Android debug signing certificate from v8.3.3. It cannot update that installation in place. Do not uninstall an existing installation while it has app-managed holdings, active protective GTTs or unexported local data. A compatible signing key is required for a safe in-place upgrade.
+
+I recommend treating **v8.3.4 as our final diagnostics test candidate**, rather than changing the strategy again before examining the logs. The build is verified, but its behavior has not yet been validated on your phone during a live market session.
+
+### Tomorrow's objective
+
+After the November 6 trading session, export the complete diagnostic ZIP around **3:40–4:00 PM IST**.
+
+We'll use it to evaluate actual scan intervals, delayed recommendations, missed movers, volume-related signals for evaluated stocks, and which additional historical comparisons are justified.
+
+**For now, the trading logic remains frozen. The improvement is in our ability to understand what happened and why.**

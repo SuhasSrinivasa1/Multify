@@ -1,0 +1,57 @@
+## Multify Trader Pro v8.3.17
+
+I've created a separate **v8.3.17 Accuracy & API Stability** branch. The v8.3.16 branch has not been modified, and the new changes have not been merged into it.
+
+<Link url="https://github.com/SuhasSrinivasa1/Multify/pull/43" title="View v8.3.17 changes in GitHub"/>
+
+The update includes the main corrections we discussed:
+
+- **Accuracy:** Verified candle timestamps, completed candles, current-session VWAP and opening ranges, stronger spread validation, and corrected RSI exhaustion handling.
+- **API cooldowns:** Fixed 50-symbol LTP batching, removed automatic Beta-to-Alpha fallback during broker failures, prevented duplicate sweeps after invalid prefetches, and made request pacing more conservative.
+- **Logs:** Improved scan-outcome classification, separate same-stock recommendation outcomes, and shadow diagnostics for MACD acceleration, RSI slope, order-book imbalance, and peak-entry risk.
+
+The existing per-stock budget, BUY/SELL order handling, reconciliation, hard stop, and GTT/trailing calculations have been preserved.
+
+<box border radius="xl" padding={3} gap={3}>
+  <row align="center" gap={3}>
+    <icon name="smartphone" size="2xl" color="secondary"/>
+    <box flex="1" gap={1}>
+      **Multify Trader Pro v8.3.17**
+
+      <text color="secondary" size="xs">Android APK · 20.6 MB · Version code 8398</text>
+    </box>
+    <badge color="success"><icon name="check-circle" inline/> CI passed</badge>
+  </row>
+  [**Download v8.3.17 Android APK**](sandbox:/mnt/data/multify8317_verified/Multify-TraderPro-v8.3.17-accuracy-api-stability-shadow-debug.apk)
+
+  <divider color="subtle"/>
+  [Complete CI-verified package](sandbox:/mnt/data/Multify-TraderPro-v8.3.17-CI-verified.zip)
+
+  [Exact v8.3.17 source code](sandbox:/mnt/data/multify8317_verified/Multify-TraderPro-v8.3.17-exact-source.zip)
+
+  <Link url="https://github.com/SuhasSrinivasa1/Multify/actions/runs/43050394209" title="Successful GitHub build and verification"/>
+</box>
+
+## Final verification
+
+| Check | Result |
+|---|---|
+| Protected source integrity | <icon name="check-circle" color="success" inline/> Passed |
+| Android unit tests | <icon name="check-circle" color="success" inline/> Passed |
+| Backend tests | <icon name="check-circle" color="success" inline/> Passed |
+| APK compilation | <icon name="check-circle" color="success" inline/> Passed |
+| APK signature verification | <icon name="check-circle" color="success" inline/> Passed |
+| v8.3.16 branch unchanged | <icon name="check-circle" color="success" inline/> Verified |
+| Live trading accuracy improvement | Awaiting live validation |
+
+**Important installation warning:** The new APK uses a different debug signing certificate from v8.3.16. Android will not permit an ordinary in-place update. Please do not uninstall your existing app while it manages holdings, protective GTTs, or unexported trading history. Export diagnostics and reconcile all protections before attempting a replacement.
+
+I recommend keeping **Fixed Auto Buy disabled** during initial validation. The corrected candle and quality inputs intentionally change which stocks can qualify, while the new three-factor challenger and five-minute comparisons remain research-only.
+
+This release addresses known causes of cooldowns, but only actual Groww responses can establish whether HTTP 429 incidents have been eliminated.
+
+The **v8.3.16 branch remains untouched**, and v8.3.17 is isolated in an unmerged draft PR.
+
+<text color="secondary" size="xs">Source commit: `cbc6bc3de71efb64243d101f60150c99130a7936`</text>
+
+<text color="secondary" size="xs">APK SHA-256: `9f06a6537ab7b00f4c4eee42bfc4bb8c29e4a252b57c7330de995bff00dac49b`</text>

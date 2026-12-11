@@ -1,0 +1,101 @@
+# Multify Trader Pro v8.0.0 — First Major Improvement
+
+<badge color="success"><icon name="check-circle" inline/> Built and committed to GitHub</badge>
+
+The **Fixed Early Intelligence** major upgrade is complete as a TEST release. The final GitHub build passed the protected-code checks, backend tests, Android unit tests, APK compilation, and signature verification.
+
+<box border radius="xl" padding={3} gap={3}>
+  <row align="center" gap={3}>
+    <icon name="smartphone" size="2xl" color="secondary"/>
+    <box flex="1" gap={1}>
+      <title size="lg">Multify Trader Pro v8.0.0</title>
+      <text color="secondary" size="xs">Fixed Early Intelligence · Android TEST APK · approximately 19.4 MB</text>
+    </box>
+  </row>
+  [**Download v8.0.0 TEST APK**](sandbox:/mnt/data/Multify-Trader-Pro-v8.0.0-Fixed-Early-Intelligence-TEST.apk)
+
+  [Verified build package](sandbox:/mnt/data/Multify-TraderPro-v8.0.0-major-verified.zip)
+
+  [Complete source code](sandbox:/mnt/data/v8000_major_artifact/Multify-TraderPro-v8.0.0-exact-source.zip)
+</box>
+
+## What has been implemented
+
+| Improvement | Status |
+|---|---|
+| Precise broker quote request/response timing | <icon name="check-circle" color="success" inline/> Implemented |
+| Actual bid–ask spread and absolute volume diagnostics | <icon name="check-circle" color="success" inline/> Implemented |
+| Read-only Early Watch before official Fixed confirmation | <icon name="check-circle" color="success" inline/> Implemented |
+| Track price appreciation before publication | <icon name="check-circle" color="success" inline/> Implemented |
+| Show Early Watch in the Fixed screen | <icon name="check-circle" color="success" inline/> Implemented |
+| Persistent early-opportunity evidence and diagnostic export | <icon name="check-circle" color="success" inline/> Implemented |
+| Mobile watchdog and safe stopped-worker recovery | <icon name="check-circle" color="success" inline/> Implemented |
+| Scan baseline provenance and freshness diagnostics | <icon name="check-circle" color="success" inline/> Implemented |
+| Good-versus-bad entry analysis tooling | <icon name="check-circle" color="success" inline/> Implemented |
+| Groww streaming research adapter | <icon name="check-circle" color="success" inline/> Built, opt-in and research-only |
+
+The streaming adapter is implemented separately using Groww's official Python SDK. **It is not yet a live Android market-data replacement.** That requires account entitlement, deployment, feed coverage, and real-time validation. Therefore, I am not claiming that the existing 77-second Android discovery phase has already been reduced.
+
+The Early Watch is observational only: it does not initiate BUY orders or bypass confirmation. Liquidity flags are also read-only; they do not silently change Fixed's selection rules.
+
+## Fixed strategy preservation
+
+The automated source checks passed against v7.9.44.
+
+| Frozen component | Result |
+|---|---|
+| 40-factor scoring | Unchanged |
+| 15-minute candle strategy | Unchanged |
+| 1.1161043% target | Unchanged |
+| Market-discovery ranking | Unchanged |
+| Repeated PRIMARY confirmation | Unchanged |
+| 150-second scan cadence | Unchanged |
+| Hard stop-loss and trailing GTT rules | Unchanged |
+
+The new intelligence records what happens **before and after** Fixed makes its decisions. It does not rewrite those decisions.
+
+## GitHub commit
+
+<box border radius="lg" padding={3} gap={2}>
+  <row align="center" justify="between">
+    **Major upgrade committed**
+    <badge color="success">CI passed</badge>
+  </row>
+  <text color="secondary" size="xs">Branch</text>
+  `major-v8-fixed-early-intelligence`
+
+  <text color="secondary" size="xs">Final source commit</text>
+  `3cdb6fcd3ce1f413900830a8a71903f6624d071b`
+
+  <Link url="https://github.com/SuhasSrinivasa1/Multify/pull/11" title="GitHub pull request #11"/>
+
+  <Link url="https://github.com/SuhasSrinivasa1/Multify/actions/runs/41640631990" title="Successful build and test results"/>
+</box>
+
+The code is committed on the major-upgrade branch with an open pull request. It has **not** been merged into the main branch.
+
+## Important installation precaution
+
+<row align="start" gap={2}>
+  <icon name="alert-triangle" color="danger" size="lg"/>
+  <box flex="1" gap={1}>
+    **v8.0.0 uses a new debug signing certificate.** Its certificate differs from v7.9.44, so Android cannot install it over that APK as a normal data-preserving update.
+
+    Do not uninstall your current app while it manages open positions, protective GTTs, or learning history that has not been exported. First reconcile broker orders and preserve the local diagnostics.
+  </box>
+</row>
+
+## What we will measure next
+
+The next full trading session should tell us whether the first major improvement is working:
+
+- How early a stock is first detected.
+- How many minutes pass before its first PRIMARY confirmation.
+- How far the price rises before official publication.
+- Whether the bid–ask spread and volume indicate a poor entry.
+- Whether service interruptions or broker API limits are delaying evaluation.
+- Whether the mobile watchdog keeps workers healthy without excessive resource use.
+
+**v8.0.0 is a completed, verified engineering TEST release—not yet a live-trading-validated improvement in profitability.**
+
+The most important improvement is that we can now distinguish **late discovery, confirmation delay, poor liquidity, and actual broker-data latency** using recorded evidence, rather than guessing why Fixed catches a stock near its peak.

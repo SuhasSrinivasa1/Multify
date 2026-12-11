@@ -1,0 +1,43 @@
+I found the root cause and replaced v6.8 with a more stable production architecture.
+
+Your logs showed the scanner was healthy but **over-filtering everything**: it ran **22 forecast scans**, evaluated roughly **39–42 stocks per scan**, and produced **0 eligible candidates every single time**. The old v6.8 gate was too strict, not the market.
+
+The new build is **v6.9.0 Production Learning**.
+
+[Download Multify Trader Pro v6.9.0 APK](sandbox:/mnt/data/Multify-TraderPro-v6.9.0-production-learning-debug.apk)
+
+The main production changes are:
+
+- Forecast target floor stays **≥1.00%**.
+- The binary all-or-nothing gate is replaced by **PRIMARY / SECONDARY / RESEARCH** tiers.
+- **PRIMARY** = real production forecast and the only tier eligible for forecast BUY execution.
+- **SECONDARY** = visible analyst watchlist only; never auto-executed.
+- **RESEARCH** = rejected counterfactual candidate used strictly for learning.
+- The app will no longer become completely blind. If no production-quality candidate exists, it can still show the best observation-only candidate while clearly disabling BUY.
+- PRIMARY thresholds are now realistic rather than near-impossible: trend quality, VWAP/EMA structure, liquidity, RVOL and volatility capacity still matter, but confidence/score are calibrated to what the engine can actually produce.
+- Five recommendations remains a **maximum, not a quota**.
+
+For the next **five distinct trading sessions**, the app now captures a much deeper reverse-engineering dataset. For every scanner candidate it stores the complete technical snapshot, including regime, confidence, directional score, VWAP, EMA9/20/50, slopes, RSI, MACD, RVOL, volume acceleration, candle structure, spread, order-book imbalance, ATR, opening ranges, Donchian levels, 52-week position, every strategy vote, rejection reasons, and quality tier. After market close it reconstructs each candidate's MFE, MAE, close return and whether the ≥1% adaptive target would have hit. It also marks candidates that Multify later selects, which gives us a direct **“what did Multify choose versus what did we see beforehand?”** training set.
+
+I also separated the trading engine from Android's notification-listener lifecycle. The persistent foreground engine now owns monitoring, forecasts, research, ARM readiness and holding management, so listener reconnects cannot silently stop forecasting. Broker calls are paced more conservatively, order closes are serialized/reconciled, network/rate-limit failures are handled more defensively, and after-market learning can resume later if Groww temporarily rate-limits or times out.
+
+Your Multify logic remains intact: the 30-day benchmark is still **entry → maximum price before Multify Book Profit**, and the stock trail remains:
+
+**`max(0.50%, rolling Multify MFE average)`**
+
+with estimated costs included, continuous ₹0.25 high-water ratcheting, non-loosening stops, and the emergency failsafe kept separate.
+
+This build already passed the full CI pipeline successfully: backend tests, Android unit tests, debug build, release build and artifact verification.
+
+**Version:** `6.9.0-production-learning-debug`  
+**Version code:** `690`  
+**CI run:** `38771638661`  
+**APK SHA-256:** `f03cab32cf5da44f3a7123bba8aa7a300904832f0b38119bfdcfa9452ce7ec00`
+
+[Verified v6.9 build bundle](sandbox:/mnt/data/Multify-TraderPro-v6.9.0-verified.zip)
+
+[Source ZIP](sandbox:/mnt/data/Multify-TraderPro-v6.9.0-source.zip)
+
+[Checksums](sandbox:/mnt/data/Multify-TraderPro-v6.9.0-SHA256SUMS.txt)
+
+For these next five sessions, the most valuable thing is to **leave this version installed continuously and avoid reinstalling between days**, because the five-session research ledger and champion history need continuity. At the end of the fifth trading session, export the logs once; that dataset should be substantially more useful for completing the Multify reverse engineering than the older forecast logs.

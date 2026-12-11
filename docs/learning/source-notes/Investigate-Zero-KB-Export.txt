@@ -1,0 +1,553 @@
+# Phayra — 26 November Trading Log Analysis
+
+I've inspected the uploaded diagnostics ZIP, including the Fixed recommendations, historical price observations, factor snapshots, Working Range research, API telemetry and Android health records.
+
+My initial conclusion is that **we have three different problems, and they need three different solutions.**
+
+1. Fixed is generating recommendations, but relatively few are reaching the full target within the measured observation windows.
+2. Working Range is showing promising individual candidates, but its qualification and continuation logic need better validation.
+3. The application is accumulating substantial background work and telemetry. We should optimise that before simply deleting old recommendations.
+
+I would not change the frozen Fixed 40-factor scoring or the existing stop-loss and target thresholds yet. There is enough evidence to identify promising experiments, but not enough to justify changing production rules.
+
+## 1. What the Fixed results actually show
+
+The export contains:
+
+- 63 Fixed recommendation events across 25 and 26 November.
+- 46 recommendations generated on 26 November.
+- 1,891 factor snapshots.
+- 3,139 scan observations.
+- 5,348 sampled outcome chronology records.
+
+The 26 November export was captured at approximately 13:12 IST, so today's observations are not complete trading-day results.
+
+### Today's Fixed recommendations
+
+| Metric | Observed |
+|---|---:|
+| Recommendations | 46 |
+| Sampled full-target hits | 17 |
+| Reached +0.50% | 28 |
+| Reached +0.55% | 28 |
+| Still marked active | 29 |
+| Maximum adverse excursion ≥2% | 12 |
+
+The 17 target hits are sampled price observations, not verified profitable trades.
+
+Importantly, the remaining 29 are not automatically failures. They were still active at export time.
+
+### A more useful test: matured observations
+
+The separate maturity study provides a more conservative comparison.
+
+| Observation horizon | Sampled events | +0.50% | +0.55% | Full target |
+|---|---:|---:|---:|---:|
+| 15 minutes | 41 | 11 | 11 | 6 |
+| 20 minutes | 40 | 12 | 12 | 8 |
+| 30 minutes | 38 | 15 | 15 | 7 |
+| 60 minutes | 33 | 14 | 14 | 6 |
+
+These are overlapping observation horizons, not independent samples. The changing denominators also matter.
+
+The important finding is that the full-target rate is only 14.6% in the 15-minute cohort and 18.2% in the 60-minute cohort.
+
+That deserves investigation. However, sampled LTP prices cannot establish the exact intrabar target-before-stop sequence.
+
+### The most important Fixed finding: target versus stop order
+
+I reconstructed the sampled price paths for today's 46 recommendations, using the existing 90-second conservative post-scan observation delay.
+
+At the time of export:
+
+| Sampled outcome | Events |
+|---|---:|
+| Target reached before −2% stop | 14 |
+| −2% stop reached before target | 10 |
+| Neither threshold reached | 22 |
+
+This is more informative than simply counting the 17 target hits.
+
+Three recommendations reached the target only after the sampled path had already crossed the stop. Two others reached the target first and crossed the stop later.
+
+This is why we must measure **first-touch order**, not just whether a target was ever touched.
+
+These are simulated research outcomes using sampled prices, not actual broker fills or realised P&L.
+
+### What this suggests
+
+I would investigate three things before changing Fixed:
+
+1. Whether recommendations are being published after too much of their initial price movement has already occurred.
+2. Whether the strongest-looking setups are already overextended when the application identifies them.
+3. Whether the current target requires too much movement relative to the remaining volatility and time in the session.
+
+The target is approximately +1.116%, and the original −2% stop remains unchanged.
+
+I would not reduce the target just because the hit rate is disappointing. First we need to establish whether the entry selection, publication timing or target distance is responsible.
+
+## 2. Working Range: the current evidence
+
+This section needs attention too.
+
+The export contains 30 first-qualification events, 23 confirmed events and 19 retained recommendation outcomes.
+
+| Working Range outcome | Count |
+|---|---:|
+| Target reached before stop | 7 |
+| Stop reached first | 1 |
+| Momentum weakening | 6 |
+| Still in range | 3 |
+| Awaiting confirmation | 2 |
+
+Ten of the 19 observations reached at least +0.50%; seven reached the full target.
+
+These are research observations, not realised trades. Working Range auto-buy was disabled.
+
+### What is concerning?
+
+The current qualification requirements are quite restrictive:
+
+- RSI ≥75.
+- RVOL ≥1.
+- Green volume share ≥80%.
+- EMA9 > EMA20 > EMA50.
+- Positive EMA slopes.
+- Positive MACD histogram slope.
+- Target requirement ≤1.6 ATR.
+- Two consecutive confirmations.
+- Maximum 1.6% drift from the first qualifying price.
+
+The recent rejection log also shows frequent failures of RSI, green-volume-share, RVOL and MACD conditions.
+
+My concern is that we may be selecting stocks after a considerable part of their momentum has already occurred.
+
+However, I would not simply lower RSI or volume thresholds. We should test one parameter at a time against the same candidate population.
+
+## 3. Is Fixed actually learning from these samples?
+
+**Not automatically in the way you are expecting.**
+
+I checked the learning and shadow-review records.
+
+The current configuration has:
+- 16 observational shadow hypotheses.
+- One registered daily experiment concerning the 14:45 publication cutoff.
+- Baseline cutoff: 15:15.
+- Challenger cutoff: 14:45.
+- Independent completed experiment days: **0**.
+- Production trading-rule changes: none.
+
+The 5-minute versus 15-minute comparison also has zero matched candidate pairs.
+
+Therefore, the application is collecting evidence, but it is not yet automatically adapting the Fixed strategy based on today's 46 recommendations.
+
+We need to close this gap.
+
+### One particularly interesting discovery: repeat recommendations
+
+I separated the 46 events into initial recommendations and repeat recommendations.
+
+| Cohort | Events | 60-minute matured | Target first | Stop first |
+|---|---:|---:|---:|---:|
+| First recommendation for symbol | 32 | 25 | 5 | 5 |
+| Repeat recommendation | 14 | 8 | 1 | 3 |
+
+This is worth investigating.
+
+Repeat recommendations appear weaker, particularly over 60 minutes.
+
+It doesn't prove that repeats should be suppressed. But it justifies a shadow experiment.
+
+**My proposed experiment:**
+
+Compare the existing 30-minute repeat-event separation against a 45-minute challenger.
+
+- Original strategy continues unchanged.
+- Challenger runs independently.
+- Compare the same candidate population.
+- Measure target-before-stop, MFE, MAE and time to target.
+
+Do not promote the challenger based on one session.
+
+### Another important correction to our telemetry
+
+I found that the current Primary progression report does not reset its first-PRIMARY reference after an intervening non-PRIMARY observation.
+
+That means repeat recommendations can show artificially large first-PRIMARY-to-entry drift.
+
+I reconstructed the reference using the actual reset requirement.
+
+The median drift was approximately:
+
+- Initial recommendations: +0.14%.
+- Repeat recommendations after reset: −0.13%.
+
+The corresponding median time from the fresh PRIMARY observation to recommendation generation was approximately 2.45 and 1.95 minutes respectively.
+
+**This means we should not incorrectly label repeat recommendations as late entries.** The progression telemetry needs to become reset-aware.
+
+---
+
+## 4. Working Range: what I would improve
+
+There is another important measurement we should introduce: matched observation horizons.
+
+I reconstructed outcomes from the confirmation reference price using the same 90-second post-confirmation observation delay.
+
+| Horizon | Matured candidates | Target first | Stop first | Median MFE | Median MAE |
+|---|---:|---:|---:|---:|---:|
+| 15 min | 14 | 3 | 3 | +0.31% | −0.46% |
+| 30 min | 13 | 3 | 3 | +0.43% | −0.67% |
+| 60 min | 13 | 3 | 5 | +0.69% | −1.10% |
+
+The Working Range research stop here is −1%, not the Fixed production stop.
+
+This suggests that the strategy is struggling to sustain its initial momentum.
+
+### My recommendation
+
+I would not immediately reduce all the entry thresholds.
+
+Instead, make the following telemetry improvements:
+
+1. Capture RSI, RVOL, green-volume share and MACD slope at first qualification.
+2. Capture them again at confirmation.
+3. Record the price difference between first qualification and confirmation.
+4. Record whether momentum is strengthening or weakening between the two scans.
+5. Evaluate outcomes at identical 15-, 30- and 60-minute horizons.
+
+At present, we cannot reliably establish which entry-time combination is responsible for the successful outcomes because the retained feature values are not a complete immutable entry-time snapshot.
+
+### One possible future experiment
+
+Test the green-volume-share threshold of 80% against 75%, independently.
+
+But first capture the entry-time features properly.
+
+The rejection log contains 600 observations, with these frequent rejection reasons:
+
+| Rejection reason | Observations |
+|---|---:|
+| RSI below 75 | 492 |
+| Green volume share below 80% | 460 |
+| RVOL below 1 | 409 |
+| MACD slope not positive | 381 |
+| EMA alignment failure | 301 |
+| Target requirement above 1.6 ATR | 270 |
+
+These counts overlap. They are not 2,819 different rejected stocks.
+
+We need to establish whether relaxing one condition actually improves target-first outcomes rather than simply increasing recommendations.
+
+**Working Range Auto-Buy should remain OFF during this research.**
+
+---
+
+# 5. Why is the application becoming slow?
+
+This is where I found something particularly important.
+
+I don't think the problem is simply that 50 recommendation cards are being displayed.
+
+I inspected the Android source code.
+
+The Fixed screen already uses a `LazyColumn`, which is designed to render large lists efficiently.
+
+However, there is a more concerning issue.
+
+### A. Repeated database-style operations on SharedPreferences
+
+The current `FixedRecommendationStore`:
+
+1. Loads the entire recommendation state.
+2. Deserializes the JSON.
+3. Updates one recommendation.
+4. Serializes the entire state again.
+5. Performs a synchronous SharedPreferences commit.
+
+The outcome monitor can call this operation repeatedly for individual recommendations.
+
+At 10 recommendations, this is manageable.
+
+At 50 recommendations, one monitoring cycle can involve many whole-state serialization and disk-commit operations.
+
+The `FixedOutcomePerformanceStore` also loads, rebuilds and commits its JSON sample collection.
+
+This is my strongest code-level performance concern.
+
+Sources:
+- urlFixedRecommendationStore implementationhttps://github.com/SuhasSrinivasa1/Multify/blob/v9056-ownership-intelligence-20261125/app/src/main/java/com/multify/traderpro/data/repository/FixedRecommendationStore.kt
+- urlFixedOutcomePerformanceStore implementationhttps://github.com/SuhasSrinivasa1/Multify/blob/v9056-ownership-intelligence-20261125/app/src/main/java/com/multify/traderpro/data/repository/FixedOutcomePerformanceStore.kt
+
+### B. The application is accumulating substantial logs
+
+Here is the actual size of today's important diagnostic files.
+
+| File | Uncompressed size |
+|---|---:|
+| System audit | 90.72 MB |
+| Fixed factor snapshots | 26.04 MB |
+| Full-market price paths | 9.00 MB |
+| Outcome chronology | 2.33 MB |
+| Fixed scan observations | 0.68 MB |
+| Working Range research | 0.53 MB |
+
+These alone represent approximately 130 MB of uncompressed data.
+
+The ZIP is only 14.76 MB because of compression.
+
+The system audit contains 144,034 records.
+
+Particularly significant:
+
+- 37,760 HTTP trace records.
+- 35,326 API wire records.
+- 26,294 API rate-limit/governor records.
+
+Most of those rate-limit records are repetitive governor-wait events.
+
+The telemetry queues reported zero dropped records, which is good. However, the amount of disk activity is substantial.
+
+We should preserve important evidence while reducing repetitive logging.
+
+### C. Scanning is taking longer than intended
+
+Today's 137 scan profiles show:
+
+| Measurement | Result |
+|---|---:|
+| Median scan duration | 90.3 seconds |
+| P90 scan duration | 109.5 seconds |
+| Maximum | 198.1 seconds |
+| Median actual scan-start spacing | 92.7 seconds |
+| P90 scan-start spacing | 112.8 seconds |
+| Scans exceeding 90 seconds | 72 |
+
+Additional findings:
+
+- Median cumulative governor wait per scan: approximately 90 seconds.
+- Median live requests per scan: 74.
+- Median historical requests per scan: 21.
+- Recorded historical cache hits: zero.
+
+The cumulative governor wait is summed across requests and may overlap; it is not equivalent to wall-clock scan duration.
+
+There were also eight HTTP 429 incidents today: five Alpha and three Beta.
+
+The recorded Alpha request counts were below the application's configured local limits. We cannot establish the broker's hidden endpoint-specific limits from these logs.
+
+This suggests that API pacing, historical retrieval and cooldowns deserve attention.
+
+### D. Is the UI itself responsible?
+
+I checked the watchdog and UI telemetry.
+
+There were no recorded STALLED watchdog states, and thermal status was normal in almost all observations.
+
+However, the UI composition and operator-transition telemetry were empty.
+
+Consequently, we cannot conclusively identify the main-thread frame-rendering bottleneck.
+
+My conclusion:
+
+**Repeated synchronous persistence is the leading code-level suspect, with excessive background logging and API pacing adding further pressure. The actual UI jank still needs Android frame-time profiling.**
+
+---
+
+# 6. Your automatic export and clearing idea
+
+I actually like this idea.
+
+But I would improve its implementation slightly.
+
+Instead of exporting everything repeatedly and clearing the application, I recommend an incremental archival system.
+
+## Proposed automatic archive policy
+
+| Trigger | Action |
+|---|---|
+| 20 new Fixed recommendations | Create archive checkpoint |
+| 3 hours since previous checkpoint | Create archive checkpoint |
+| Market close | Create final daily archive |
+| 21:30 IST | Complete nightly backup |
+
+Whichever of the first two conditions occurs earlier triggers the next checkpoint.
+
+### What happens after each checkpoint?
+
+**Step 1: Preserve everything**
+
+Create an incremental archive containing:
+
+- New Fixed recommendations.
+- Working Range observations.
+- Market-price paths.
+- Factor snapshots.
+- API diagnostics.
+- Execution and protection events.
+- Outcome chronology.
+
+**Step 2: Verify the archive**
+
+Before doing anything else:
+
+- Verify ZIP integrity.
+- Verify record counts.
+- Verify timestamps.
+- Calculate SHA-256.
+- Confirm successful archive creation.
+
+**Step 3: Clear the working display**
+
+After verification:
+
+- Remove completed older cards from the active screen's working set.
+- Retain the latest 20 recommendations in the main display.
+- Make older batches accessible through archived history.
+
+**Step 4: Preserve averages**
+
+The daily averages must remain untouched.
+
+They should be maintained separately in a compact daily summary.
+
+For example:
+
+| Daily metric | Retained |
+|---|---|
+| Total recommendations | Yes |
+| PRIMARY/SECONDARY | Yes |
+| +0.50% hits | Yes |
+| +0.55% hits | Yes |
+| Target-first | Yes |
+| Stop-first | Yes |
+| Unresolved | Yes |
+| Average and median MFE | Yes |
+| Average and median MAE | Yes |
+| Time to target | Yes |
+| Time-window performance | Yes |
+
+### One very important precaution
+
+I do NOT recommend clearing application data.
+
+That could remove:
+
+- Broker credentials.
+- Pending order intents.
+- Open-position tracking.
+- GTT identifiers and protection state.
+- Research databases.
+- Daily averages.
+
+We must never risk losing broker-side protection information simply to improve performance.
+
+Only the completed diagnostic segments and temporary display cache should be eligible for rotation, and only after verified archival.
+
+### How I would implement the storage improvement
+
+Move the frequently updated recommendation and outcome records to transactional SQLite/Room storage.
+
+Use a single database transaction to update all changed recommendations after a monitoring sweep, rather than serializing the entire JSON collection repeatedly.
+
+Keep the current dashboard as a small, bounded working set.
+
+Keep the daily averages in a separate compact table.
+
+For audit logs, use buffered writes and aggregate repetitive governor waits by scan and endpoint, while preserving every actual 429, BUY, SELL, GTT and protection event.
+
+This is substantially better than periodically clearing the entire application.
+
+---
+
+# 7. My prioritised improvement plan
+
+I would divide the next update into three groups.
+
+| Priority | Change | Reason |
+|---|---|---|
+| P0 | Correct target-first versus stop-first analytics | Prevent misleading success averages |
+| P0 | Batch Fixed recommendation persistence | Address the strongest scaling bottleneck |
+| P0 | Automatic incremental archives every 20 recommendations / 3 hours | Preserve logs without unlimited growth |
+| P1 | Reset-aware repeat recommendation telemetry | Correct first-PRIMARY drift measurements |
+| P1 | Shadow-test repeat-event separation of 30 vs 45 minutes | Investigate weaker repeat signals |
+| P1 | Capture Working Range entry-time features | Identify the actual failure patterns |
+| P1 | Reuse completed 15m historical candles | Reduce redundant historical requests |
+| P1 | Aggregate repetitive API governor logging | Reduce disk activity |
+| P2 | Android frame-time, heap and GC monitoring | Identify actual UI stuttering |
+| P2 | Keep only the latest 20 cards in the active display | Bound UI working-set size |
+
+## 8. How the automatic learning should work
+
+This is the part I consider most important.
+
+I want one controlled adaptation process covering Fixed and Working Range.
+
+The process should be:
+
+1. Collect every completed recommendation.
+2. Deduplicate repeat events correctly.
+3. Classify target-first, stop-first and unresolved.
+4. Calculate matched-horizon MFE/MAE.
+5. Identify the weakest-performing pattern.
+6. Select one parameter for shadow testing.
+7. Compare the challenger with the frozen baseline.
+8. Repeat over three independent trading sessions.
+9. Promote only after consistent improvement and explicit approval.
+
+No simultaneous changes to five or six parameters.
+
+No automatic change to the production Fixed model.
+
+No lowering targets or changing stops merely to improve a displayed hit rate.
+
+---
+
+# 9. What I want to establish in the next trading session
+
+I would keep the production configuration unchanged for the next session while collecting:
+
+**Fixed**
+- First recommendation versus repeat recommendation.
+- Reset-aware first PRIMARY price.
+- Actual publication time.
+- Target-first and stop-first.
+- 15/30/60-minute outcomes.
+- VWAP extension and target/ATR.
+
+**Working Range**
+- Initial qualification features.
+- Confirmation features.
+- Price drift.
+- Momentum deterioration.
+- 15/30/60-minute outcomes.
+
+**Application performance**
+- Recommendation count versus memory usage.
+- Time spent serializing recommendation state.
+- Main-thread frame delays.
+- GC frequency.
+- Disk-write latency.
+- Archive creation and verification time.
+- API wait and cache-hit rates.
+
+The full-day export is particularly important because the current ZIP ends at 13:12 IST. We still need the afternoon and closing-session observations.
+
+---
+
+## My final verdict
+
+I would not rewrite your trading strategy.
+
+I see three more productive improvements:
+
+1. **Improve the quality of the measurements:** We need true target-before-stop success, not merely target-ever-touched.
+2. **Improve the quality of the recommendations:** Repeat events deserve closer scrutiny, and Working Range needs better entry-time evidence.
+3. **Improve the application architecture:** Batch persistence, archive incrementally, bound the active display and retain daily averages.
+
+The most important immediate fix is actually the performance architecture. If the application becomes increasingly slow, it will eventually compromise the very scanning and monitoring that we are trying to improve.
+
+**My recommendation is to make the next update primarily a performance and evidence-integrity update, with production trading rules frozen.** We can run the strategy experiments in shadow mode alongside it.
+
+Once you upload the complete end-of-day ZIP, I can validate whether the patterns identified here persist through the afternoon and use that as the baseline for the next controlled improvement.

@@ -1,0 +1,23 @@
+Done. **v7.7.2 – Universal Positive Replay** is the final verified APK.
+
+[**Download Multify Trader Pro v7.7.2 APK**](sandbox:/mnt/data/Multify-TraderPro-v7.7.2-universal-positive-replay-debug.apk)
+
+The critical confirmation: **Fixed has not changed.** The authoritative CI passed the final Fixed source/architecture lock, and the protected Fixed region is byte-for-byte identical. The entire shared trailing-stop policy is also byte-for-byte unchanged: **+0.55% arm → +0.50% protected gain → +0.10% ratchet**. Multify immediate buying, Fixed 2.5-minute priority, trailing monitoring, API priority, and the v7.6.9/v7.7.x speed architecture remain intact.
+
+This version adds the new work **only to Forecast/adaptive after-hours processing**: universal positive evidence from **Fixed + Multify + Forecast**, target misses that still activated the common profitable trailing logic count as positive evidence, negative/flat outcomes remain diagnostic only, 40-factor/family evidence is retained where available, market-regime/cap-proxy/time/setup context is used, and learning requires multiple samples across at least **3 trading days and 3 symbols** before contextual bonuses can mature. Fixed outcomes and Multify outcomes are replayed after market hours; none of that writes back into Fixed.
+
+One limitation I preserved rather than inventing data: explicit sector classification is currently scaffolded as `UNAVAILABLE` because the app does not yet have a sufficiently reliable sector source. Large/mid/small context is implemented as a **market-cap proxy cohort**, not claimed as an official exchange classification.
+
+Verification details: CI run **39967768268** completed successfully on commit `f0f1d15ba15f5935227c5a0af455f663351965a2`. Package is `com.multify.traderpro.vivoy73final`, versionCode **772**, versionName `7.7.2-universal-positive-replay-debug`, and APK SHA-256 is:
+
+`4aabcfc3844c3aba5fda2d4a336c44c8f3d5f67a1067f547c4022baa54e1ca37`
+
+Because you have already uninstalled the previous version, the changing debug signing certificate is **not an installation blocker this time**.
+
+For completeness:
+
+[Verified v7.7.2 CI bundle](sandbox:/mnt/data/Multify-TraderPro-v7.7.2-universal-positive-replay-verified.zip)
+
+[Exact v7.7.2 source](sandbox:/mnt/data/Multify-TraderPro-v7.7.2-source.zip)
+
+After installing, re-enable **notification access**, authenticate Groww, confirm static-IP/DDPI status, and ARM when you are ready. The first five completed live trading sessions remain Forecast calibration sessions; **Fixed, Multify buying, and trailing protection operate normally during that period.**
