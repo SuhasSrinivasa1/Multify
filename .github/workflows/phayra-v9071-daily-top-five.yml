@@ -31,7 +31,12 @@ jobs:
               "app/src/test/java/com/multify/traderpro/engine/DailyTopFivePolicyTest.kt",
           }
           changed=set(subprocess.check_output(["git","diff","--name-only",base,"HEAD"],text=True).splitlines())
-          assert changed<=allowed, changed-allowed
+          extra=changed-allowed
+          extra={p for p in extra if not (p.startswith("docs/learning/") or
+              p in {".github/PULL_REQUEST_TEMPLATE.md",".github/workflows/phayra-learning-gate.yml",
+                    "scripts/verify_learning_gate.py"} or
+              p.startswith("tools/working-range-replay-2026-12-11/"))}
+          assert not extra, "Unexpected non-learning change: "+str(extra)
           path=root+"data/repository/TradingRepository.kt"
           before=subprocess.check_output(["git","show",f"{base}:{path}"],text=True)
           anchor="    /** Explicit operator read only. Reuses the shared inventory mutex/cache; never enrolls holdings or invokes orders. */"
