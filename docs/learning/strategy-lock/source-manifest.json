@@ -1,0 +1,1727 @@
+{
+  "schema": "phayra-strategy-source-lock-v1",
+  "baseline_commit": "0ac46360b4522b120c1808f4873c8d2377992e0e",
+  "baseline_branch": "strategy-baseline-v9.0.71-20261211",
+  "scope": {
+    "prefixes": [
+      "app/src/main/",
+      "backend/app/",
+      "tools/"
+    ],
+    "exact": [
+      "app/build.gradle.kts",
+      "build.gradle.kts",
+      "gradle.properties",
+      "settings.gradle.kts",
+      "backend/requirements.txt",
+      "backend/Dockerfile",
+      "backend/docker-compose.yml",
+      "FIXED_FINAL_LOCK.gitsha",
+      "FIXED_INPUT_SEMANTICS_V772.gitsha",
+      "scripts/verify_v8323_fixed_lock.py"
+    ]
+  },
+  "entries": [
+    {
+      "path": "app/build.gradle.kts",
+      "mode": "100644",
+      "oid": "366766ff19102313eaefce147f5cfc3fb6cbe801"
+    },
+    {
+      "path": "app/src/main/AndroidManifest.xml",
+      "mode": "100644",
+      "oid": "6013ccf33f16b10a14572893b8bc55507f9ad268"
+    },
+    {
+      "path": "app/src/main/assets/embedded_historic_intelligence_v2.json.gz",
+      "mode": "100644",
+      "oid": "7f3fc0fe37fb1b0646bbe69ece633d07901f54f2"
+    },
+    {
+      "path": "app/src/main/assets/multify_history_seed.csv",
+      "mode": "100644",
+      "oid": "08c10a189ab517850557f7f9383ea8b1ee08eb6e"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/local/AppDatabase.kt",
+      "mode": "100644",
+      "oid": "816a7cb9325fcf5a30203692071077087ea1953f"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/local/ExecutionSampleEntity.kt",
+      "mode": "100644",
+      "oid": "ad8dbaef114e18c3c760aa646db91da0dc73dde3"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/local/LearningDao.kt",
+      "mode": "100644",
+      "oid": "c058643e7937b95db4ce44514c545d77659c9b5f"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/local/LearningEntities.kt",
+      "mode": "100644",
+      "oid": "e8ed750308cbd6e97d74ce8c75a53b3ee1407bd8"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/local/ManagedPositionEntity.kt",
+      "mode": "100644",
+      "oid": "64216a96a553631bfaf2210f97b0c7557c663db3"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/local/ManagedTradeDao.kt",
+      "mode": "100644",
+      "oid": "637e45b79ddf8cf3b87846e0a2714c581fceba5b"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/local/ManagedTradeEntity.kt",
+      "mode": "100644",
+      "oid": "aa29881622b00e11f32e8ae727ed85a1396c8d7e"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/local/SignalEventDao.kt",
+      "mode": "100644",
+      "oid": "5c5337caae932bcf76ad8a423394ae3f53e5281a"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/local/SignalEventEntity.kt",
+      "mode": "100644",
+      "oid": "71e4b49e0a99daed6eda5a83120711e294f01135"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/logging/AuditLogger.kt",
+      "mode": "100644",
+      "oid": "9fcf514b0435471c4addfa8e222d42bf5a50a843"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/logging/DecisionEvidenceJournal.kt",
+      "mode": "100644",
+      "oid": "9e7ff01db7132f413a7a9e11560f1bb49bfb1d84"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/logging/FixedFactorTelemetry.kt",
+      "mode": "100644",
+      "oid": "630cd7ec261a114667eb9062f8b2cc0d2c347eb3"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/logging/FixedMarketPathTelemetry.kt",
+      "mode": "100644",
+      "oid": "246452751f6e9f3d7805683e21f22f090bac510b"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/logging/FixedQuoteTelemetryPolicy.kt",
+      "mode": "100644",
+      "oid": "9d85a874211ee619d1a9febc69f776407533504c"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/logging/FixedResearchAuditClassificationPolicy.kt",
+      "mode": "100644",
+      "oid": "ce5564bcc8353025b43bf3fad6e672961e7b5236"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/logging/FixedUiRenderEvidenceStore.kt",
+      "mode": "100644",
+      "oid": "cbd4146a099a6e03b4b1fe23e885e1a5048cbdd7"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/logging/WorkingRangeRecommendationStore.kt",
+      "mode": "100644",
+      "oid": "07d83b5fc0e31e73c4a851f0727a2fd1857e42d0"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/network/AlphaAsyncCallFactory.kt",
+      "mode": "100644",
+      "oid": "d5a99d5dc4155467eb97f52a569c7ac1bad05dac"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/network/AlphaResearchAdmissionGate.kt",
+      "mode": "100644",
+      "oid": "dc89a6eb7ba0bd7078b2f45f55cb125c65190763"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/network/ApiModels.kt",
+      "mode": "100644",
+      "oid": "bfc335931793028540ce9862e6cb0e56c2653b6f"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/network/BetaHttpTraceInterceptor.kt",
+      "mode": "100644",
+      "oid": "03cf247137e155643f6c4583d3e6f9ace488475c"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/network/BetaPriorityPermitQueue.kt",
+      "mode": "100644",
+      "oid": "34f6e4f95916a3bc709bd8589dc943d32fc04564"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/network/BetaReadOnlyInterceptor.kt",
+      "mode": "100644",
+      "oid": "8bd976a5aef2a192562fe827b0a5002c81e67d9b"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/network/BetaResearchGate.kt",
+      "mode": "100644",
+      "oid": "edb39b189e174ce3c6a0f2e36a13cd65f4d82ade"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/network/BrokerWireAuditInterceptor.kt",
+      "mode": "100644",
+      "oid": "576e1f4023e2b38a6df97961c207bccf92a0e080"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/network/FixedQuoteTimingRegistry.kt",
+      "mode": "100644",
+      "oid": "5df82cb6a57cb133fcc89e58940ed17149325f48"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/network/FixedScanTrendStore.kt",
+      "mode": "100644",
+      "oid": "976ef0ce01d59d685eeea100f5f655412bfebdbf"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/network/GrowwApi.kt",
+      "mode": "100644",
+      "oid": "785031f9206cfacf15cdbb384ff3f74824a775a0"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/network/GrowwApiFactory.kt",
+      "mode": "100644",
+      "oid": "2ed3c9b5046da63b4a4d64d902020f1f444be44a"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/network/GrowwApiUsageLedger.kt",
+      "mode": "100644",
+      "oid": "7638003d9471e696a8629c86ed4b26e34cc9efa3"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/network/GrowwHistoricalThrottlePolicy.kt",
+      "mode": "100644",
+      "oid": "086de8f5dc5255df00b53d2fa986c5b69cc5dd4f"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/network/GrowwHotDataCacheInterceptor.kt",
+      "mode": "100644",
+      "oid": "49ffe7a6819032ba4a5b8dc983407d3022547ded"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/network/GrowwHttpTraceLedger.kt",
+      "mode": "100644",
+      "oid": "cd261aa1a0aa67b3fd9f2524213b4421c6d75c31"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/network/GrowwModels.kt",
+      "mode": "100644",
+      "oid": "4064cb5077d81d0ec0ff2fecdf3fe76322f62c07"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/network/GrowwRateLimitInterceptor.kt",
+      "mode": "100644",
+      "oid": "03ecbb5b1c3666f333bcc9b70ec5f89dee8c2dad"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/network/GrowwRecoveryGate.kt",
+      "mode": "100644",
+      "oid": "c5ed22f43c9e98b6f25b0f736392eeb6be50e451"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/network/PublicIpApi.kt",
+      "mode": "100644",
+      "oid": "cca3d6d3043e57bb2aa7127cda5c8574194c8074"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/preferences/AppPreferences.kt",
+      "mode": "100644",
+      "oid": "2c4a26b43f4c4fdbb8d010b9a94c45e041ce17e2"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/preferences/SecretStore.kt",
+      "mode": "100644",
+      "oid": "ee04291ab417a87989b7adb859b7c296e3a876d6"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/AdaptiveLowResearchStore.kt",
+      "mode": "100644",
+      "oid": "345d1401893a0b7065329f7c6516588a6f590263"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/AmfiMarketCapClassification.kt",
+      "mode": "100644",
+      "oid": "9f89e378e33ab4a673c5866e95306f570747d96b"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/BrokerExecutionRetryGuard.kt",
+      "mode": "100644",
+      "oid": "75194cf8d61ab493da226bec68634ba6c47d5d02"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/DailyShadowArchiveReview.kt",
+      "mode": "100644",
+      "oid": "5635db05c6e89621bfe219e7514598bc914e25a5"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/DailyTopFiveRepository.kt",
+      "mode": "100644",
+      "oid": "9c22bc31cb49ba5c82f05a3b3b6955ecc5b56e69"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/DiagnosticZipIntegrity.kt",
+      "mode": "100644",
+      "oid": "c7f3ad7e86673e0347e9b258ca146c5969914158"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/EmbeddedHistoricalIntelligenceStore.kt",
+      "mode": "100644",
+      "oid": "5eb1cf118d45a28c04068b03d2658a20ddaf500c"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/EquityEodResearchRepository.kt",
+      "mode": "100644",
+      "oid": "ff704bba43de8b75d87353435e7e48b932207bd1"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/EquityLowValuationStore.kt",
+      "mode": "100644",
+      "oid": "174496619d1094ed23f40bb0a08b36e8889eb208"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/FixedAutoBuyOrderStore.kt",
+      "mode": "100644",
+      "oid": "86d1a3dceb7da1b8fd06b846e07d9e6008d98b38"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/FixedEarlyWatchJournal.kt",
+      "mode": "100644",
+      "oid": "ccf756e61b413b261d36fe43637478dee8a61412"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/FixedEngineSnapshotStore.kt",
+      "mode": "100644",
+      "oid": "0e35a89bf9bd45fdf3a5fca63ce27901458ea2bd"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/FixedFastCandidatePriceStore.kt",
+      "mode": "100644",
+      "oid": "53b8eee61d4225112232791dc18d4a2e6c359d2c"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/FixedFiveMinuteShadowJournal.kt",
+      "mode": "100644",
+      "oid": "c85892a581fd1c3d9bc3f7d5086ea5888d32659c"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/FixedHistoricalEvidenceArchive.kt",
+      "mode": "100644",
+      "oid": "636e41d8fdccf6045e1d336d85d4216932a4c518"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/FixedImportedSameDayDedupJournal.kt",
+      "mode": "100644",
+      "oid": "00a3d71d8dfecbd61aac89f87aad992528d59f24"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/FixedMarketDiscoveryStateStore.kt",
+      "mode": "100644",
+      "oid": "abdfa1cb94cb8f4f5452edfb22d4a00d67c9a3e0"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/FixedMarketPulseResearchStore.kt",
+      "mode": "100644",
+      "oid": "9bd88cdcc7af40100933ac5b12da42112d0fab45"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/FixedOutcomePerformanceStore.kt",
+      "mode": "100644",
+      "oid": "78b214abec883719d19d76ac2938404a571ca770"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/FixedPrimaryProgressionResearch.kt",
+      "mode": "100644",
+      "oid": "13554df1205f7d2e70686b6e9b55826bc347c5bb"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/FixedRecommendationStore.kt",
+      "mode": "100644",
+      "oid": "329553c7fae08c5ac35ea4667ace3ba9bb2bfd78"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/ForecastAutoBuyOrderStore.kt",
+      "mode": "100644",
+      "oid": "f337ec2df10793323c7127ec61c97d1f1f06ba5c"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/ForecastNewsDatePolicy.kt",
+      "mode": "100644",
+      "oid": "99ca2dc41de6c6b643f5fbd89986ae0793671071"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/ForecastNewsJournal.kt",
+      "mode": "100644",
+      "oid": "0df28fdb5200984c6025faecd6c6a5ced9949076"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/ForecastNewsMonitor.kt",
+      "mode": "100644",
+      "oid": "24a84f7c8d3d6890c0c752bffc3319ab90263ae0"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/ForecastNewsSymbolResolutionPolicy.kt",
+      "mode": "100644",
+      "oid": "86da62cea3795512999d65da5162338bacd34987"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/ForecastSharedDiscoveryPolicy.kt",
+      "mode": "100644",
+      "oid": "e5cf00962d2e852b79134c268405af828274ce78"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/ForecastSourceNotificationJournal.kt",
+      "mode": "100644",
+      "oid": "1bdb63af418ce8ce02b3f9d4c0c14c8ca0ad9d93"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/ForecastUnivestJournal.kt",
+      "mode": "100644",
+      "oid": "abc0b315be2ea57938e2157c39b405e7ba75e3b9"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/InstitutionalDisclosureStore.kt",
+      "mode": "100644",
+      "oid": "3ea3af06a822239d99f3191d96d3562c36d0bdb6"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/LargeIndexResearchPolicy.kt",
+      "mode": "100644",
+      "oid": "952bb00cfa007d797b732256b2fb2cb8661339d9"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/LargeWatchFeaturePolicy.kt",
+      "mode": "100644",
+      "oid": "41108b34f0abab73a1c481d6305ce79cfb5dab60"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/LargeWatchLearningStore.kt",
+      "mode": "100644",
+      "oid": "0c53c9e901369cf8d3a1e36933f31ca0b3e99031"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/LiveNewsIntelligence.kt",
+      "mode": "100644",
+      "oid": "5300a47ff009d3a2b3c6df6bb21f1ef183bb825b"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/LowPeResearchPolicy.kt",
+      "mode": "100644",
+      "oid": "b4c4a6ae8970ef08fff2f6a984752815b777d984"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/MarketDiscoveryStateStore.kt",
+      "mode": "100644",
+      "oid": "40fc6484276bbe9daf2a256078da0f67c07d72b4"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/NseBhavcopyFileImporter.kt",
+      "mode": "100644",
+      "oid": "80f4bb54dca54abedf62afb43e54b00175c3c27e"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/NseMarketCapResearch.kt",
+      "mode": "100644",
+      "oid": "f9c4f97a3092aa1ad03cd43926d746e93288587e"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/NseSymbolRepository.kt",
+      "mode": "100644",
+      "oid": "2921c25c5292d43e124e7c00bcb22079c1053bf2"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/PortfolioPreview.kt",
+      "mode": "100644",
+      "oid": "a533558db8f2e8c610186b2ac7230a121d7e3bb7"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/PortfolioShadowResearch.kt",
+      "mode": "100644",
+      "oid": "d5a14a3136431ab25b46a005fd5c500832b0fc8c"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/ResearchDatabaseBackup.kt",
+      "mode": "100644",
+      "oid": "85d398171b9a98ad45539fd6a733500f0b7f432f"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/ResearchOutcomeChronologyJournal.kt",
+      "mode": "100644",
+      "oid": "df5accb3c2bf6ffb604b916ad2a87b87325bcf1a"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/SectionWatchJournal.kt",
+      "mode": "100644",
+      "oid": "b6e20cd5653076d03b52af024d5dc97961056450"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/SharedPrefsBackupCodec.kt",
+      "mode": "100644",
+      "oid": "dc221d28ee5e2e8e65537f54cb6a49726def9d6d"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/repository/TradingRepository.kt",
+      "mode": "100644",
+      "oid": "3f1204c2517de0f3d38c7cef1148671f2ec990e3"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/data/security/TotpGenerator.kt",
+      "mode": "100644",
+      "oid": "ab4510678e058542e96642374e6d3feb64858fb9"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/di/AppModule.kt",
+      "mode": "100644",
+      "oid": "32370b1410d0bfb33d86594633bf133321260259"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/domain/NotificationParser.kt",
+      "mode": "100644",
+      "oid": "f1990f1a35b03bb2a299982fb95af9899dc47010"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/domain/SignalModels.kt",
+      "mode": "100644",
+      "oid": "9c704fc51047cbc4b8f3a7f6145863fde0564e7f"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/AdaptiveLearningMath.kt",
+      "mode": "100644",
+      "oid": "5278e76e308dc821975465cded264be46173e174"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/AdaptiveLowCandleEvidence.kt",
+      "mode": "100644",
+      "oid": "4ce406b908fc898feb7cbd090e67c561cc6d072b"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/AdaptiveLowPatternPolicy.kt",
+      "mode": "100644",
+      "oid": "b4b53f1f3052c5ce0791329554a1c5871cb06f9d"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/AlphaLtpPacingPolicy.kt",
+      "mode": "100644",
+      "oid": "b43ca3ecc6be193d72baafe756fcf9629b8e2316"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/AlphaReadPacingPolicy.kt",
+      "mode": "100644",
+      "oid": "4e8d6df93ffaadc156fc3bf353d706fb62de71e7"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/AppPositionOwnershipPolicy.kt",
+      "mode": "100644",
+      "oid": "b461802f906ae3db243772a34f84391a133cb7c7"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/AppProtectionGttRecoveryPolicy.kt",
+      "mode": "100644",
+      "oid": "4456f00267ece50b818c33155eee74773df0bc09"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/AutoBuyEntrySafetyPolicy.kt",
+      "mode": "100644",
+      "oid": "7c7c8dd9a8f765b3a920e14207e922cf30ae9630"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/BetaLtpAdaptivePacingPolicy.kt",
+      "mode": "100644",
+      "oid": "0169a0deced9d8691c32cdbc7703e9693d98fa6a"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/BetaRecoveryStatePolicy.kt",
+      "mode": "100644",
+      "oid": "5203dab6229eedcb1025163acf8b2b5d06ad79a1"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/BrokerBuyFailureMessagePolicy.kt",
+      "mode": "100644",
+      "oid": "5a956dc79c84d6e6fc0c751c5e6e55eab0089ee7"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/BrokerEntryCapitalPolicy.kt",
+      "mode": "100644",
+      "oid": "119c7112696608d54bca0feafdf0d40c2207c032"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/BrokerExecutionSafetyPolicy.kt",
+      "mode": "100644",
+      "oid": "07dcdfcabae2cdb2a36ec5ba6ac03e562a0ee537"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/BrokerFlatTerminalGttQuarantinePolicy.kt",
+      "mode": "100644",
+      "oid": "0dd38ec358cca5ba3b88025f370fbe8652f21058"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/BrokerInventorySymbolPolicy.kt",
+      "mode": "100644",
+      "oid": "3298a277550063c23b4958db9dbe8c2d716d2361"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/BrokerOrderAcknowledgementPolicy.kt",
+      "mode": "100644",
+      "oid": "8e6db64d054df45a417d9b7f32b59d34836d52d9"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/BudgetOnlyCncSizing.kt",
+      "mode": "100644",
+      "oid": "3dc389a6cb53ed40c5dcb56bc49cde4bc76a474c"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/CashAwareCncSizing.kt",
+      "mode": "100644",
+      "oid": "5cb452918d1dc8a74f6d0e937026078ea1eb5914"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/CircuitAwareBuyPolicy.kt",
+      "mode": "100644",
+      "oid": "e6cee1d95b4089b3348dfd2346a7732c4bf5613a"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/DailyShadowTrialPolicy.kt",
+      "mode": "100644",
+      "oid": "826362c0f30f16da23f9ce9e9f3538a153e77232"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/DailyTopFivePolicy.kt",
+      "mode": "100644",
+      "oid": "82487703980b80a51e6d5fafc1e895699510b7d8"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/DecisionEvidencePolicy.kt",
+      "mode": "100644",
+      "oid": "c673de8f97c1e7963e389e35e4617836c8d5c558"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/DualMinuteAdmissionPolicy.kt",
+      "mode": "100644",
+      "oid": "7386a909acd2f2557e099fe5e620537473ef5ad4"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ExecutionEntryPriceGuardPolicy.kt",
+      "mode": "100644",
+      "oid": "ee5c0fe3c08929e84b6dbef7f3ffea65e41cd1b9"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ExecutionFillQuantityPolicy.kt",
+      "mode": "100644",
+      "oid": "459435d600e52795651a2bc2e31e9dcdf04a1044"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ExecutionQuoteLiquidityPolicy.kt",
+      "mode": "100644",
+      "oid": "be1a342498d13ed9a703b73b2852bd89caf6235b"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ExecutionTelemetryMath.kt",
+      "mode": "100644",
+      "oid": "43db0313b8227464a398620d552befba03f2c2a1"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FiveMinuteCandleAggregator.kt",
+      "mode": "100644",
+      "oid": "0c6ecab0ce68bd5da36e3603c9f46a0e99853e14"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/Fixed15mHistoryRepair.kt",
+      "mode": "100644",
+      "oid": "49a55459c6c52d6c0a62c71433276ada178b103c"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedAccountResearchRecoveryPolicy.kt",
+      "mode": "100644",
+      "oid": "01956c5a9bd0685aaee8bed7d0930aa45e71410d"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedAccountTransportAdmissionPolicy.kt",
+      "mode": "100644",
+      "oid": "bcef47f1668712b35e60beb6dae39e22a607cd7a"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedAccuracyChallengerPolicy.kt",
+      "mode": "100644",
+      "oid": "3b7a4f87840c6693ee1636373d1b084b5f13598d"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedAdaptiveLearningMath.kt",
+      "mode": "100644",
+      "oid": "1abc2ce8d948386a878be47e5e7458c8658343b2"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedAutoBuyCooldownQueue.kt",
+      "mode": "100644",
+      "oid": "3d782d947958964d8516fa8815436bc5d65d3f82"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedAutoBuyPublicationEvidencePolicy.kt",
+      "mode": "100644",
+      "oid": "f39bc1ceb4daa205ba467224e83e33397c6c2768"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedAutoBuyResearchLtpRoutingPolicy.kt",
+      "mode": "100644",
+      "oid": "d86a9a8d0ba61c8b9806b85cc276642852484a42"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedAutoBuyResearchQuoteRoutingPolicy.kt",
+      "mode": "100644",
+      "oid": "214966f53a8ac0e40774cc55993fb6954d213f59"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedBetaDetailCycleCapacityPolicy.kt",
+      "mode": "100644",
+      "oid": "de657500b70671cb96a0cea6ef2153587a2ba774"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedBetaDetailFallbackPolicy.kt",
+      "mode": "100644",
+      "oid": "27c8ca35a1755ae4591b502db02ef2d11163b6da"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedBetaFirstResearchPolicy.kt",
+      "mode": "100644",
+      "oid": "d4b759d664014b9fe5be08d12b864afc3cdcdb99"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedBuyAvailabilityPolicy.kt",
+      "mode": "100644",
+      "oid": "bf6a13ddfd2df394dac18d73928b79717f47a67e"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedCategoryAccountRoutingPolicy.kt",
+      "mode": "100644",
+      "oid": "9227686f85c8efe3cee085034b311ab71e61de89"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedDataPipelinePolicy.kt",
+      "mode": "100644",
+      "oid": "b34981075a7ebb4adc185398f768eb99fbed0fb0"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedDegradedSweepAdmission.kt",
+      "mode": "100644",
+      "oid": "c7f9a480498c5bf95c5ac7ddfb4b61ee0ca3fdae"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedDelayResearchPolicy.kt",
+      "mode": "100644",
+      "oid": "b7e869f78b54e6b92482e571b681299370b1c0ae"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedDiscoveryDisplayPolicy.kt",
+      "mode": "100644",
+      "oid": "b605e337176c85235220feda8a73cc926fba5442"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedDiscoveryWindowScheduler.kt",
+      "mode": "100644",
+      "oid": "c5c594409089626f7a7512c1af95fc2634dfa272"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedDualAccountPolicy.kt",
+      "mode": "100644",
+      "oid": "1965c9ce5ddf4c4a21da37803f8c1769f821ca6a"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedEarlyPrefetchPolicy.kt",
+      "mode": "100644",
+      "oid": "5e344d7f1f65ec8c7d2b34757c842c39dc4fc0df"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedEarlyWatchPolicy.kt",
+      "mode": "100644",
+      "oid": "1b74fdab240b14c221eb1bb0a149ab1a59332fb2"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedEntryActionabilityPolicy.kt",
+      "mode": "100644",
+      "oid": "267322e4fdccdc6d96f77289cca811fd36310989"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedEntrySafetyOverlay.kt",
+      "mode": "100644",
+      "oid": "240325a8e4be9d93ef7e528982460a363e3eeef4"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedEntryTimingStudyPolicy.kt",
+      "mode": "100644",
+      "oid": "0610324181afca69037f46074bc4644b378cd3b6"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedExecutionThinLiquidityPolicy.kt",
+      "mode": "100644",
+      "oid": "a6f5805a8d4b42c5a39d1e6d9039cfe2c2d5127e"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedFastCandidateSelectionPolicy.kt",
+      "mode": "100644",
+      "oid": "ce1a68fffa894aee84383ace84a5402cfd670743"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedFinalContract.kt",
+      "mode": "100644",
+      "oid": "b5bbb3b2855eec7e3e8646cf575cec2b2c05e93e"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedFiveMinuteForwardCandlePolicy.kt",
+      "mode": "100644",
+      "oid": "ea152474ee380baf664334a48141a4cd667ab107"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedForecastPublicationPolicy.kt",
+      "mode": "100644",
+      "oid": "bec19ddadc4a4e532d3c5b4f6ab76b973a9b3634"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedForecastQualityPolicy.kt",
+      "mode": "100644",
+      "oid": "afd9dc9fc1cf650d7710250db20443b0f81f5649"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedHistoricalSlotPolicy.kt",
+      "mode": "100644",
+      "oid": "5f37c567fb13256307cb805978fc7ecffac05076"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedHistoricalWindowStore.kt",
+      "mode": "100644",
+      "oid": "8ced10f905fb150efa2c318af5e344785165146b"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedIndicatorWarmupDiagnosticPolicy.kt",
+      "mode": "100644",
+      "oid": "bba6e0247fb870ce987864bae3a378cf3930f820"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedIntradayPatternResearchPolicy.kt",
+      "mode": "100644",
+      "oid": "a2b6be73a42a8c132eb133c10a87f637c52afdae"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedLateEntrySafetyPolicy.kt",
+      "mode": "100644",
+      "oid": "fcfffd60337d9a16cd50f3454a1620ebf8bee45c"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedLocalStrategyEngine.kt",
+      "mode": "100644",
+      "oid": "f1daad7515d36a3c408cf58a7024602d3415ba27"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedMarketDiscoveryPolicy.kt",
+      "mode": "100644",
+      "oid": "5dcf7b08e193de500b9684264189be5bc4b64025"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedMarketPulsePolicy.kt",
+      "mode": "100644",
+      "oid": "247f2a52c88fbb637752a34f585dde7fb5362e09"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedMarketQualityShadowPolicy.kt",
+      "mode": "100644",
+      "oid": "67deb616d0d328fb300f8235ce9cccbd7004f350"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedMomentumContinuationShadowPolicy.kt",
+      "mode": "100644",
+      "oid": "3087c82107e4d248f38e19aedfaf1423b1ba7830"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedMultiDayExhaustionProxyPolicy.kt",
+      "mode": "100644",
+      "oid": "24fb0ca5bccd2ddacaa3ee7106acf0d4829ca229"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedMultifyFactorFamilies.kt",
+      "mode": "100644",
+      "oid": "eca84b9acfd129d8bb2de252b6131d58aa7cea3e"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedMultifyReverseEngineering.kt",
+      "mode": "100644",
+      "oid": "0284ab3f34180edd0f2e9c973ea65c798db6922e"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedNotificationEventKeyPolicy.kt",
+      "mode": "100644",
+      "oid": "f83048798ba412ff03b423520a84f56c6bed4334"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedNotificationRiskLabelPolicy.kt",
+      "mode": "100644",
+      "oid": "72d8d8f7aab3735873292ccd244adae22e50823c"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedOperatorButtonPolicy.kt",
+      "mode": "100644",
+      "oid": "809055b6f7a47c79673f66b4bb3609fa1219e6a6"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedOutcomeMetrics.kt",
+      "mode": "100644",
+      "oid": "4cb192ab62ffac44112631d41ec6c621ad1e47f0"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedPositiveCloseForecastPolicy.kt",
+      "mode": "100644",
+      "oid": "2d0e9e7d2cf57b9b7b20dfd98865e54d62b3bf76"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedPrimaryCarryForwardPolicy.kt",
+      "mode": "100644",
+      "oid": "c43b79d7ce218aee6ead159ec874bb0bb16c17e3"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedPublicationTimingPolicy.kt",
+      "mode": "100644",
+      "oid": "5a6a19bed45f32b245bbe050f11b8db0b952db3f"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedQuoteMarketabilityPresentationPolicy.kt",
+      "mode": "100644",
+      "oid": "12592527f004ec895f2b8414cdf60b441f91f1c7"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedRepeatQualificationPolicy.kt",
+      "mode": "100644",
+      "oid": "75040a4a92b309a477b186925c2c0357cec1cac4"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedResearchCapacityPolicy.kt",
+      "mode": "100644",
+      "oid": "91b32efdc0d7d4766ccf14acf8f251e08cc14379"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedResearchLtpPacingPolicy.kt",
+      "mode": "100644",
+      "oid": "a51749840522e94f167e6923fa61ba453ea6eb8c"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedRollingFiveMinuteResearchPolicy.kt",
+      "mode": "100644",
+      "oid": "4d591d59bc3899015335859a9c3f952656e03936"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedSameDayHighEvidencePolicy.kt",
+      "mode": "100644",
+      "oid": "c9dd22560bfa6c0e286f1563f86a3b3a37319dbf"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedSampledOutcomeResearchPolicy.kt",
+      "mode": "100644",
+      "oid": "1aefcae3789478194abef9aefc9b10335d6d140b"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedScanAttributionPolicy.kt",
+      "mode": "100644",
+      "oid": "4c14ce0bba4ce0c3107fb86ef46314d50a629e00"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedScanBuyIsolationPolicy.kt",
+      "mode": "100644",
+      "oid": "e74d44bae9bf055d7ed0d1985a3cefeed7e61673"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedScanLatencyShadowPolicy.kt",
+      "mode": "100644",
+      "oid": "469520369a1313b01c3aa4e1fab741f62b942ce1"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedScanPerformancePolicy.kt",
+      "mode": "100644",
+      "oid": "8123eef776987358e0038df5d690311f3bab70b0"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedScanScheduleDiagnostics.kt",
+      "mode": "100644",
+      "oid": "3d1799faef24503bcc1292b890d8ea95abbd559c"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedShadowSamplingPolicy.kt",
+      "mode": "100644",
+      "oid": "c9ccd68c658e56a77914b5fb2d24a520b37f2391"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedSingleWorkerStartGate.kt",
+      "mode": "100644",
+      "oid": "10f07cdb205b5dfc0286c2e47e4c3d884170d3eb"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedSweepAdaptiveLeadPolicy.kt",
+      "mode": "100644",
+      "oid": "e04dabb988bbde746f32285b0c9eee419eb7b1b8"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedSweepPrefetchPolicy.kt",
+      "mode": "100644",
+      "oid": "0885f1fa20067a224166c7728c2f94079623fd00"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedTimeframeShadowDecisionPolicy.kt",
+      "mode": "100644",
+      "oid": "982b23de115837f71423233c79c0299e3ec5fc33"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/FixedWorkingRangeShadowPolicy.kt",
+      "mode": "100644",
+      "oid": "7d0b2ee4b66b5293ce317658157943f5825769e5"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ForecastAdaptiveSelectionPolicy.kt",
+      "mode": "100644",
+      "oid": "b383b33399357d1e3a18e7e2ac0fbb4568f2fd6c"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ForecastAutoBuyPolicy.kt",
+      "mode": "100644",
+      "oid": "1776246fabfce7892cad8df6edf8c70bc61c202a"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ForecastBetaPriorityPolicy.kt",
+      "mode": "100644",
+      "oid": "06d606ce988e4f4c3ad0106e9c6febe68572aa0c"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ForecastBuyAvailabilityPolicy.kt",
+      "mode": "100644",
+      "oid": "ea54e6f0938ce91d73314a1fa43d674a4ba3c2ac"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ForecastCalibrationCompletionPolicy.kt",
+      "mode": "100644",
+      "oid": "e76d940c67a403b588c5303a58028f51b2c12f62"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ForecastCandleShadow.kt",
+      "mode": "100644",
+      "oid": "21057e2afbdf4a9e26519ccdd1497d9443c1f286"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ForecastConfirmationPriorityPolicy.kt",
+      "mode": "100644",
+      "oid": "1b19718e557985b123e993ad0855ed692b6195d6"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ForecastDeterministicDeferralPolicy.kt",
+      "mode": "100644",
+      "oid": "53ed210e71f0b9a985f3072769df62992fd85e7c"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ForecastEarlyDiscoveryPolicy.kt",
+      "mode": "100644",
+      "oid": "235cc52fce80e72f0c201d0b80f2f3d518a7d9d0"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ForecastEarlyEntryPolicy.kt",
+      "mode": "100644",
+      "oid": "543485e23b5b2477cce119426ffd9b98fb74e94e"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ForecastEntryTimingPolicy.kt",
+      "mode": "100644",
+      "oid": "fdb51172bfac3074bcd44e2a42125d471da19f69"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ForecastExpectedAverageGainPolicy.kt",
+      "mode": "100644",
+      "oid": "aa62a5e15b64c90350caa3ee7a41b4e4024d07e2"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ForecastFixedPositiveTransferPolicy.kt",
+      "mode": "100644",
+      "oid": "1554fae3e018051a1f096310076112de8d4f9496"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ForecastMultifyPositiveTransferPolicy.kt",
+      "mode": "100644",
+      "oid": "0ae89b52508df856302530edad81cb5c97eb9121"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ForecastMultifyReferenceLedger.kt",
+      "mode": "100644",
+      "oid": "cd4fc801358a8ff351b9c95c68ff068f32c6362a"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ForecastNewsOpportunityPolicy.kt",
+      "mode": "100644",
+      "oid": "59d75cf71b59d4ad4bee74883245f3567b8df3ed"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ForecastNewsPatternPolicy.kt",
+      "mode": "100644",
+      "oid": "86a31a6276f87cb4ecdbb653969dfd3cf8f0fde9"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ForecastNewsPublicationGate.kt",
+      "mode": "100644",
+      "oid": "87f10ba02568320ba1f2f3cf39121db4d823b0bc"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ForecastNotificationFreshnessPolicy.kt",
+      "mode": "100644",
+      "oid": "a56412ad4f31a20293120186d5e11697adf08fdd"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ForecastPreSpikeContextPolicy.kt",
+      "mode": "100644",
+      "oid": "0cb5e4518d919df455928e160109f6a0de500c5b"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ForecastPublicationPolicy.kt",
+      "mode": "100644",
+      "oid": "b4def82cae7986302dc5b791044d82f7fd4818f6"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ForecastQualityPolicy.kt",
+      "mode": "100644",
+      "oid": "a72638fa042dbfcae1324a17dda5fb63c4103701"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ForecastRepeatEntryPolicy.kt",
+      "mode": "100644",
+      "oid": "64d095b8d7c6f3d92604e658ddc19a354865572b"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ForecastReplayCandleDecoder.kt",
+      "mode": "100644",
+      "oid": "aa83fb0f6a237fc69aa572b21247997e440c04f9"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ForecastResearchWindowPolicy.kt",
+      "mode": "100644",
+      "oid": "5f3122fbfd4c4761195c1fcbac31d8867075f328"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ForecastTargetExpansionPolicy.kt",
+      "mode": "100644",
+      "oid": "f26d4908255af8c8c673c02d8c0fd5bcc2448986"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ForecastUniversalPositiveEvidencePolicy.kt",
+      "mode": "100644",
+      "oid": "53aa6f2ac12c842b27736b97b046d73a6ca2d6ae"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ForecastUnivestLearningPolicy.kt",
+      "mode": "100644",
+      "oid": "e5d36aaa0a261478c7505b170642861c932daf8c"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/GrowwApiBudgetPolicy.kt",
+      "mode": "100644",
+      "oid": "f1f448c1537dc6507bd948bbabfe0f6988c2c2f6"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/GrowwDeliveryCostPolicy.kt",
+      "mode": "100644",
+      "oid": "13293d47a169c4748581d122eaad7bfb3410e8d5"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/GrowwRecoveryPolicy.kt",
+      "mode": "100644",
+      "oid": "40d8b3ab1e85d3df618d67415220b8effd4dad73"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/GrowwRetryAfterPolicy.kt",
+      "mode": "100644",
+      "oid": "fed7365af640e5de7e4c59a412253c16a1b2888c"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/GttExitReconciliationPolicy.kt",
+      "mode": "100644",
+      "oid": "ff874955e9c5b8d3ad6f21f4540e5f31c281fcab"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/GttProtectionReadinessPolicy.kt",
+      "mode": "100644",
+      "oid": "fa66ebd0432ac4e1803e77f2122cddc283ca46ac"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/HardStopGttTighteningPolicy.kt",
+      "mode": "100644",
+      "oid": "a3e1f92befc44f64b5ba241c2a33d3c67e71b120"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/HardStopLossPolicy.kt",
+      "mode": "100644",
+      "oid": "7b1af0ba9573c55832eb2c0e25882ee41d0419d8"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/HistoricalLowDiscoveryPolicy.kt",
+      "mode": "100644",
+      "oid": "018093e664a773c1ded844f1afece2228ff36c2c"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/HoldingSmartOrderPolicy.kt",
+      "mode": "100644",
+      "oid": "dc1c2a5fc4545969e35018d11e46d242f527cdf8"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/IdleBrokerPollingPolicy.kt",
+      "mode": "100644",
+      "oid": "4fc11a2019314a01a72ee296c1b6119dca356163"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/InstitutionalHistoryPolicy.kt",
+      "mode": "100644",
+      "oid": "f6fcbf4d6f099672acff278fee61171f1699b303"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/InstitutionalIntelligencePolicy.kt",
+      "mode": "100644",
+      "oid": "580e6fb082a7494976a2c2430ccdd4380ef230a5"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/LargeCapEquityResearchPolicy.kt",
+      "mode": "100644",
+      "oid": "19d32906709ee618be0a96dba4d0d24d25d5e511"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/LiveNewsSentimentPolicy.kt",
+      "mode": "100644",
+      "oid": "de615365a27235f3a85b93fee4fdda8b5ef76aad"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/LocalStrategyEngine.kt",
+      "mode": "100644",
+      "oid": "6e8880777d4fbef9abf0a0098b291fdc74d9b7fe"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/LtpAdaptivePacingPolicy.kt",
+      "mode": "100644",
+      "oid": "352d9f945e7e1629ece93bac77a95bd1ca1105a2"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ManualShortIntradayPolicy.kt",
+      "mode": "100644",
+      "oid": "053b4e485eabc0b039dae6c0045c3669c7f5f2aa"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/MarketCandleTimestampParser.kt",
+      "mode": "100644",
+      "oid": "123c546147c030a1d19af0a42fef51f1a05a1601"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/MarketDataPriorityAdmissionPolicy.kt",
+      "mode": "100644",
+      "oid": "f77b9a82b60c49b7db0ddf39ddd50a0cc85ff666"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/MarketDiscoveryPolicy.kt",
+      "mode": "100644",
+      "oid": "89b7fab93a4f01258fc8391d4472a522f2ca7a70"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/MarketPriorityPolicy.kt",
+      "mode": "100644",
+      "oid": "345a87a489455dfd7c08a9be8dde703bf1bcebec"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/MisIntradayLongPolicy.kt",
+      "mode": "100644",
+      "oid": "2eb8f3e6f99f8dc42a13c87ed241e8e60b430f64"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/MobileEngineHealthPolicy.kt",
+      "mode": "100644",
+      "oid": "386f9ec22f3ae392340643283a4f4f5ea886a23e"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/MultifyFactorFamilies.kt",
+      "mode": "100644",
+      "oid": "730c4d6a385e12b8614edc10726c4c8a9284d4d4"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/MultifyReverseEngineering.kt",
+      "mode": "100644",
+      "oid": "a30ff3c8c4f5c1918245b726b2ea6efa79aaf7f9"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/NetGainTrailingPolicy.kt",
+      "mode": "100644",
+      "oid": "89885a4ccdcb6ae059a0cc3461ea2dc4a320e428"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/NseArchiveRecoveryPolicy.kt",
+      "mode": "100644",
+      "oid": "2c4e5090c89bb3f7105b679c0d6069be997158d2"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/NseEquitySessionCalendar.kt",
+      "mode": "100644",
+      "oid": "23aa52b3d1b858e59b132a931a88cea9f799651b"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/NseInstrumentMasterParser.kt",
+      "mode": "100644",
+      "oid": "dc37cbd32c51ea3dd691c61bf6b1ce410ed083be"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/PortfolioLadderPolicy.kt",
+      "mode": "100644",
+      "oid": "4b67a06599462732ac1473b78f23cfa1b9a4bcc6"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/PortfolioShadowPolicy.kt",
+      "mode": "100644",
+      "oid": "24e052c057b102b53aab483802b1da68729e337f"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/PositiveCloseForecastPolicy.kt",
+      "mode": "100644",
+      "oid": "f845604c88f529f54b30cbefbeb68378b07f1532"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/PromoterDisclosurePolicy.kt",
+      "mode": "100644",
+      "oid": "5085705afad28e0c497d3dc7d72f7bc0bde4895c"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ReadOnlyFiveMinuteResearchPolicy.kt",
+      "mode": "100644",
+      "oid": "1d129662b32829917bf10dd2927c32dad978cd98"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/RecommendationPriceBandPolicy.kt",
+      "mode": "100644",
+      "oid": "521d9d5c3a84728e8af04cd084e3beb3cc54f3c4"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ReleaseEvidenceContinuityPolicy.kt",
+      "mode": "100644",
+      "oid": "8b5d7079ee8255529eeb4f39b06bd774fe949531"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ReleaseIntegrityManifest.kt",
+      "mode": "100644",
+      "oid": "442d394c2592e9af201b847a3f1c1d2c78af5041"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ReliabilityEvidencePolicy.kt",
+      "mode": "100644",
+      "oid": "45c9d030d14f41453a951a9b73813ea569215ccd"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ResearchCandleFirstTouchPolicy.kt",
+      "mode": "100644",
+      "oid": "76bd41b03cd23aaf0d24a2d7728fc596846020e3"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ResearchEntryReferencePolicy.kt",
+      "mode": "100644",
+      "oid": "2ed0b197e5114596b17a7553117394f680c1d9e3"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ResearchOutcomeChronologyPolicy.kt",
+      "mode": "100644",
+      "oid": "eb04f126002344409b6070a503af5bbd20e99ccb"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/ResearchRateLimitQuietPolicy.kt",
+      "mode": "100644",
+      "oid": "69e46841ab1fcb7aa8faeaacdc2e319b0a70dcd8"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/SectionDailyOutcomePolicy.kt",
+      "mode": "100644",
+      "oid": "d42cedd7637cb9eacf61831c157b53fc5283cbb6"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/SingleApiCapacityPolicy.kt",
+      "mode": "100644",
+      "oid": "bf8a20f7862e5746fd62b900d5020a341ca843cb"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/SteppedTrailingPolicy.kt",
+      "mode": "100644",
+      "oid": "731eea006925ba3e0bed34ab8a5f1888bf08ac62"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/SwingMarketContextPolicy.kt",
+      "mode": "100644",
+      "oid": "e9c994153b432e7af1975aec22297c38e279f392"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/SwingPullbackResearchPolicy.kt",
+      "mode": "100644",
+      "oid": "f0bba7824516ae2874c74b79389b93b9835aecb6"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/UnivestAutoBuyPolicy.kt",
+      "mode": "100644",
+      "oid": "0a444653c3f2a04a6a5bf21468dc55fe8e359ce3"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/V9Fixed8316QualityShadow.kt",
+      "mode": "100644",
+      "oid": "20af0de61b04c2700538b437282666f7bc94132d"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/V9Fixed8316StrategyShadow.kt",
+      "mode": "100644",
+      "oid": "2f72f38efdf50453e6f5f20382e2d03cbd8ba02f"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/V9MasterShadowCollector.kt",
+      "mode": "100644",
+      "oid": "7e55d6408caea4a3460c6bfe0752bc7421c50b95"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/WorkingRangeAutoBuyPolicy.kt",
+      "mode": "100644",
+      "oid": "b735f89e3e31a936075412afe67ede17f4cce303"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/WorkingRangeCandidatePolicy.kt",
+      "mode": "100644",
+      "oid": "91f0277ee6c7977ca943a5c7ffe4609031216b06"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/WorkingRangeEntryMomentumPolicy.kt",
+      "mode": "100644",
+      "oid": "75b61d4aed359f1f1c0edb382f2a32df891f8f99"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/WorkingRangeExitPolicy.kt",
+      "mode": "100644",
+      "oid": "0ce381b9cc1b2e1b3fbac786815c24be760a5e02"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/WorkingRangeP3OutcomePolicy.kt",
+      "mode": "100644",
+      "oid": "73f953782b58c455836639db555a8b0dc9478c1b"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/engine/WorkingRangeP3ShadowPolicy.kt",
+      "mode": "100644",
+      "oid": "42dd40ac56bbc6c3693705cb9e0de89af823607b"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/MainActivity.kt",
+      "mode": "100644",
+      "oid": "530a09d8204b73f9794d920131928a7b693cf7b1"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/MultifyApp.kt",
+      "mode": "100644",
+      "oid": "c00d6b7e428709b7400afb5c41555fae2a302f85"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/service/TradingBootReceiver.kt",
+      "mode": "100644",
+      "oid": "d5b5e4344e5e3692df232fe345dceb25b1bae2ba"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/service/TradingEngineService.kt",
+      "mode": "100644",
+      "oid": "fbc3d62a84e21dc15e19e35eb6e9cb93dc778d44"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/ui/components/Components.kt",
+      "mode": "100644",
+      "oid": "761b36f8affcf7be36087fc37957ab906993e04e"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/ui/screens/CompactTradePrices.kt",
+      "mode": "100644",
+      "oid": "f31d7b79176481a612a82ad06caca0f3857638ad"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/ui/screens/DailyTopFiveScreen.kt",
+      "mode": "100644",
+      "oid": "a8b9e7aa7db541df6dce670174237f0b0da9450e"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/ui/screens/EquityResearchScreens.kt",
+      "mode": "100644",
+      "oid": "e615394b30d8216db7e2c995ee031d3f4bfe1fa2"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/ui/screens/FixedLiteApp.kt",
+      "mode": "100644",
+      "oid": "9f1b7ddb921825d96283c8884e96c1764b57ad5a"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/ui/screens/InstitutionalResearchScreen.kt",
+      "mode": "100644",
+      "oid": "94745e3df679aaf384492c6c80b5a056b17d6f40"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/ui/screens/MaterialDisclosure.kt",
+      "mode": "100644",
+      "oid": "e698f3a9d43eb3f660fd2c17522a28184b155eb5"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/ui/screens/PortfolioIntelligenceScreen.kt",
+      "mode": "100644",
+      "oid": "6f02c154cede87a1231aa57496205358d54ca418"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/ui/screens/ResearchEntryReference.kt",
+      "mode": "100644",
+      "oid": "ca7a0da690d087bf024e0a8e548b5886a204f2ff"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/ui/screens/SectionResultsScreen.kt",
+      "mode": "100644",
+      "oid": "021dc132c2ed9bc0292bc57af8635726ec2e5ac9"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/ui/screens/TraderViewModel.kt",
+      "mode": "100644",
+      "oid": "c0ed4fac6040ca40826a919e116bc636e8ef02f0"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/ui/theme/Theme.kt",
+      "mode": "100644",
+      "oid": "67f1286bdc8dd8cf524b7d508d27d674300fb203"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/worker/DailyDiagnosticBackupScheduler.kt",
+      "mode": "100644",
+      "oid": "86905f259d1fe5db089f632b252f096e0fc061d8"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/worker/DailyDiagnosticBackupWorker.kt",
+      "mode": "100644",
+      "oid": "4b92ef8d7f8d75e5b87d042dc10aa9c15951fe8a"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/worker/DailyTopFiveWorker.kt",
+      "mode": "100644",
+      "oid": "6d770d2299dd3abf79e4be02dc7ed0b8116c37dd"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/worker/EquityEodRefreshScheduler.kt",
+      "mode": "100644",
+      "oid": "30df054f162fbda5ef20d620042551d59baaeb41"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/worker/EquityEodRefreshWorker.kt",
+      "mode": "100644",
+      "oid": "73e758321d36a6183196285809bae5d48f0bf98e"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/worker/ForecastNewsSyncWorker.kt",
+      "mode": "100644",
+      "oid": "599eca8464c28dfdce81a551b4d0882a25f32983"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/worker/IntradayDiagnosticCheckpointWorker.kt",
+      "mode": "100644",
+      "oid": "57388ac3890d55e8b3513d19eff16369d3bb4d0f"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/worker/NseSymbolSyncWorker.kt",
+      "mode": "100644",
+      "oid": "6279e75b5254dbcf2f4f20930963e7b110747bc5"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/worker/SignalForwardWorker.kt",
+      "mode": "100644",
+      "oid": "f11545da791fa5ed42972f45232402bf8792fa7f"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/worker/TradingSessionStartScheduler.kt",
+      "mode": "100644",
+      "oid": "3db3018626f3e66a04ae28595430bb6d61e270ae"
+    },
+    {
+      "path": "app/src/main/java/com/multify/traderpro/worker/TradingSessionStartWorker.kt",
+      "mode": "100644",
+      "oid": "285d029977359883991f55e44655e063697d4ceb"
+    },
+    {
+      "path": "app/src/main/res/drawable/ic_app.xml",
+      "mode": "100644",
+      "oid": "b6ff4be55d2e8d44387722cd2d69e0b9c43ae4de"
+    },
+    {
+      "path": "app/src/main/res/drawable/ic_launcher_background.xml",
+      "mode": "100644",
+      "oid": "bf7f31b2929418de058ee18751fceb1d1a0dab60"
+    },
+    {
+      "path": "app/src/main/res/drawable/ic_launcher_foreground.xml",
+      "mode": "100644",
+      "oid": "7824689084f60038ddbfbeec185ecf18ffbb0c40"
+    },
+    {
+      "path": "app/src/main/res/drawable/ic_stat_trader.xml",
+      "mode": "100644",
+      "oid": "622f9f4de0c8d0a59f59556d236ce6c7b88ee517"
+    },
+    {
+      "path": "app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml",
+      "mode": "100644",
+      "oid": "413f12c6a22e542ae47efb1984a3d77134fb3315"
+    },
+    {
+      "path": "app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml",
+      "mode": "100644",
+      "oid": "413f12c6a22e542ae47efb1984a3d77134fb3315"
+    },
+    {
+      "path": "app/src/main/res/values/strings.xml",
+      "mode": "100644",
+      "oid": "be39f2cb2e3bdeed67df2a99492635ef96054cc2"
+    },
+    {
+      "path": "app/src/main/res/values/styles.xml",
+      "mode": "100644",
+      "oid": "1301b2a2ceadecb1ebdb48d92824c6ff40fe9b51"
+    },
+    {
+      "path": "app/src/main/res/xml/data_extraction_rules.xml",
+      "mode": "100644",
+      "oid": "75d03fe14438eea867522ad3aac20b15bb02f28d"
+    },
+    {
+      "path": "app/src/main/res/xml/network_security_config.xml",
+      "mode": "100644",
+      "oid": "683208ffda765ff9d68c5dc665fc017fe9f5bbdc"
+    },
+    {
+      "path": "backend/app/__init__.py",
+      "mode": "100644",
+      "oid": "a9a2c5b3bb437bff74e283b62c894075e8c15331"
+    },
+    {
+      "path": "backend/app/adaptive_timeframe_replay.py",
+      "mode": "100644",
+      "oid": "d14e2a82df82f0ccb2dacedd6e020b9e4e3cc3eb"
+    },
+    {
+      "path": "backend/app/broker.py",
+      "mode": "100644",
+      "oid": "e885337637bdd5fee72d24ad08b20b311a81b879"
+    },
+    {
+      "path": "backend/app/config.py",
+      "mode": "100644",
+      "oid": "b77f949e494ab6f8ba53018dea4f6a6cada00cb0"
+    },
+    {
+      "path": "backend/app/fixed_peak_report.py",
+      "mode": "100644",
+      "oid": "81b9cea36c020f0376a5987f83111875757f8857"
+    },
+    {
+      "path": "backend/app/fixed_stream_research.py",
+      "mode": "100644",
+      "oid": "550d16a8ac39e0d8a847a989aef549448cec6276"
+    },
+    {
+      "path": "backend/app/main.py",
+      "mode": "100644",
+      "oid": "4e1627057c8af6e14cb78fd1163ff3c580aec1c0"
+    },
+    {
+      "path": "backend/app/models.py",
+      "mode": "100644",
+      "oid": "dc2311653ac8a4955d2426c256868e941aad5962"
+    },
+    {
+      "path": "backend/app/risk.py",
+      "mode": "100644",
+      "oid": "80570b9bc81d73703d3522614fbe534da6dc82ac"
+    },
+    {
+      "path": "backend/app/security.py",
+      "mode": "100644",
+      "oid": "61f673efbc4721547726d1b1233f34ce5effec17"
+    },
+    {
+      "path": "backend/app/service.py",
+      "mode": "100644",
+      "oid": "d381432dbf42ecf2310d4def9d09b5be27015ea7"
+    },
+    {
+      "path": "backend/app/storage.py",
+      "mode": "100644",
+      "oid": "790be7c78d4c90769470dbab27950bb1271e7223"
+    },
+    {
+      "path": "backend/app/v9_master_log_replay.py",
+      "mode": "100644",
+      "oid": "80a9ae7ec095ae3ed265e9c585004c7bde736c79"
+    },
+    {
+      "path": "backend/docker-compose.yml",
+      "mode": "100644",
+      "oid": "fc3e7abdd3988ad5be7f98cb74f8a854c38137a1"
+    },
+    {
+      "path": "backend/Dockerfile",
+      "mode": "100644",
+      "oid": "8715ba636ce3c63cd03f7a6fc989279362f54dcb"
+    },
+    {
+      "path": "backend/requirements.txt",
+      "mode": "100644",
+      "oid": "de5f7a5b7bed9548a6e0f325367450e985edec00"
+    },
+    {
+      "path": "build.gradle.kts",
+      "mode": "100644",
+      "oid": "3e0f8dbc6aaed39f26ee9c3318ba19ae3c2cfde6"
+    },
+    {
+      "path": "FIXED_FINAL_LOCK.gitsha",
+      "mode": "100644",
+      "oid": "ee2de5d9261e0b1218e767f5302831ee2c39dd89"
+    },
+    {
+      "path": "FIXED_INPUT_SEMANTICS_V772.gitsha",
+      "mode": "100644",
+      "oid": "9b0f016f42783fbd3b0fcf2ee446c11a470e327e"
+    },
+    {
+      "path": "gradle.properties",
+      "mode": "100644",
+      "oid": "0e8130d773eb3cfd0d07605274b84784c8248a6c"
+    },
+    {
+      "path": "scripts/verify_v8323_fixed_lock.py",
+      "mode": "100644",
+      "oid": "846baaba5540a9eed3f287a7e91cf51d43d4c065"
+    },
+    {
+      "path": "settings.gradle.kts",
+      "mode": "100644",
+      "oid": "208f2f45d7c555b484d68a63ad72085a992dd3b1"
+    },
+    {
+      "path": "tools/fetch_amfi_market_cap.py",
+      "mode": "100644",
+      "oid": "abc923c937fd297cb21a72279934462ec6be22a0"
+    },
+    {
+      "path": "tools/review_entry_timing.py",
+      "mode": "100644",
+      "oid": "9c23d634ff3e8a0f546d3995c0a200a51c50fea4"
+    },
+    {
+      "path": "tools/working-range-replay-2026-12-11/README.md",
+      "mode": "100644",
+      "oid": "eee44da4ed1592f8cd02fc7539757199e36e268c"
+    },
+    {
+      "path": "tools/working-range-replay-2026-12-11/replay.py",
+      "mode": "100644",
+      "oid": "bcb436c35086d2ebff1aedb9d974b526b64d86b5"
+    },
+    {
+      "path": "tools/working-range-replay-2026-12-11/test_replay.py",
+      "mode": "100644",
+      "oid": "8611c7b85a41fa73fcac48994a33aea3f217448b"
+    }
+  ],
+  "note": "Git blob IDs identify exact tracked bytes at the pinned commit, not proof of live profitability or enabled device settings. Build configuration is deliberately included. New runtime files in scope also require review."
+}

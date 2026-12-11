@@ -1,13 +1,7 @@
 name: Phayra permanent learning and benchmark gate
 on:
   push:
-    branches:
-      - main
-      - "v907*"
   pull_request:
-    branches:
-      - main
-      - "v907*"
   workflow_dispatch:
 permissions:
   contents: read
@@ -25,6 +19,13 @@ jobs:
         env:
           GITHUB_BASE_REF: ${{ github.base_ref || (startsWith(github.ref_name, 'v9072-project-learning-benchmark-') && 'v9071-daily-top-five-research-20261211') || '' }}
         run: python scripts/verify_learning_gate.py
+      - name: Verify exact strategy source lock
+        run: python docs/learning/strategy-lock/verify.py
       - name: Run deterministic Working Range replay tests
-        run: python -m unittest -v
+        run: python -B -m unittest -v
         working-directory: tools/working-range-replay-2026-12-11
+      - name: Test source lock detection
+        run: python -B -m unittest -v
+        working-directory: docs/learning/strategy-lock
+      - name: Recheck exact strategy source lock after tests
+        run: python docs/learning/strategy-lock/verify.py

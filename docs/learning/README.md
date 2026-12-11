@@ -43,3 +43,7 @@ The repository is public. Raw research-backup ZIPs and full audit JSONL files ar
 ## Historical engineering notes
 
 Read HISTORICAL_ENGINEERING_LEARNINGS.md for the durable findings from the v6.9–v9.0.69 release history, including API scheduling regressions, cache, exports, backup, repeat-event attribution, Android persistence, news/institutional coverage and order protection.
+
+## Exact strategy source freeze
+
+Before any edit or build read [strategy-lock/README.md](strategy-lock/README.md), verify the pinned source with `python docs/learning/strategy-lock/verify.py`, and record the result. Do not regenerate the manifest to hide a change. The full Git snapshot and exact file fingerprints preserve the current implementation, including source conflicts requiring separate owner review.
