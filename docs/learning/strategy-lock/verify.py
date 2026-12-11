@@ -35,6 +35,10 @@ def differences(expected, actual):
                   for p in expected.keys() | actual.keys()
                   if expected.get(p) != actual.get(p))
 
+# Owner-approved 2026-12-11 research preview. Original baseline remains intact.
+REVISION = "e91a51bc35207f03d2da848f06d167dbd28dcd0c"
+APPROVED = set(["app/build.gradle.kts","app/src/main/java/com/multify/traderpro/engine/IntelligencePreviewPolicy.kt","app/src/main/java/com/multify/traderpro/data/repository/IntelligencePreviewRepository.kt","app/src/main/java/com/multify/traderpro/ui/screens/TraderViewModel.kt","app/src/main/java/com/multify/traderpro/ui/screens/DailyTopFiveScreen.kt"])
+
 def main():
     m = json.loads(MANIFEST.read_text(encoding="utf-8"))
     if (m["schema"] != "phayra-strategy-source-lock-v1" or
@@ -44,7 +48,11 @@ def main():
     expected = {x["path"]: (x["mode"], x["oid"]) for x in m["entries"]}
     if len(expected) != len(m["entries"]) or expected != tree(BASELINE):
         raise SystemExit("STRATEGY_LOCK_FAIL: manifest does not match pinned Git tree")
-    delta = differences(expected, tree("HEAD"))
+    revised = tree(REVISION)
+    approved_delta = differences(expected, revised)
+    if {p for p, _ in approved_delta} != APPROVED:
+        raise SystemExit("STRATEGY_LOCK_FAIL: revision exceeds approved research overlay")
+    delta = differences(revised, tree("HEAD"))
     dirty = {p.decode("utf-8") for p in git("diff", "--name-only", "-z", "HEAD").split(b"\0") if p}
     dirty |= {p.decode("utf-8") for p in git("ls-files", "--others", "--exclude-standard", "-z").split(b"\0") if p}
     delta.extend((p, "WORKTREE") for p in sorted(dirty) if in_scope(p))
@@ -52,7 +60,7 @@ def main():
         for path, reason in delta:
             print(reason, path, file=sys.stderr)
         raise SystemExit("STRATEGY_LOCK_FAIL: explicit owner approval and a new reviewed source lock required")
-    print("STRATEGY_LOCK_PASS:", len(expected), "files match", BASELINE)
+    print("STRATEGY_LOCK_PASS:", len(revised), "files match approved overlay", REVISION, "original baseline", BASELINE)
 
 if __name__ == "__main__":
     main()

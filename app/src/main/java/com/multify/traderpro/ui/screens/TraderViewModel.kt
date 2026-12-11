@@ -53,7 +53,8 @@ class TraderViewModel @Inject constructor(
     private val equityEodResearch: EquityEodResearchRepository,
     private val liveNews: com.multify.traderpro.data.repository.LiveNewsIntelligence,
     private val portfolioShadow: com.multify.traderpro.data.repository.PortfolioShadowResearch,
-    private val dailyTopFive: com.multify.traderpro.data.repository.DailyTopFiveRepository
+    private val dailyTopFive: com.multify.traderpro.data.repository.DailyTopFiveRepository,
+    private val intelligencePreview: com.multify.traderpro.data.repository.IntelligencePreviewRepository
 ) : ViewModel() {
     private val remote = MutableStateFlow(RemoteState())
     private val equityResearch = MutableStateFlow(EquityResearchSnapshot())
@@ -124,6 +125,7 @@ class TraderViewModel @Inject constructor(
         }
     }
 
+    internal suspend fun intelligenceReport()=withContext(Dispatchers.IO){intelligencePreview.report()}
     suspend fun dailyTopFiveSnapshot()=withContext(Dispatchers.IO){dailyTopFive.view()}
     suspend fun liveNewsSnapshot()=withContext(Dispatchers.IO){liveNews.snapshot()}
     suspend fun portfolioPreview()=withContext(Dispatchers.IO){repository.portfolioPreview()}
