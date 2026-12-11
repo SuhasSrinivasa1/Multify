@@ -43,3 +43,7 @@ The current branch already contains the v9 master validation, 100-question relea
 ## Branching and PR lineage
 
 The default main branch is older than the v9.0.71 active test line. This corpus is therefore committed on a dedicated branch based on v9.0.71 and proposed as a docs/process-only PR into that active line. It is not silently merged into the older default branch or used to merge divergent code branches.
+
+## Reproducible P3 replay source
+
+The standard-library replay implementation, deterministic unit tests and runbook are committed under tools/working-range-replay-2026-12-11/. Re-running it requires the two original private diagnostic ZIPs whose hashes are recorded above; those raw account-level archives are not published.
