@@ -46,3 +46,42 @@ This register prevents repeating a previously tested change without explaining w
 - Do not claim profitability from +0.50%, +0.55%, target-ever or MFE alone.
 - Do not call an unresolved or immature event a failure.
 - Do not repeat a parameter sweep on the same session and call it independent validation.
+
+## Historical version-line regressions and proposals to remember
+
+| Attempt / issue | Historical evidence | Carry-forward rule |
+|---|---|---|
+| Serialize every Beta request behind a single permit (v9.0.39) | Three scan durations rose 117.5s → 136.7s → 155.1s; Beta's measured 172s aggregate wait included 144.3s local queue wait | Use bounded concurrency with central admission and priority. Never serialize the entire network request as a shortcut. |
+| Assume 48 detailed candidates fit inside a 90s scan at 8 historical calls/min | 48 independent history requests cannot be serviced in that interval at that budget | Reuse safe completed history prefixes, pace per endpoint, expose coverage and do not invent missing factors. |
+| Remove central API admission because endpoint delays were redundant | v9.0.62 removed redundant post-response delays but retained central admission | Remove only measured duplicate waits; never bypass shared rolling windows. |
+| Increase app limits after 429 because observed traffic is below local ceiling | v8.3.8/v8.3.9 and Dec 11 show 429s at below-local-budget counts | Endpoint/account/credential/network quotas may differ; official docs and raw 429 telemetry required. |
+| Treat a 403 as an archive-format problem or retry continuously | v9.0.51 NSE/Niftyindices/archive hosts returned 403; cooldown and existing data preservation worked | Persist cooldown, do not bypass access restrictions, preserve existing archive and do not add Groww calls. |
+| Treat a zero-session import as an empty market history | New installation lost 23 prior sessions; 132 weekdays remained missing after failed NSE imports | Research DB migration and portable restore are P0 data continuity requirements. |
+| Trust ZIP success or filename as proof of backup completeness | Dec 11 staged ZIP verified, but five research DBs had zero business rows | Verify per-table row counts, checksums and clean-install restore. Never clear or uninstall first. |
+| Repeat recommendation = duplicate stock/day | Nov 26 sample: repeats appeared weaker at 60m (1 target-first, 3 stop-first among 8 matured) but were not proven redundant | Preserve event identity; study 30m vs45m repeat separation in shadow. Do not suppress repeats solely by symbol/day. |
+| Carry first PRIMARY timestamp across intervening non-PRIMARY state | Nov 26 audit found inflated repeat-event drift if the reference was not reset | Reset episode provenance correctly; report first-ever, current-episode and confirmation timestamps separately. |
+| Assume a LazyColumn is the reason for slow UI | Nov 26 source review flagged repeated whole-state JSON serialization and synchronous SharedPreferences commits; frame telemetry was empty | Profile main-thread frame time, DB/SharedPreferences commits, GC and I/O before changing UI list or adding workers. Version-specific finding; re-audit current source. |
+| Archive every 20 recommendations / 3h and clear immediately | This was a proposed policy, not a validated implementation | Checkpointing is reasonable only with verified atomic archive, hashes, row counts and restorable backup; never clear source data based on an unverified ZIP. |
+| Treat Univest notification or re-entry as a fresh executable BUY | v7.9.42 learning-only notes preserve unmatched notifications and verified returns separately | Univest is research-only; parse emoji ticker formats, pair entry/exit by event, and do not generate duplicate executable orders. |
+| Allow a research/Forecast short idea to create a short order | Older v6.9/v7.x notes describe tiers and exploratory shorting; later architecture removed short execution | Daily Top 5 may show bearish research, but no short order authority. |
+| Assume a local stop intent means GTT protection | Historical notes show deferred/failed GTT paths and unresolved child SELL risks | Immediately reconcile actual broker order ID/status; explicit unprotected alerts; block new exposure. |
+| Use one global boolean for concurrent critical BUY/SELL operations | Historical parallel-buy review flagged the race | Use a concurrency-safe operation count and per-symbol coordination plus atomic cash reservation; test all race/failure paths before enabling AutoBuy. |
+| Defer GTT creation to a periodic position monitor | Historical safety review identified the exposure window | Attempt protection immediately after confirmed fill and verify broker-side status; do not continue silently on failure. |
+| Auto reauthenticate after 401/403 without operator visibility | v9.0.61 invalidates stale token and requires explicit reconnection | Keep auth recovery visible; no automatic credential/TOTP action. |
+| Use fixed after-hours polling interval regardless of holdings | v9.0.51/Dec 11 show many holdings/positions/order reads during verified-empty state | Slow only when inventory is freshly verified empty, no pending intents/orders, no GTT and no external exposure; restore safety cadence immediately otherwise. |
+
+
+## Additional historical cross-version items
+
+- v9.0.39 Beta single-permit serialization was an application-created bottleneck; do not repeat global network serialization. Use bounded concurrency and a shared governor.
+- v9.0.40 detail queue wait was separate from discovery throughput; do not promise a 90-second full scan if dozens of sequential historical calls are required.
+- v9.0.51 NSE 403 recovery should persist cooldown and preserve data; do not bypass source access controls or increase Groww traffic.
+- Earlier app installs lost 23 local EOD sessions when the app was uninstalled; do not uninstall before verified portable DB migration.
+- Nov 26 repeat recommendations looked weaker in a small 60m sample; run matched 30m/45m shadow tests, do not suppress repeats by symbol/day.
+- Nov 26 PRIMARY progression could retain stale first-PRIMARY across a non-PRIMARY state; keep reset-aware episode attribution.
+- Historical source review flagged synchronous whole-state JSON persistence and absent frame telemetry; profile current device before changing UI lists or adding workers.
+- 20-event/3-hour auto-archive was a proposal only; never clear working data before atomic verified archive and restore.
+- Do not automatically reauthenticate after 401/403; invalidate token and require visible operator action.
+- Per-symbol BUY coordination and synchronized cash reservations may improve distinct-stock concurrency, but no parallel-order change is safe without immediate broker-verified GTT, concurrency-safe critical-operation tracking and failure-path tests.
+- Do not defer protection to a later monitor or treat local protection intent as broker GTT.
+- Univest is learning-only; re-entry and duplicate notification are not a new executable BUY. Old five-recommendation setting was a maximum, not quota.
