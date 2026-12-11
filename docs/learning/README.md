@@ -39,3 +39,7 @@ Every PR must add a dated docs/learning/changes/YYYY-MM-DD-short-name.md using C
 
 ## Public-repository data policy
 The repository is public. Raw research-backup ZIPs and full audit JSONL files are intentionally not committed because they contain account-level request traces, inventory/position detail and other private operational data. Their SHA-256 hashes, file counts, dedup results and sanitized aggregates are committed instead. The original 28 text notes are archived verbatim because they contain project decisions and historical analysis, not broker credentials.
+
+## Historical engineering notes
+
+Read HISTORICAL_ENGINEERING_LEARNINGS.md for the durable findings from the v6.9–v9.0.69 release history, including API scheduling regressions, cache, exports, backup, repeat-event attribution, Android persistence, news/institutional coverage and order protection.

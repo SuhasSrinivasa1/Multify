@@ -220,3 +220,7 @@ Daily Top 5 is a separate research engine, not a Fixed/Working Range replacement
 - P1 matched 5m/15m cohorts, time-window analysis and Daily Top 5 live-day evidence.
 - P2 Android frame/heap/GC/database/worker profiling on the target device.
 - Current P0–P3 acceptance document remains authoritative for the latest branch's partial implementation status.
+
+## 12. Historical cross-version engineering learnings
+
+The version-by-version details are consolidated in HISTORICAL_ENGINEERING_LEARNINGS.md. The most important carry-forwards are: do not serialize all Beta discovery behind one permit; distinguish app queue/governor wait from broker 429; do not assume a connected second account doubles broker capacity; do not treat a ZIP as a complete research backup without populated DB row counts; preserve history before uninstall; retain reset-aware PRIMARY episode attribution; measure repeat recommendations separately without suppressing them automatically; and profile synchronous persistence, telemetry volume and Android frame time before blaming LazyColumn or adding threads.
