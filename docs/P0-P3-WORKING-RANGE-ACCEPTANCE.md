@@ -27,3 +27,8 @@ This is NOT a production release or a live trading permission. Fixed and Forecas
 
 ## Status
 Source changes and tests in this draft cover P3 evidence and export only. Earlier P0–P2 work remains release-blocking as marked. No new APK/version promotion until complete regression and signing verification. Never characterize this as 100% trading accuracy.
+
+## Research preview packaging
+- Version 9.0.70-p3-research-preview, uniquely suffixed debug application ID; not an in-place production update.
+- Corrected idle inventory pending-entry predicate to include unresolved Working Range order intents as well as Fixed and Forecast, preventing idle throttling from classifying a pending Working Range order as an empty state. Existing protective and external-inventory cadence unchanged.
+- Release remains partial: P0 live validation, other P1/P2 implementation and acceptance remain outstanding. No claims of comprehensive remediation.

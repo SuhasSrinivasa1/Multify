@@ -11687,7 +11687,8 @@ class TradingRepository @Inject constructor(
         val idleRecheckIntervalMs = if (confirmedEmpty) EMPTY_PORTFOLIO_BROKER_RECHECK_MS
             else NONEMPTY_EXTERNAL_BROKER_RECHECK_MS
         val pendingEntry = fixedAutoBuyOrderStore.all().any { !ForecastAutoBuyPolicy.isTerminal(it.status) } ||
-            forecastAutoBuyOrderStore.all().any { !ForecastAutoBuyPolicy.isTerminal(it.status) }
+            forecastAutoBuyOrderStore.all().any { !ForecastAutoBuyPolicy.isTerminal(it.status) } ||
+            workingRangeRecommendationStore.pendingAutoBuyIntents().isNotEmpty()
         // An external/manual holding or GTT must never become app-owned exposure.
         // Once both snapshots were obtained, skip repeat *idle* polls even when
         // they contain somebody else's positions/GTTs. The per-BUY guard independently
