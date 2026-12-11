@@ -14647,7 +14647,8 @@ class TradingRepository @Inject constructor(
                 written("fixed_market_path.jsonl")
                 add("fixed_sampled_maturity_and_repeat_research.json",
                     fixedMarketPathTelemetry.exportSampledOutcomeStudy(
-                        fixedRecommendations, fixedRecommendationStore.archivedObservations()))
+                        fixedRecommendations, fixedRecommendationStore.archivedObservations(),
+                        workingRangeRecommendationStore.confirmedResearchRows()))
                 add("fixed_screen_compose_observation.json",
                     com.multify.traderpro.data.logging.FixedUiRenderEvidenceStore.export(appContext))
                 add("fixed_operator_ui_transitions_v9019.json",
