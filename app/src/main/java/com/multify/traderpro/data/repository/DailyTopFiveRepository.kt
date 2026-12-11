@@ -44,13 +44,13 @@ class DailyTopFiveRepository @Inject constructor(
     private val mutex=Mutex()
     private var lastCapture=0L
     private var lastEvaluate=0L
-    private var lastNewsAttempt=0L
+    private val fileLock=Any()
     private fun now()=ZonedDateTime.now(P.india)
     private fun file(name:String)=File(dir,name)
-    private fun <T> read(name:String,clazz:Class<T>):T?=runCatching {
-        gson.fromJson(AtomicFile(file(name)).readFully().toString(Charsets.UTF_8),clazz)
-    }.getOrNull()
-    private fun write(name:String,value:Any){
+    private fun <T> read(name:String,clazz:Class<T>):T?=synchronized(fileLock){
+        runCatching { gson.fromJson(AtomicFile(file(name)).readFully().toString(Charsets.UTF_8),clazz) }.getOrNull()
+    }
+    private fun write(name:String,value:Any)=synchronized(fileLock){
         val atom=AtomicFile(file(name))
         val out=atom.startWrite()
         try{out.write(gson.toJson(value).toByteArray(Charsets.UTF_8));atom.finishWrite(out)}
@@ -67,7 +67,8 @@ class DailyTopFiveRepository @Inject constructor(
             val s=sweeps.load(day)?:continue
             if(h.abortedForNetwork||h.batchErrors!=0||h.coverageRatio<.85||s.previousLtps.isEmpty())continue
             val at=Instant.ofEpochMilli(s.updatedAtMs).atZone(P.india)
-            if(at.toLocalDate().toString()!=day || !NseEquitySessionCalendar.isOpen(at))continue
+            if(at.toLocalDate().toString()!=day || !NseEquitySessionCalendar.isOpen(at) ||
+                s.updatedAtMs<prefs.getLong("first_local_ms",Long.MAX_VALUE))continue
             return day
         }
         // Discovery store can retain only its most recent day; preserve prior observed marker.
@@ -96,12 +97,13 @@ class DailyTopFiveRepository @Inject constructor(
     }
     suspend fun cycle()=mutex.withLock {
         val at=now();val date=at.toLocalDate().toString()
-        if(!prefs.contains("first_local_day"))prefs.edit().putString("first_local_day",date).commit()
+        if(!prefs.contains("first_local_day"))prefs.edit().putString("first_local_day",date)
+            .putLong("first_local_ms",System.currentTimeMillis()).commit()
         val observed=capturedSession(at)
         if(observed!=null)prefs.edit().putString("last_observed_session",observed).apply()
         // Morning lock uses only a physically saved pre-09:00 snapshot. Never read new
         // signal inputs after cutoff; Android scheduling delays cannot create hindsight.
-        if(P.morning(at)&&!file(dayName(date)).exists()){
+        if(P.morning(at)&&read(dayName(date),Day::class.java)==null && !file(dayName(date)).exists()){
             val cap=read("capture.json",Capture::class.java)
             val cutoff=P.cutoff(at.toLocalDate())
             if(cap!=null && cap.session<date && cap.atMs<=cutoff &&
@@ -157,6 +159,10 @@ class DailyTopFiveRepository @Inject constructor(
             Instant.ofEpochMilli(it.confirmedAtMs).atZone(P.india).toLocalDate().toString()==session}){
             add(r.symbol,"range",.8,"Prior-session Working Range confirmation",r.confirmedAtMs)
         }
+        for(r in fixed.archivedObservations().filter{it.recommendationDate==session && it.scanAtMs in start..time && it.executionEligible}){
+            if(r.qualityTier=="PRIMARY")add(r.symbol,"fixed",.45,"Prior-session PRIMARY observation",r.scanAtMs)
+            else if(r.qualityTier=="SECONDARY")add(r.symbol,"fixed",.2,"Prior-session SECONDARY observation",r.scanAtMs)
+        }
         for(r in s.largeCaps){
             val strength=when {
                 r.swingResearch && r.fiveDayPct>0 && r.ema20>r.ema50 -> .85
@@ -165,6 +171,21 @@ class DailyTopFiveRepository @Inject constructor(
                 else -> (r.relativeFiveDayPct?:0.0).div(5).coerceIn(-.5,.5)
             }
             add(r.symbol,"equity",strength,"Equity watch: 5d "+r.fiveDayPct+"%, 20d "+r.twentyDayPct+"%")
+        }
+        for(r in s.sectionResults){
+            val w=r.watch
+            if(w.anchorDay==session && w.capturedAt in start..time && w.section.startsWith("Equity intraday"))
+                add(w.symbol,"equity",.55,"Captured prior-session Equity intraday research",w.capturedAt)
+        }
+        for(r in s.threeMonthLowRows+s.sixMonthLowRows)if(r.latestDate.toString()==session)
+            add(r.symbol,"support",-.15,"Near "+r.lookbackMonths+"M low; not a rebound by itself")
+        for((symbol,e) in s.largeWatchEvidence)if(e.eodDate==session && e.marketDate==session && e.indexEvidenceComplete){
+            val relative=e.features["stock_vs_sector_5d_pct"]
+            val sector=e.features["sector_eod_move_pct"]
+            val nifty=e.features["nifty_eod_move_pct"]
+            if(relative!=null&&sector!=null&&nifty!=null)
+                add(symbol,"context",(relative/5*.5+sector/2*.3+nifty/2*.2).coerceIn(-1.0,1.0),
+                    "Relative 5d vs sector "+relative+"%; sector "+sector+"%; Nifty "+nifty+"%")
         }
         for(r in s.historicalLow3+s.historicalLow6)if(r.day==session)
             add(r.symbol,"support",if(r.distancePct<0)-.65 else -.15,"Historical "+r.months+"M low distance "+r.distancePct+"%")

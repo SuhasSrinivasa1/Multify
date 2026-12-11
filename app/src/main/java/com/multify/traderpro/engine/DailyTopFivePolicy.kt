@@ -11,8 +11,8 @@ object DailyTopFivePolicy {
     val india: ZoneId = ZoneId.of("Asia/Kolkata")
     const val VERSION = "daily-top-five-v1"
     const val COST_STRESS_PCT = 0.30
-    val baseWeights = linkedMapOf("fixed" to .20, "range" to .15, "equity" to .20,
-        "support" to .10, "institutional" to .15, "news" to .20)
+    val baseWeights = linkedMapOf("fixed" to .17, "range" to .13, "equity" to .19,
+        "support" to .10, "institutional" to .15, "news" to .20, "context" to .06)
     data class Evidence(val family:String,val value:Double,val detail:String,val atMs:Long)
     data class Candidate(val symbol:String,val reference:Double,val evidence:List<Evidence>)
     data class Pick(val symbol:String,val side:Int,val score:Double,val reference:Double,
@@ -36,7 +36,8 @@ object DailyTopFivePolicy {
             val parts=evidence.associate{it.family to it.value*(weights[it.family]?:baseWeights.getValue(it.family))}
             val score=parts.values.sum()
             val side=if(score>0)1 else -1
-            if(abs(score)<.12 || evidence.count{it.value*side>=.15}<2)return@mapNotNull null
+            val agreeing=evidence.filter{it.value*side>=.15}.map{if(it.family in setOf("fixed","range"))"intraday_setup" else it.family}.distinct()
+            if(abs(score)<.12 || agreeing.size<2)return@mapNotNull null
             Pick(row.symbol,side,score,row.reference,evidence,parts)
         }
         val longs=scored.filter{it.side==1}.sortedWith(compareByDescending<Pick>{it.score}.thenBy{it.symbol})
@@ -52,6 +53,7 @@ object DailyTopFivePolicy {
         val c=bar.close?:return null
         if(!o.isFinite()||!c.isFinite()||o<=0||c<=0)return null
         val move=pick.side*(c/o-1)*100
+        if(!move.isFinite())return null
         return Result(o,c,move,move-COST_STRESS_PCT,
             when {move>0.05->"WIN";move< -0.05->"LOSS";else->"FLAT"},atMs)
     }
