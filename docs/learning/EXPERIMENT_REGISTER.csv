@@ -18,3 +18,4 @@ WR-EMA-20261211,WorkingRange,EMA_near_0_15ATR,1,11,11,6,3,2,0.099,0.30,NO_EFFECT
 WR-DRIFT-20261211,WorkingRange,drift_max0_75pct,1,11,11,6,3,2,0.099,0.30,NO_EFFECT_OBSERVED,same outcome counts as baseline,One-day in-sample
 WR-TIME-20261211,WorkingRange,60min_to_close,1,11,11,6,3,2,0.099,0.30,NO_EFFECT_OBSERVED,same outcome counts as baseline,One-day in-sample
 WR-5M-20261211,Timeframe,one_5m_15m_pair,1,1,0,0,0,1,,0.30,INSUFFICIENT_DATA,no conclusion,One pair and zero forward observations
+INT-PREVIEW-20261211,Intelligence,one_position_sampled_portfolio_and_correlated_evidence,0,0,0,0,0,0,,0.30,SHADOW_ONLY,preview pending independent data,No new market observations or production change

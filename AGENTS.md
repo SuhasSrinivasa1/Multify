@@ -5,3 +5,7 @@ Before any edit or build, read docs/learning/README.md, MASTER_LEARNINGS.md, BEN
 ## Permanent governance framework
 
 Before any change also read docs/learning/governance/README.md, CONSTITUTION.md, OPEN_ISSUES.csv, TRADING_SAFETY.md, CHAMPIONS.json, GOLDEN_APKS.json and relevant registers. Run python -B docs/learning/governance/verify.py before building. Preserve the original evidence and all unresolved issues. New releases must record exact APK identity, source SHA, acceptance, rollback and release scorecard evidence; do not award unknown scores or promote provisional champions. Use the factor dictionary and source map for exact logic, and preserve DB state before upgrades. Every new finding, failure, decision and benchmark gets an append-only versioned record. Do not publish sensitive raw account data. Governance changes never authorize live trading or runtime changes.
+
+## v9.0.78 authorized research overlay
+
+The original pinned strategy snapshot remains authoritative. The isolated preview branch permits exactly five runtime/build paths at e91a51bc35207f03d2da848f06d167dbd28dcd0c (read-only intelligence report and separate debug package). The revision-aware source checker fails on further drift. No production promotion or change to actual broker/strategy semantics; see the dated intelligence-preview change note. Do not overwrite original baseline or silently close open issues.
