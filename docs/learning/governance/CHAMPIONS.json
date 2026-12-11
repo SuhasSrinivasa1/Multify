@@ -1,0 +1,73 @@
+{
+  "schema": "phayra-champion-v1",
+  "as_of": "2026-12-11",
+  "promotion_rule": "Matched independent held-out after-cost improvement without safety, coverage, downside or operational regression; owner approval.",
+  "champions": [
+    {
+      "area": "strategy",
+      "validated_champion": null,
+      "status": "UNASSIGNED",
+      "reason": "No comparable independently validated cohort for this category."
+    },
+    {
+      "area": "performance",
+      "validated_champion": null,
+      "status": "UNASSIGNED",
+      "reason": "No comparable independently validated cohort for this category."
+    },
+    {
+      "area": "api_efficiency",
+      "validated_champion": null,
+      "status": "UNASSIGNED",
+      "reason": "No comparable independently validated cohort for this category."
+    },
+    {
+      "area": "safety",
+      "validated_champion": null,
+      "status": "UNASSIGNED",
+      "reason": "No comparable independently validated cohort for this category."
+    },
+    {
+      "area": "stability",
+      "validated_champion": null,
+      "status": "UNASSIGNED",
+      "reason": "No comparable independently validated cohort for this category."
+    },
+    {
+      "area": "learning",
+      "validated_champion": null,
+      "status": "UNASSIGNED",
+      "reason": "No comparable independently validated cohort for this category."
+    }
+  ],
+  "provisional": [
+    {
+      "area": "strategy",
+      "name": "WR normalized continuation",
+      "mean_simulated_net_pct": 0.614,
+      "events": 6,
+      "sessions": 1,
+      "target_first": 5,
+      "stop_first": 0,
+      "unresolved": 1,
+      "cost_pct": 0.3,
+      "status": "IN_SAMPLE_ONLY",
+      "reference": "../benchmarks/working-range-variant-comparison.csv"
+    },
+    {
+      "area": "performance",
+      "name": "v9.0.69 observed scan reference",
+      "median_seconds": 91.874,
+      "completed": 172,
+      "status": "BASELINE_NOT_CHAMPION"
+    },
+    {
+      "area": "api_efficiency",
+      "name": "v9.0.69 observed reference",
+      "wire_requests": 22473,
+      "http429": 3,
+      "completed": 172,
+      "status": "BASELINE_NOT_CHAMPION"
+    }
+  ]
+}

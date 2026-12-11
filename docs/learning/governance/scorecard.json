@@ -1,0 +1,48 @@
+{
+  "schema": "phayra-release-scorecard-v1",
+  "dimensions": [
+    {
+      "id": "strategy",
+      "max": 25,
+      "score": null
+    },
+    {
+      "id": "safety",
+      "max": 25,
+      "score": null
+    },
+    {
+      "id": "api",
+      "max": 15,
+      "score": null
+    },
+    {
+      "id": "scan",
+      "max": 10,
+      "score": null
+    },
+    {
+      "id": "learning",
+      "max": 10,
+      "score": null
+    },
+    {
+      "id": "stability",
+      "max": 5,
+      "score": null
+    },
+    {
+      "id": "data",
+      "max": 5,
+      "score": null
+    },
+    {
+      "id": "ui",
+      "max": 5,
+      "score": null
+    }
+  ],
+  "total": null,
+  "release_status": "LIVE_ACCEPTANCE_OPEN",
+  "rule": "Unknown remains null; safety overrides total."
+}

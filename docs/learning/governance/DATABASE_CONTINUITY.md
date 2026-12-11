@@ -1,0 +1,9 @@
+# Database schema and migration contract
+
+Pinned AppDatabase.kt declares Room version 16, eleven entities: SignalEventEntity, ManagedPositionEntity, ManagedTradeEntity, ExecutionSampleEntity, LearningCallEntity, PriceObservationEntity, LongForecastEntity, ForecastResearchEntity, ForecastPositiveEvidenceEntity, ForecastChampionEntity, ResearchReportEntity. Exact columns/types/indices in data/local/*; di/AppModule.kt opens multify_trader_pro.db with migrations 7→8→9→10→11→12→13→14→15→16. Older migrations include deliberate legacy deletion: do not assume historical upgrade preserves all obsolete rows. Verify migration with representative private copies and record expected differences.
+
+Research SQLite: EOD database (eod, eod_days, attempts, members), equity_pe_research_v1.db, large_watch_learning_v1.db, adaptive_low_research_v1.db, single_low_research_v1.db. Exact CREATE TABLE and schema versions in corresponding repositories/stores. ResearchDatabaseBackup checkpoints WAL, checks exported bytes/table counts, validates quick_check and matching user_version, merges compatible tables with INSERT OR IGNORE; existing device rows win. It does not export the Room trading database. This is not proof of complete restore.
+
+Daily Top Five filesDir/daily_top_five_v1: immutable day-YYYY-MM-DD.json and separate outcomes-YYYY-MM-DD.json, captures and learning metadata. Portable journal restore remains open; do not claim it is included in existing SQLite backup.
+
+For every migration: backup before upgrade, record schema/table/row counts, checksum, WAL state and expected schema transformation; test on clean isolated package, verify restored identities/rows and current settings unchanged. No destructive fallback or clearing source data without explicit approval and verified restore. Broker inventory/GTT reconciliation required before changing active app.

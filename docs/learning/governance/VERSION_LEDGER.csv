@@ -1,0 +1,13 @@
+version,session_or_scope,metric,denominator,value,unit,evidence_level,reference
+7.9.17,2026-10-30,plus050,19,10,events,historical_summary,../BENCHMARKS.md
+7.9.17,2026-10-30,plus100,19,9,events,historical_summary,../BENCHMARKS.md
+9.0.21-23,2026-11-20,ASIANHOTNR gross,1,-584.73,INR,historical_broker_summary,../BENCHMARKS.md
+9.0.39,historical three scans,scan_duration,3,136.7,seconds_median,historical_summary,../HISTORICAL_ENGINEERING_LEARNINGS.md
+9.0.69,2026-12-11,completed_scans,175,172,scans,observed,../benchmarks/v9.0.69-2026-12-11.json
+9.0.69,2026-12-11,scan_median,172,91.874,seconds,observed,../benchmarks/v9.0.69-2026-12-11.json
+9.0.69,2026-12-11,wire_requests,172,22473,requests_session_total,observed,../benchmarks/v9.0.69-2026-12-11.json
+9.0.69,2026-12-11,http429,22473,3,requests,observed,../benchmarks/v9.0.69-2026-12-11.json
+9.0.69,2026-12-11,WR_60m_mean_net,11,0.099,pct,simulated,../benchmarks/working-range-variant-comparison.csv
+9.0.70,P3 research,WR_normalized_continuation_60m_mean_net,6,0.614,pct,in_sample_simulation,../benchmarks/working-range-variant-comparison.csv
+9.0.71,source verification,Android_CI,1,1,pass,CI_only,https://github.com/SuhasSrinivasa1/Multify/actions/runs/48810296787
+9.0.71,Daily Top Five,live_accuracy,,,pct,not_established,../../DAILY-TOP-FIVE-V1.md

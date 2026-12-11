@@ -1,0 +1,19 @@
+id,priority,area,status,evidence,acceptance
+G-001,P0,Fresh executable Alpha quote and capital reservation,OPEN,P0-P3 acceptance,Fresh quote plus atomic cash/exposure/pending/concurrency failure tests
+G-002,P0,Unknown BUY ID and partial fill,OPEN,P0-P3 acceptance,Reconcile broker identity and actual fill without blind resubmit
+G-003,P0,GTT create/read and child SELL,OPEN,P0-P3 acceptance,Broker-confirmed protection and child fill with insufficient-share recovery
+G-004,P0,Unprotected holding and overnight recovery,OPEN,P0-P3 acceptance,Alert plus block new exposure and restart/watchdog acceptance
+G-005,P0,RMS margin and SELL recovery,OPEN,P0-P3 acceptance,No futile margin retries or blanket 24h SELL block
+G-006,P0,Univest Forecast manual-short source discrepancies,OWNER_REVIEW,Strategy lock README,Explicit owner decision and route-level safety verification
+G-007,P0,Backup and portable migration,OPEN,Dec11 five empty research DBs,Verified schema and expected rows plus clean test restore including Daily Top Five
+G-008,P1,Historical cache and singleflight,OPEN,Dec11 zero hits of 21312 misses,Matched workload reduction without stale executable quotes
+G-009,P1,429 attribution and cooldown,OPEN,Dec11 three 429s,Request dispatch and response headers plus spacing and recovery telemetry
+G-010,P1,Fixed final sweep and PRIMARY provenance,OPEN,P0-P3 acceptance,Actual publication anchor and reset-aware event chronology
+G-011,P1,Alpha Beta capacity and idle polling,OPEN,Dec11 Beta zero requests,Matched account/category data and verified-empty safety guards
+G-012,P1,Working Range rejected population and matched studies,OPEN,P0-P3 acceptance,Full eligible/rejected data and independent holdout
+G-013,P1,Daily Top Five source/calendar/restore,OPEN,Daily Top Five v1,Complete exchange calendar and portable journal plus live-session outcomes
+G-014,P1,Forecast passive collection and source coverage,OPEN,P0-P3 acceptance,Explicit toggle semantics and coverage without changed scoring
+G-015,P2,Android performance and UI,OPEN,P0-P3 acceptance,Device frame heap GC DB and worker measurements
+G-016,P1,Repository required checks,ADMIN_REQUIRED,Strategy lock README,Owner configures protected active branch and required check
+G-017,P1,Historical raw evidence availability,OPEN,Source inventory,Recover prior original exports privately and deduplicate before comparison
+G-018,P1,Golden release and rollback acceptance,OPEN,Golden APK registry,Device restore and broker reconciliation before promotion
