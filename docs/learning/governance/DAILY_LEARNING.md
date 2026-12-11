@@ -1,0 +1,7 @@
+# Daily learning history — data contract
+
+Preserve current Daily Top Five local day and outcome files (DailyTopFiveRepository.kt), candidate evidence and contributions, source session, cutoff/lock times, policy version, weights and candidate-day outcomes. Existing local learning begins with prior completed outcomes and bounded adaptation; no new model state is written by this governance change.
+
+Future portable snapshot schema: session date/IST, source/policy/build SHA, candidate symbol and immutable event ID, evidence family/value/raw feature/knowledge time/source hash, reference price, selection/rejection reason, rank/side, initial weights, coverage/missingness, outcome anchor and horizon, official OHLC, first touch when observed, MFE/MAE, costs, state/censoring, evaluation timestamp, model changes with prior and new weights and rationale. Never use future news or outcome to revise locked picks. Preserve all captured candidates, losers and non-picks; dedup symbol/day/family, train only on prior sessions. Retain previous model state for rollback; compare held-out results.
+
+Public GitHub: only sanitized aggregate research snapshots, hashes, versioned schemas, model summaries and benchmark updates after review. Keep real local history, broker/account/holdings and raw archives private. Do not publish raw news article content or credentials. No autonomous GitHub upload or new APK/export implementation is authorized here; future export/restore work is open.

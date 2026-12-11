@@ -29,3 +29,5 @@ jobs:
         working-directory: docs/learning/strategy-lock
       - name: Recheck exact strategy source lock after tests
         run: python docs/learning/strategy-lock/verify.py
+      - name: Verify permanent governance registers and synthetic replay dataset
+        run: python -B docs/learning/governance/verify.py
