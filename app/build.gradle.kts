@@ -30,8 +30,8 @@ android {
         applicationId = "com.multify.traderpro.vivoy73final"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9069
-        versionName = "9.0.69-section-outcomes"
+        versionCode = 9070
+        versionName = "9.0.70-p3-research-preview"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }
@@ -40,7 +40,7 @@ android {
         debug {
             // Side-by-side Monday TEST: never overwrite the existing trading package
             // when CI uses an ephemeral debug signing identity.
-            applicationIdSuffix = if (stableSigningReady) ".test" else ".v9069test"
+            applicationIdSuffix = ".v9070researchtest"
             if (stableSigningReady) signingConfig = signingConfigs.getByName("stableDebug")
             versionNameSuffix = "-TEST-debug"
             isMinifyEnabled = false

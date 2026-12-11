@@ -11687,7 +11687,8 @@ class TradingRepository @Inject constructor(
         val idleRecheckIntervalMs = if (confirmedEmpty) EMPTY_PORTFOLIO_BROKER_RECHECK_MS
             else NONEMPTY_EXTERNAL_BROKER_RECHECK_MS
         val pendingEntry = fixedAutoBuyOrderStore.all().any { !ForecastAutoBuyPolicy.isTerminal(it.status) } ||
-            forecastAutoBuyOrderStore.all().any { !ForecastAutoBuyPolicy.isTerminal(it.status) }
+            forecastAutoBuyOrderStore.all().any { !ForecastAutoBuyPolicy.isTerminal(it.status) } ||
+            workingRangeRecommendationStore.pendingAutoBuyIntents().isNotEmpty()
         // An external/manual holding or GTT must never become app-owned exposure.
         // Once both snapshots were obtained, skip repeat *idle* polls even when
         // they contain somebody else's positions/GTTs. The per-BUY guard independently
@@ -14647,7 +14648,8 @@ class TradingRepository @Inject constructor(
                 written("fixed_market_path.jsonl")
                 add("fixed_sampled_maturity_and_repeat_research.json",
                     fixedMarketPathTelemetry.exportSampledOutcomeStudy(
-                        fixedRecommendations, fixedRecommendationStore.archivedObservations()))
+                        fixedRecommendations, fixedRecommendationStore.archivedObservations(),
+                        workingRangeRecommendationStore.confirmedResearchRows()))
                 add("fixed_screen_compose_observation.json",
                     com.multify.traderpro.data.logging.FixedUiRenderEvidenceStore.export(appContext))
                 add("fixed_operator_ui_transitions_v9019.json",

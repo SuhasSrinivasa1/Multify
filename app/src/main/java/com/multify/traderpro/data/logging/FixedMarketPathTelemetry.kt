@@ -221,7 +221,8 @@ class FixedMarketPathTelemetry @Inject constructor(
      */
     internal fun exportSampledOutcomeStudy(
         recommendations: List<FixedRecommendationRecord>,
-        tierObservations: List<FixedScanObservation>
+        tierObservations: List<FixedScanObservation>,
+        workingRangeRows: List<com.multify.traderpro.data.network.WorkingRangeRecommendationDto> = emptyList()
     ): Map<String, Any?> {
         runCatching { queued.submit {}.get(10, TimeUnit.SECONDS) }
         val valid = recommendations.asSequence()
@@ -233,6 +234,12 @@ class FixedMarketPathTelemetry @Inject constructor(
                 fullTargetPct = it.targetPct) }
             .toList()
         val bySymbol = valid.groupBy { it.symbol }
+        val rangeRows = workingRangeRows.filter {
+            it.confirmedAtMs > 0L && it.entryPrice.isFinite() && it.entryPrice > 0.0
+        }.sortedByDescending { it.confirmedAtMs }.take(1_500)
+        val rangeBySymbol = rangeRows.groupBy { it.symbol.uppercase(Locale.US) }
+        val rangePaths = mutableMapOf<Pair<String, Long>,
+            MutableList<com.multify.traderpro.engine.WorkingRangeP3OutcomePolicy.Sample>>()
         val postPublish = linkedMapOf<String, MutableList<FixedSampledQuote>>()
         var latestCompleteAtMs = 0L
         val paths = (ARCHIVE_COUNT downTo 1).map { File(dir, "fixed_market_path.${it}.jsonl") } + current
@@ -247,6 +254,22 @@ class FixedMarketPathTelemetry @Inject constructor(
                 if (atMs <= 0L) return@forEachLine
                 latestCompleteAtMs = maxOf(latestCompleteAtMs, atMs)
                 val prices = FixedMarketPathCodec.unpack(obj.optString("full_market_ltp_packed"))
+                val sweepStart = obj.optLong("scan_started_at_ms")
+                val universe = obj.optInt("universe_count")
+                val covered = obj.optInt("valid_price_count")
+                if (universe > 0 && covered.toDouble() / universe >= 0.85 &&
+                    sweepStart > 0L && atMs >= sweepStart) {
+                    for ((symbol, records) in rangeBySymbol) {
+                        val price = prices[symbol] ?: continue
+                        for (row in records) {
+                            if (sweepStart <= row.confirmedAtMs ||
+                                atMs > row.confirmedAtMs + 60L * 60_000L) continue
+                            rangePaths.getOrPut(symbol to row.confirmedAtMs) { mutableListOf() }.add(
+                                com.multify.traderpro.engine.WorkingRangeP3OutcomePolicy.Sample(
+                                    sweepStart, atMs, price))
+                        }
+                    }
+                }
                 for ((symbol, records) in bySymbol) {
                     val price = prices[symbol] ?: continue
                     for (r in records) {
@@ -326,6 +349,32 @@ class FixedMarketPathTelemetry @Inject constructor(
                 "not_proof_of_suppressed_or_executable_trade" to true,
                 "sample_limit" to 250,
                 "cases" to repeated),
+            "working_range_p3_matched_horizons" to mapOf(
+                "schema" to "working_range_p3_outcome_v1",
+                "research_only" to true,
+                "additional_broker_calls" to 0,
+                "original_tracker_not_overwritten" to true,
+                "entry_anchor" to "ACTUAL_CONFIRMATION_CLIENT_TIME_NOT_FILL",
+                "sample_clock" to "FULL_SWEEP_START_AFTER_CONFIRMATION_END_OBSERVATION",
+                "maturity_requires_sample_within_3m_of_horizon" to true,
+                "rows" to rangeRows.map { row ->
+                    val path = rangePaths[row.symbol.uppercase(Locale.US) to row.confirmedAtMs].orEmpty()
+                    mapOf(
+                        "symbol" to row.symbol,
+                        "confirmed_at_ms" to row.confirmedAtMs,
+                        "entry_price" to row.entryPrice,
+                        "target_pct" to row.targetPct,
+                        "stop_pct" to row.researchStopPct,
+                        "original_tracker_state" to row.state,
+                        "original_tracker_last_observed_at_ms" to row.lastObservedAtMs,
+                        "horizons" to listOf(15,30,60).map { horizon ->
+                            com.multify.traderpro.engine.WorkingRangeP3OutcomePolicy.study(
+                                row.confirmedAtMs, row.entryPrice, row.targetPct, row.researchStopPct,
+                                path, horizon)
+                        }
+                    )
+                }
+            ),
             "fixed_production_decisions_affected" to false,
             "additional_broker_calls" to 0
         )

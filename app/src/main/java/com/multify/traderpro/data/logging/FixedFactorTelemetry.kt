@@ -162,6 +162,18 @@ class FixedFactorTelemetry @Inject constructor(@ApplicationContext context: Cont
             "working_range_shadow_v9017" to FixedWorkingRangeShadowPolicy.observe(
                 e, quoteCapturedAtMs ?: completedAtMs),
             "momentum_continuation_shadow_v9019" to FixedMomentumContinuationShadowPolicy.observe(e),
+            "working_range_p3_shadow" to run {
+                val observedAt = quoteCapturedAtMs ?: completedAtMs
+                val at = Instant.ofEpochMilli(observedAt).atZone(java.time.ZoneId.of("Asia/Kolkata"))
+                val close = at.toLocalDate().atTime(15, 30).atZone(at.zone).toInstant().toEpochMilli()
+                val range = if (atr != null && f.lastHigh != null && f.lastLow != null)
+                    clean((f.lastHigh - f.lastLow) / atr) else null
+                com.multify.traderpro.engine.WorkingRangeP3ShadowPolicy.evaluate(
+                    com.multify.traderpro.engine.WorkingRangeCandidatePolicy.inputs(
+                        e, (close - observedAt) / 60_000.0),
+                    f.rsiSlope, range, f.candles.lastOrNull()?.ts,
+                    scanStartedAtMs, observedAt, quality.bookStatus)
+            },
             // Quote quality is independent of 40 frozen feature inputs. Preserve
             // UNKNOWN rather than interpreting placeholder ask/spread=0 as liquidity.
             "validated_raw_book_shadow_v9019" to mapOf(
