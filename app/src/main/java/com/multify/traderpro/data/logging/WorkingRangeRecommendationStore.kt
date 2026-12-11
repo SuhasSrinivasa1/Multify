@@ -41,7 +41,11 @@ class WorkingRangeRecommendationStore(context: Context) {
         var consecutivePasses: Int,
         var lastPassAtMs: Long,
         var firstQualificationEvidence: WorkingRangeRecommendationDto? = null,
-        var confirmationEvidence: WorkingRangeRecommendationDto? = null
+        var confirmationEvidence: WorkingRangeRecommendationDto? = null,
+        // P3 research provenance only; old rows deserialize these nullable fields as unknown.
+        var firstCompletedBarAtMs: Long? = null,
+        var confirmationScanStartedAtMs: Long? = null,
+        var confirmationCompletedBarAtMs: Long? = null
     )
 
     private val prefs = context.applicationContext.getSharedPreferences(
@@ -278,7 +282,8 @@ class WorkingRangeRecommendationStore(context: Context) {
                     emaAlignmentMode = decision.emaAlignmentMode,
                     reason = "Working Range v0.3 · first matching scan · confirmation 1/2 · research observation"
                 )
-                val row = StoredRow(date, symbol, first, price, 1, observedAtMs, firstQualificationEvidence = first)
+                val row = StoredRow(date, symbol, first, price, 1, observedAtMs, firstQualificationEvidence = first,
+                    firstCompletedBarAtMs = f.candles.lastOrNull()?.ts)
                 if (index >= 0) rows[index] = row else rows.add(row)
                 trimLocked()
                 persistLocked()
@@ -360,7 +365,11 @@ class WorkingRangeRecommendationStore(context: Context) {
                     "WORKING RANGE v0.3 · two independent scan evaluations · Auto-Buy eligibility checked separately"
                 else "Working Range v0.3 · confirmation 2/2 pending"
             )
-            if (confirmed) existing.confirmationEvidence = existing.dto
+            if (confirmed) {
+                existing.confirmationEvidence = existing.dto
+                existing.confirmationScanStartedAtMs = scanStartedAtMs
+                existing.confirmationCompletedBarAtMs = f.candles.lastOrNull()?.ts
+            }
             persistLocked()
         }
     }
@@ -561,6 +570,15 @@ class WorkingRangeRecommendationStore(context: Context) {
                 "consecutive_passes" to it.consecutivePasses, "last_pass_at_ms" to it.lastPassAtMs,
                 "first_qualification_evidence" to it.firstQualificationEvidence,
                 "confirmation_evidence" to it.confirmationEvidence,
+                "p3_confirmation_provenance" to mapOf(
+                    "research_only" to true,
+                    "first_scan_started_at_ms" to it.firstQualificationEvidence?.scanStartedAtMs,
+                    "confirmation_scan_started_at_ms" to it.confirmationScanStartedAtMs,
+                    "first_completed_15m_bar_at_ms" to it.firstCompletedBarAtMs,
+                    "confirmation_completed_15m_bar_at_ms" to it.confirmationCompletedBarAtMs,
+                    "same_completed_bar" to if (it.firstCompletedBarAtMs != null && it.confirmationCompletedBarAtMs != null)
+                        (it.firstCompletedBarAtMs == it.confirmationCompletedBarAtMs) else null
+                ),
                 "recommendation" to it.dto) },
             "rejected_candidate_observations" to rejections
         )
