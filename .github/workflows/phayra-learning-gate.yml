@@ -23,5 +23,5 @@ jobs:
           python-version: "3.12"
       - name: Enforce learning corpus, no-repeat register and benchmark
         env:
-          GITHUB_BASE_REF: ${{ github.base_ref }}
+          GITHUB_BASE_REF: ${{ github.base_ref || (startsWith(github.ref_name, 'v9072-project-learning-benchmark-') && 'v9071-daily-top-five-research-20261211') || '' }}
         run: python scripts/verify_learning_gate.py
