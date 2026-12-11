@@ -29,3 +29,6 @@
 
 ## Decision
 - Documentation/process change; preserve live acceptance restrictions. No market strategy promotion. Rollback: revert governance-only commits; original source/learning snapshots remain.
+
+## Validation correction
+The first governance CI found a short CSV row (new_completed_bar, 15m). The original local P3 replay variant-comparison.csv has ever_target=0 and four blank return/MFE/MAE fields, because no event matured. Restored that missing zero exactly; no changed outcome, denominator or return. The original broken row remains available in Git history. Do not fill blank metrics with zero.
