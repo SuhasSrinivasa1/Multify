@@ -1,0 +1,74 @@
+name: Phayra P3 research-only verification
+on:
+  push:
+    branches: [v9070-p0-p3-working-range-research-20261211]
+  pull_request:
+    branches: [v9069-section-outcomes-20261211]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify production-source boundary
+        run: |
+          python - <<'PY'
+          import subprocess,pathlib
+          base="d092de7572c02442ec7adfbf9e1edb89b0a35ade"
+          root="app/src/main/java/com/multify/traderpro/"
+          allowed={
+            ".github/workflows/phayra-p3-research-verification.yml",
+            root+"engine/WorkingRangeP3ShadowPolicy.kt",
+            root+"engine/WorkingRangeP3OutcomePolicy.kt",
+            root+"data/logging/WorkingRangeRecommendationStore.kt",
+            root+"data/logging/FixedFactorTelemetry.kt",
+            root+"data/logging/FixedMarketPathTelemetry.kt",
+            root+"data/repository/TradingRepository.kt",
+            "app/src/test/java/com/multify/traderpro/engine/WorkingRangeP3ShadowPolicyTest.kt",
+            "app/src/test/java/com/multify/traderpro/engine/WorkingRangeP3OutcomePolicyTest.kt",
+            "docs/P0-P3-WORKING-RANGE-ACCEPTANCE.md",
+          }
+          changed=set(subprocess.check_output(["git","diff","--name-only",base,"HEAD"],text=True).splitlines())
+          assert changed <= allowed, changed-allowed
+          path=root+"data/repository/TradingRepository.kt"
+          before=subprocess.check_output(["git","show",f"{base}:{path}"],text=True)
+          after=pathlib.Path(path).read_text()
+          expected=before.replace("fixedRecommendations, fixedRecommendationStore.archivedObservations()))",
+             "fixedRecommendations, fixedRecommendationStore.archivedObservations(),\n                        workingRangeRecommendationStore.confirmedResearchRows()))")
+          assert after==expected, "Non-export TradingRepository change"
+          print("Production source boundary preserved; export-only repository change")
+          PY
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Android SDK and AMFI test asset
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          python -m pip install openpyxl==3.1.5
+          python tools/fetch_amfi_market_cap.py --output app/src/main/assets/amfi_market_cap_categories.csv --metadata build/amfi-market-cap-source.txt
+      - name: Android regression suite (no APK release)
+        run: gradle --no-daemon :app:testDebugUnitTest
+      - name: Verify P3 test reports
+        run: |
+          python - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          rows=[ET.parse(p).getroot() for p in glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml")]
+          assert rows
+          assert sum(int(x.attrib.get("failures",0))+int(x.attrib.get("errors",0)) for x in rows)==0
+          for name in ("WorkingRangeP3ShadowPolicyTest","WorkingRangeP3OutcomePolicyTest"):
+              assert any(name in x.attrib.get("name","") for x in rows),name
+          print("Android tests passed",sum(int(x.attrib.get("tests",0)) for x in rows))
+          PY
