@@ -1,0 +1,7 @@
+# Future research roadmap — shadow only until approved
+
+P0: finish execution failure-path acceptance and backup/restore; review existing route discrepancies. P1: measure complete scan/quote/publication and 429 timing, safe completed-candle cache and singleflight, verified-empty inventory, Alpha/Beta matched capacity, complete candidate/reject retention and actual publication-anchor paths. P2: device main-thread/heap/GC/database/worker profiling. P3: Working Range normalized continuation, acceleration<=10 and green>=70% candidates; compare same population with baseline, costs and adverse stop stress; no threshold promotion.
+
+Next studies: opening 9:15–9:45 vs other prescribed windows; late 14:30/14:45 cutoff shadow; 15m baseline vs 15m qualification+5m timing, scheduled and adaptive challengers; repeat setup vs duplicate; Fixed winners rejected by WR; full sampled path vs tracker; Daily Top Five source coverage and 1/3/5/10-day separate outcomes; actual institutional classification and source fallback. Daily Top Five initial heuristic weights not independently validated.
+
+Minimum project promotion goal 20 independent sessions and 100–200 matured candidate events, with walk-forward held-out evidence and uncertainty, realistic costs and safety/no-regression gates. Not a statistical guarantee. Every study has preregistered population, hypothesis, exclusions and horizon, append-only results, reviewer decision and rollback. No repeated in-sample optimization promoted as discovery.

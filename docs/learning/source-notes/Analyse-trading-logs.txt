@@ -1,0 +1,76 @@
+## Why Large Cap shows zero
+
+I checked the latest diagnostic export. This time, the AMFI classification is working correctly.
+
+| Market-cap category | Stocks in classification dataset | 3M Lows matches |
+|---|---:|---:|
+| Large cap | 100 | 0 |
+| Mid cap | 148 | 2 |
+| Small cap | 2,041 | 70 |
+| Unclassified | — | 11 |
+| **Total matches** | | **83** |
+
+The logs confirm that the application scanned 2,773 NSE stocks, of which 2,483 had adequate three-month history. It found 83 support-rebound patterns in 4.53 seconds, using zero additional Groww API calls.
+
+The important distinction is that the current Lows engine requires two previous rebounds of at least 5% within ten sessions, as well as a fresh decline toward historical support. This may favour more volatile small-cap stocks.
+
+However, the current logs do not record rejection reasons by market-cap category. I cannot yet establish which particular condition excluded each large-cap stock.
+
+There is another issue: although your screenshot was taken on November 24, the analysis uses **November 23 closing prices**. We should explicitly distinguish the data date from the calculation date.
+
+## Phayra v9.0.48 — Corrections implemented
+
+| Improvement | Status |
+|---|---|
+| Retain all disclosed bulk and block transactions | Implemented |
+| All Disclosures filter | Added |
+| Verified FII and DII filters | Preserved |
+| Unclassified investor filter | Added |
+| Investor verification coverage percentage | Added |
+| Institutional downloads independent of bhavcopy delays | Corrected |
+| Large-cap rejection analysis | Added |
+| Market-cap history coverage diagnostics | Added |
+| Actual price-data date | Clarified |
+| Additional hourly sweep diagnostics | Added |
+| Additional Groww API calls | Zero |
+| Fixed and Working Range | Unchanged |
+
+The Institutional Intelligence screen will default to All Disclosures so valid transactions are not hidden simply because an investor's classification is unknown. Unclassified clients can include individuals as well as institutions.
+
+Full FPI registry integration remains outstanding. I have improved name normalization, but will not incorrectly classify unknown clients as FII or DII.
+
+### Should we relax the large-cap rebound requirements?
+
+Not immediately. I would first compare the existing 5% historical rebound requirement against research-only alternatives of 2%, 3% and 4%, including volatility-adjusted rebound thresholds.
+
+Large-cap stocks generally need a different volatility context from small caps. However, lowering the threshold without outcome evidence could reduce recommendation quality.
+
+The new rejection audit will give us the necessary starting evidence.
+
+### Why the hourly prices were also blank
+
+Your diagnostic export begins at approximately **4:54 PM IST on November 24**, after the trading session ended. It contains no completed Fixed scans or market sweeps.
+
+That explains why the 10 AM–3 PM hourly observations were unavailable. There was no eligible market-hours data to reuse in that installation.
+
+The next full trading session will be the appropriate test of the hourly capture functionality.
+
+## APK release status
+
+<box border radius="xl" padding={3} gap={2}>
+  <title size="lg">Phayra v9.0.48 TEST</title>
+  <caption>Institutional Disclosure & Large Cap Diagnostics</caption>
+  <row><icon name="check-circle" color="success"/> Source corrections completed</row>
+  <row><icon name="check-circle" color="success"/> Frozen trading strategy checks passed</row>
+  <row><icon name="check-circle" color="success"/> AMFI asset generation passed</row>
+  <row><icon name="clock" color="secondary"/> Android tests and APK assembly in progress</row>
+  <row><icon name="circle" color="secondary"/> Final signature verification pending</row>
+  <divider/>
+  [View v9.0.48 build and APK artifacts](https://github.com/SuhasSrinivasa1/Multify/actions/runs/45428589722)
+
+  [Source changes — PR #112](https://github.com/SuhasSrinivasa1/Multify/pull/112)
+</box>
+
+The corrected APK is not yet available from the build workflow.
+
+**Please do not uninstall v9.0.47 yet.** Uninstalling each version also risks losing the historical research and learning data we are trying to accumulate. We should address persistent research-data migration in a future incremental release.

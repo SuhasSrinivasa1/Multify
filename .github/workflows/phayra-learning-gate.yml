@@ -1,0 +1,33 @@
+name: Phayra permanent learning and benchmark gate
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  learning-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Enforce learning corpus, no-repeat register and benchmark
+        env:
+          GITHUB_BASE_REF: ${{ github.base_ref || (startsWith(github.ref_name, 'v9072-project-learning-benchmark-') && 'v9071-daily-top-five-research-20261211') || '' }}
+        run: python scripts/verify_learning_gate.py
+      - name: Verify exact strategy source lock
+        run: python docs/learning/strategy-lock/verify.py
+      - name: Run deterministic Working Range replay tests
+        run: python -B -m unittest -v
+        working-directory: tools/working-range-replay-2026-12-11
+      - name: Test source lock detection
+        run: python -B -m unittest -v
+        working-directory: docs/learning/strategy-lock
+      - name: Recheck exact strategy source lock after tests
+        run: python docs/learning/strategy-lock/verify.py
+      - name: Verify permanent governance registers and synthetic replay dataset
+        run: python -B docs/learning/governance/verify.py

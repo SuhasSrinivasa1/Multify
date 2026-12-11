@@ -1,0 +1,20 @@
+experiment_id,area,variant,sample_sessions,events,matured,target_first,stop_first,unresolved,mean_net_pct,cost_assumption_pct,status,decision,notes
+WR-BASE-20261211,WorkingRange,baseline,1,11,11,6,3,2,0.099,0.30,BASELINE,retain as comparison,Matched 60m replay; sampled LTP; sampled-stop stress mean -0.065%
+WR-STAB-20261211,WorkingRange,stabilization_RSI65_RVOL1to5_range2ATR,1,6,6,5,0,1,0.614,0.30,SHADOW_ONLY,highest in-sample not validated,One-day post-hoc challenger; no production promotion
+WR-ACCEL10-20261211,WorkingRange,volume_acceleration_max10,1,9,9,6,1,2,0.410,0.30,SHADOW_ONLY,promising hypothesis,One-day; other volume acceleration values can be winners
+WR-ACCEL8-20261211,WorkingRange,volume_acceleration_max8,1,9,9,6,2,1,0.294,0.30,SHADOW_ONLY,not promoted,One-day in-sample
+WR-ACCEL12-20261211,WorkingRange,volume_acceleration_max12,1,10,10,6,2,2,0.239,0.30,SHADOW_ONLY,not promoted,One-day in-sample
+WR-GREEN70-20261211,WorkingRange,green_volume_share_min70,1,13,12,7,2,3,0.254,0.30,SHADOW_ONLY,promising hypothesis,One-day; denominator includes 13 total and 12 matured
+WR-GREEN75-20261211,WorkingRange,green_volume_share_min75,1,11,11,6,3,2,0.099,0.30,NO_EFFECT_OBSERVED,same outcome as baseline,One-day in-sample
+WR-RSI65-20261211,WorkingRange,RSI_min65,1,17,17,7,7,3,-0.217,0.30,REJECTED_FOR_NOW,do not repeat unchanged,One-day in-sample
+WR-RSI70-20261211,WorkingRange,RSI_min70,1,16,16,7,7,2,-0.206,0.30,REJECTED_FOR_NOW,do not repeat unchanged,One-day in-sample
+WR-FIRST-20261211,WorkingRange,first_qualification_entry,1,11,11,4,6,1,-0.397,0.30,REJECTED_FOR_NOW,do not repeat unchanged,Immediate entry worsened result
+WR-ADJACENT-20261211,WorkingRange,strict_adjacent_confirmation,1,11,11,5,5,1,-0.188,0.30,REJECTED_FOR_NOW,do not repeat unchanged,Strict adjacent scan condition worsened result
+WR-VWAP4-20261211,WorkingRange,VWAP_max4ATR,1,10,10,6,3,1,0.052,0.30,SHADOW_ONLY,no clear benefit,One-day in-sample
+WR-VWAP45-20261211,WorkingRange,VWAP_max4_5ATR,1,11,11,6,3,2,0.099,0.30,NO_EFFECT_OBSERVED,same outcome as baseline,One-day in-sample
+WR-TARGET18-20261211,WorkingRange,target_ATR_max1_8,1,12,11,6,3,2,0.082,0.30,SHADOW_ONLY,no clear benefit,One-day in-sample; one censored
+WR-TARGET20-20261211,WorkingRange,target_ATR_max2_0,1,12,11,6,3,2,0.082,0.30,SHADOW_ONLY,no clear benefit,One-day in-sample; one censored
+WR-EMA-20261211,WorkingRange,EMA_near_0_15ATR,1,11,11,6,3,2,0.099,0.30,NO_EFFECT_OBSERVED,same outcome counts as baseline,One-day in-sample
+WR-DRIFT-20261211,WorkingRange,drift_max0_75pct,1,11,11,6,3,2,0.099,0.30,NO_EFFECT_OBSERVED,same outcome counts as baseline,One-day in-sample
+WR-TIME-20261211,WorkingRange,60min_to_close,1,11,11,6,3,2,0.099,0.30,NO_EFFECT_OBSERVED,same outcome counts as baseline,One-day in-sample
+WR-5M-20261211,Timeframe,one_5m_15m_pair,1,1,0,0,0,1,,0.30,INSUFFICIENT_DATA,no conclusion,One pair and zero forward observations

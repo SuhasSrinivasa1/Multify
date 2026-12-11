@@ -1,0 +1,517 @@
+Yes. I re-ran the analysis on the **new complete v9.0.11 export through ~10:58 AM**, using the same runner criteria. I specifically checked VESUVIUS, the second recommendation, stop/target ordering, scan timing, latency, API behaviour and the broader success fingerprints.
+
+There are **two very important corrections** to my previous conclusion.
+
+## 1. VESUVIUS absolutely did hit the target later — but only as a hypothetical/research outcome
+
+The first VESUVIUS recommendation was:
+
+- Published entry: **₹363.45**
+- Actual broker fill: **₹363.30**
+- Hard stop GTT: **₹356.05**
+- Broker SELL: **₹355.60 at 9:50:41**
+- Gross realized loss: **₹823.90**
+- Net recorded loss: **₹980.33**
+
+But the subsequent sampled price path shows:
+
+- +0.55% trailing level reached around **10:20:36**
+- +1.116% target reached around **10:39:16**
+- Later sampled price reached **₹374**
+- Maximum favourable movement from the original recommendation: **+2.90%**
+
+So your observation is correct:
+
+> **If the original position had survived the −2% stop, VESUVIUS subsequently recovered and reached the target.**
+
+However, this is **not realized profit**. The actual broker position was already closed at 9:50:41.
+
+Also, the price-path data is explicitly sparse sampled LTP data, not a continuous tick-by-tick path. So we cannot say with certainty that a −3% stop would have survived every intrabar move.
+
+---
+
+# 2. Should we immediately change −2% to −3%?
+
+**I would not change it yet.**
+
+But I now think **−3% is worth a serious shadow test**.
+
+For this particular VESUVIUS trade:
+
+- Actual fill = ₹363.30
+- −2% ≈ ₹356.03
+- −3% ≈ ₹352.40
+- Lowest sampled post-recommendation price was around ₹354.25.
+
+So **based on the available sampled data, a −3% stop would probably have kept the position alive long enough to participate in the later recovery.**
+
+But there is an important downside:
+
+Your Fixed target is approximately **+1.116%**.
+
+Nominal reward/risk therefore changes from:
+
+- −2% stop → about **0.56:1**
+- −3% stop → about **0.37:1**
+
+So simply widening every trade to −3% means accepting **50% more stop-loss distance** for the same fixed target.
+
+That is too large a strategy change to make from one VESUVIUS example.
+
+### What I recommend instead
+
+Run a shadow comparison:
+
+**Current:** −2%
+
+**Shadow A:** −2.5%
+
+**Shadow B:** −3%
+
+For exactly the same candidates, measure:
+
+- target-before-stop
+- stop-before-target
+- eventual target after stop
+- +0.50%
+- +0.55%
+- MFE/MAE
+- net simulated return
+- worst loss
+- independent days
+
+If −3% consistently rescues runners without producing substantially larger losses, **then** we have evidence to change it.
+
+---
+
+# 3. The biggest discovery: the second VESUVIUS recommendation was NOT rejected by Groww
+
+This is extremely clear in the log.
+
+The second VESUVIUS recommendation was generated around:
+
+**10:21:08**
+
+It was eventually published around:
+
+**10:23:41**
+
+The application then posted the notification around:
+
+**10:23:50**
+
+But the Auto-Buy cycle had already started processing another candidate, BBTC, around:
+
+**10:23:42**
+
+The log explicitly records that the VESUVIUS notification was:
+
+**posted after the auto-buy attempt.**
+
+So the sequence was:
+
+```text id="dj2lp4"
+10:21:08  VESUVIUS recommendation generated
+10:23:41  VESUVIUS recommendation published
+10:23:42  Auto-Buy cycle starts processing BBTC
+10:23:49  BBTC BUY attempt finishes
+10:23:50  VESUVIUS notification is posted
+```
+
+Then Multify did **not immediately enqueue VESUVIUS for execution**.
+
+By the next Auto-Buy processing pass, the VESUVIUS recommendation had expired.
+
+The logs later say:
+
+`SOURCE_QUOTE_OR_PUBLICATION_EXPIRED`
+
+and explicitly:
+
+`no_broker_request = true`
+
+### Therefore:
+
+**Groww did not reject the second VESUVIUS BUY.**
+
+**Multify never sent the BUY to Groww.**
+
+That's an important distinction.
+
+---
+
+# 4. This is actually a P0/P1 execution-timing bug
+
+The second VESUVIUS recommendation was excellent.
+
+At the second recommendation:
+
+| Factor | First VESUVIUS | Second VESUVIUS |
+|---|---:|---:|
+| RSI | 85.36 | **65.01** |
+| RSI slope | 20.09 | **1.49** |
+| RVOL | 23.59 | **1.89** |
+| Volume acceleration | 11.93 | **−0.66** |
+| VWAP distance | 0.08 ATR | **0.68 ATR** |
+| 15m range | 5.60 ATR | **0.60 ATR** |
+| Adverse movement | 2.53% | **0.26%** |
+| Maximum favourable | 2.90% | **2.47%** |
+
+The first recommendation was the explosive/reversal phase.
+
+The second recommendation was the **stabilized continuation phase**.
+
+And the second recommendation subsequently reached its own target at approximately **10:46:28**.
+
+That is one of the strongest patterns in the entire export.
+
+---
+
+# 5. This may be our best success pattern so far
+
+The first VESUVIUS setup looked like:
+
+**"Stock is exploding."**
+
+The second looked like:
+
+**"Stock has cooled, stabilized and resumed."**
+
+That distinction may be more valuable than simply changing RSI thresholds.
+
+The second VESUVIUS recommendation had:
+
+- RSI back to 65.
+- RSI slope almost flat-positive.
+- Volume acceleration negative.
+- 15-minute range only 0.6 ATR.
+- Only 0.26% adverse movement.
+- Then +2.47% favourable movement.
+
+That looks much healthier than entering during the initial volatility spike.
+
+### This gives us a new shadow hypothesis:
+
+> **After a large momentum spike, a later Fixed PRIMARY confirmation following volatility/RSI/volume normalization may have substantially better risk-adjusted behaviour than entering during the first explosive phase.**
+
+I would absolutely test this.
+
+---
+
+# 6. We also found a very strong timing pattern
+
+This is perhaps the biggest finding from today's logs.
+
+### Scan speed
+
+| Period | Scans | Median scan |
+|---|---:|---:|
+| 9:15–9:30 | 10 | **32.4 sec** |
+| 9:30–9:45 | 9 | **30.8 sec** |
+| 9:45–10:00 | 28 | **40.6 sec** |
+| 10:00–11:30 | 14 | **153.8 sec** |
+
+The deterioration after 10 AM is enormous.
+
+The application goes from roughly **30–40 seconds** to roughly **2.5 minutes per scan**.
+
+And the recommendation population shows the same effect.
+
+### Before 10 AM
+
+8 recommendations:
+
+- 5 target-before-stop
+- 6 eventually reached target
+- 2 stop-first
+- 1 unresolved
+
+### After 10 AM
+
+7 recommendations:
+
+- 2 target-before-stop
+- 2 eventually reached target
+- 1 stop-first
+- 4 unresolved
+
+So the preliminary target-first rate is:
+
+**Before 10 AM: 62.5%**
+
+versus
+
+**After 10 AM: 28.6%**
+
+This is **not yet proof** because the post-10 sample is small and more observations are unresolved.
+
+But the combination of:
+
+**slower scans + longer publication delay + lower apparent success**
+
+is too interesting to ignore.
+
+---
+
+# 7. The latency evidence is even stronger
+
+Before 10 AM, median scan-start → publication was approximately:
+
+**31 seconds**
+
+After 10 AM:
+
+**133 seconds**
+
+That's more than **4× slower**.
+
+For VESUVIUS #2:
+
+**10:21:08 → 10:23:41**
+
+≈ **153 seconds**.
+
+That explains the missed Auto-Buy opportunity much better than anything involving Groww.
+
+The selection itself was fine.
+
+**The system was too slow to act on the fresh selection.**
+
+---
+
+# 8. The success fingerprint of the actual profitable trades
+
+Looking only at the six broker-confirmed closed trades:
+
+### Net-positive trades
+
+- KDDL
+- INOXINDIA
+- AJAXENGG
+
+Their entry characteristics were broadly:
+
+- RSI slope approximately **4–10**
+- 15m candle range approximately **2–3 ATR**
+- VWAP extension approximately **1.3–2.3 ATR**
+- relatively small MAE
+
+The problematic VESUVIUS entry was very different:
+
+- RSI **85**
+- RSI slope **20**
+- RVOL **23.6**
+- volume acceleration **11.9**
+- candle range **5.6 ATR**
+- price **2.78% below recent high**
+- negative order-book imbalance
+- only **0.08 ATR above VWAP**
+
+This is not enough to create a production filter, but it is a **very good shadow-risk fingerprint**.
+
+---
+
+# 9. One particularly interesting failure fingerprint
+
+Three stop-first recommendations in this export were:
+
+- INDOCO 9:31
+- VESUVIUS 9:47
+- BBTC 10:17
+
+All three had:
+
+**RSI >83 + 15m range >5 ATR**
+
+That combination is worth monitoring.
+
+But I would **not block it outright**, because NDRAUTO had:
+
+- RSI 80.5
+- RSI slope 33.9
+- RVOL 496×
+- 15m range 7.49 ATR
+
+and still reached the target strongly.
+
+So extreme momentum isn't automatically bad.
+
+The missing distinction appears to be **continuation versus exhaustion**.
+
+---
+
+# 10. The VESUVIUS first-vs-second recommendation gives us a natural experiment
+
+This is probably the most valuable evidence in the entire export.
+
+### VESUVIUS #1 — bad entry
+
+85 RSI  
+20 RSI slope  
+23.6 RVOL  
+11.9 volume acceleration  
+5.6 ATR candle  
+−2.53% adverse  
+STOP FIRST
+
+### VESUVIUS #2 — good entry
+
+65 RSI  
+1.5 RSI slope  
+1.9 RVOL  
+−0.66 volume acceleration  
+0.6 ATR candle  
+−0.26% adverse  
+TARGET HIT
+
+**Same stock. Same day. Same Fixed strategy. Same target formula.**
+
+The difference is the **state of the move at entry**.
+
+That is much stronger evidence than comparing two unrelated stocks.
+
+---
+
+# 11. There is still a serious execution-state problem
+
+The export still contains a phantom VESUVIUS holding:
+
+- 107 shares locally.
+- Original BUY order ID reused.
+- Broker quantity = 0.
+- Local status = OPEN.
+- Second GTT ultimately recorded as CANCELLED.
+
+And Multify continued polling the old GTT repeatedly.
+
+This is particularly wasteful:
+
+The same VESUVIUS GTT was being checked approximately every 30 seconds for a long period even though the broker quantity was already zero.
+
+That contributes to the API load and governor waits.
+
+So the earlier duplicate-order/reconciliation issue is **still not fully clean**.
+
+I would classify this separately from the VESUVIUS strategy loss:
+
+**P0 execution-state reconciliation issue.**
+
+---
+
+# 12. API situation also deteriorated later
+
+The export records actual broker HTTP 429 responses, including:
+
+- Beta LIVE_DATA 9:42
+- Beta LIVE_DATA 9:57
+- Alpha LIVE_DATA 10:13
+- Beta LIVE_DATA 10:21
+- Alpha LIVE_DATA 10:27
+- Alpha NON_TRADING 10:28
+- Alpha NON_TRADING 10:46
+- Alpha LIVE_DATA 10:47
+- Beta LIVE_DATA 10:52
+
+Then Alpha LIVE_DATA entered a prolonged local cooldown around **10:55**, with subsequent Fixed scans being deferred rather than completed.
+
+So the later-session data is already contaminated by API throttling.
+
+That means we should **not conclude that post-10:00 selection quality is inherently worse** yet.
+
+Part of the deterioration is clearly:
+
+**API load → governor waits → slow scans → late publication → stale entry opportunity.**
+
+---
+
+# 13. What I think is happening overall
+
+I now see **three layers** rather than one problem.
+
+### Layer 1 — Stock selection
+
+The Fixed strategy is finding legitimate momentum opportunities.
+
+Evidence:
+
+- KDDL target.
+- INOXINDIA target.
+- AJAXENGG profitable exit.
+- VESUVIUS eventually reaching target.
+- Second VESUVIUS recommendation reaching target.
+
+### Layer 2 — Entry timing
+
+This is where the biggest opportunity appears.
+
+The system can identify the right stock **but sometimes enters during the explosive/reversal phase rather than after stabilization**.
+
+VESUVIUS #1 vs #2 is the clearest example.
+
+### Layer 3 — Infrastructure latency
+
+After ~10 AM:
+
+**scan → publication → Auto-Buy**
+
+becomes too slow.
+
+That causes good recommendations to arrive too late or expire before Auto-Buy sees them.
+
+---
+
+# 14. What I would change — and what I would NOT change
+
+### Do NOT change yet
+
+- Fixed 40-factor scoring.
+- 15-minute production model.
+- Original target.
+- −2% stop globally.
+- +0.55% trail.
+- +0.50% protected gain.
+- +0.10% ratchet.
+
+### Strongly investigate next
+
+**P0**
+1. Fix recommendation → Auto-Buy event race.
+2. Never allow a published fresh recommendation to wait for a later periodic Auto-Buy sweep.
+3. Reconcile duplicate recommendation/order IDs before creating another local holding/GTT.
+4. Remove phantom holdings once broker quantity is definitively zero.
+5. Stop repeatedly polling cancelled/orphaned GTTs.
+
+**P1**
+6. Shadow-test −2%, −2.5% and −3%.
+7. Shadow-test the **momentum exhaustion** fingerprint.
+8. Shadow-test "post-spike stabilization" entry.
+9. Reduce scan latency after 10 AM.
+10. Separate protection API traffic from research traffic.
+
+---
+
+# 15. My current conclusion
+
+**Your intuition about VESUVIUS was partly correct.**
+
+The original trade **did eventually recover and reach the target**, but that does **not automatically mean −2% is wrong**.
+
+What it proves is:
+
+> **The −2% stop can eliminate a trade that later becomes a successful runner.**
+
+That's worth testing.
+
+But the more important discovery is:
+
+> **The later VESUVIUS recommendation was actually much healthier than the first one — and Multify missed the BUY because of its execution scheduling, not because Groww rejected it.**
+
+And the broader timing evidence is striking:
+
+**9:30–10:00 currently looks materially healthier than 10:00 onward, while scan latency simultaneously deteriorates from ~30–40 seconds to ~154 seconds median.**
+
+So I would **not change the stop yet**.
+
+I would first fix/measure the **latency + publication-to-Auto-Buy race**, and run the **−2 vs −2.5 vs −3 shadow test** alongside a **post-momentum-stabilization experiment**.
+
+That will tell us whether we are actually dealing with a bad stop-loss or, more fundamentally, **a good strategy entering too early and the system becoming too slow to recognize the better second entry.**

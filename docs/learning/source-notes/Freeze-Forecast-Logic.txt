@@ -1,0 +1,27 @@
+Done. I built the **v7.6.2 Fixed Priority** version specifically around what your S24 Ultra logs showed.
+
+[**Download Multify Trader Pro v7.6.2 — Fixed Priority APK**](sandbox:/mnt/data/Multify-TraderPro-v7.6.2-fixed-priority-debug.apk)
+
+**APK SHA-256:** `64c40cd0b39eea1c6bbc7583de0242680f8371a57dee54aa874bb01e6bb3698e`
+
+The important changes are:
+
+- **Forecast background scanning is PAUSED by default.** I did not remove the Forecast screen because the UI itself isn't slowing anything down. In Settings you now have a **Forecast background scanner** switch. Leave it OFF while you want maximum Fixed performance.
+- **Fixed remains the frozen v7.4.1 engine.** The 40 factors, strategy votes, family scoring, PRIMARY gates, confirmation logic, 85% discovery requirement, >₹100 rule, frozen 1.1161% calibration and recommendation logic were not changed.
+- **Sell logic remains permanently active and independent.** Portfolio monitoring continues even with Forecast paused. This includes the portfolio-wide monitoring we added for your Groww holdings and the existing stepped trailing logic.
+- **Groww market-data requests are now paced centrally.** Bulk NSE discovery and portfolio LTP requests cannot hit Groww simultaneously in uncontrolled bursts. Normal pacing is approximately **300 ms between bulk requests**, with a **1.5-second cooldown after HTTP 429**.
+- **S24 Fixed evaluation concurrency is now 4 instead of 6.** Your logs showed that six-way concurrency was producing heavy throttling; four simultaneous evaluations should be faster in real use because fewer requests need retries.
+- **Refresh Fixed no longer forces an overlapping scan.** The button respects the existing five-minute scan gate, preventing accidental duplicate NSE scans.
+- The old problem where Forecast could block Fixed is still removed. Fixed has its own worker.
+
+Your v7.6.1 log contained **720 occurrences involving HTTP 429**, with Fixed discovery, Forecast discovery, individual evaluations and portfolio-price requests all competing for Groww. Some Forecast scans stretched beyond **100–130 seconds**, and Fixed scans reached roughly **60–87 seconds**. This build is designed to remove that contention rather than simply adding more threads.
+
+The verification pipeline passed completely: backend tests, **54 Android unit tests**, frozen Fixed source-lock verification, continuous sell-monitor verification, APK build, package verification and APK signature verification.
+
+When you install it, go to **Settings → Forecast background scanner** and confirm it says:
+
+**PAUSED · Fixed priority**
+
+I recommend leaving it that way. Fixed and the sell monitor will continue running; Forecast will consume no background discovery/evaluation capacity. Once Fixed consistently reaches **≥85% NSE coverage** and Baseline becomes **Ready**, you can experiment with enabling Forecast later if you want.
+
+One expectation to keep realistic: this should remove the avoidable API/throttling delay and should be materially faster than v7.6.1, but live stock prices can move several rupees within seconds, so I cannot guarantee the exact same rupee entry as an earlier trading session.

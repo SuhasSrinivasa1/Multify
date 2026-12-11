@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+"""Fail closed if the exact approved runtime/research source snapshot drifts."""
+import json
+import pathlib
+import subprocess
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parents[3]
+MANIFEST = pathlib.Path(__file__).with_name("source-manifest.json")
+BASELINE = "0ac46360b4522b120c1808f4873c8d2377992e0e"
+PREFIXES = ["app/src/main/","backend/app/","tools/"]
+EXACT = ["app/build.gradle.kts","build.gradle.kts","gradle.properties","settings.gradle.kts","backend/requirements.txt","backend/Dockerfile","backend/docker-compose.yml","FIXED_FINAL_LOCK.gitsha","FIXED_INPUT_SEMANTICS_V772.gitsha","scripts/verify_v8323_fixed_lock.py"]
+
+def git(*args):
+    return subprocess.check_output(["git", *args], cwd=ROOT)
+
+def in_scope(path):
+    return path in EXACT or any(path.startswith(p) for p in PREFIXES)
+
+def tree(ref):
+    entries = {}
+    for row in git("ls-tree", "-r", "-z", ref).split(b"\0"):
+        if not row:
+            continue
+        meta, raw_path = row.split(b"\t", 1)
+        mode, typ, oid = meta.decode("ascii").split()
+        path = raw_path.decode("utf-8")
+        if in_scope(path):
+            entries[path] = (mode, oid)
+    return entries
+
+def differences(expected, actual):
+    return sorted((p, "ADDED" if p not in expected else
+                   "REMOVED" if p not in actual else "CHANGED")
+                  for p in expected.keys() | actual.keys()
+                  if expected.get(p) != actual.get(p))
+
+def main():
+    m = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    if (m["schema"] != "phayra-strategy-source-lock-v1" or
+        m["baseline_commit"] != BASELINE or
+        m["scope"] != {"prefixes": PREFIXES, "exact": EXACT}):
+        raise SystemExit("STRATEGY_LOCK_FAIL: baseline or scope changed")
+    expected = {x["path"]: (x["mode"], x["oid"]) for x in m["entries"]}
+    if len(expected) != len(m["entries"]) or expected != tree(BASELINE):
+        raise SystemExit("STRATEGY_LOCK_FAIL: manifest does not match pinned Git tree")
+    delta = differences(expected, tree("HEAD"))
+    dirty = {p.decode("utf-8") for p in git("diff", "--name-only", "-z", "HEAD").split(b"\0") if p}
+    dirty |= {p.decode("utf-8") for p in git("ls-files", "--others", "--exclude-standard", "-z").split(b"\0") if p}
+    delta.extend((p, "WORKTREE") for p in sorted(dirty) if in_scope(p))
+    if delta:
+        for path, reason in delta:
+            print(reason, path, file=sys.stderr)
+        raise SystemExit("STRATEGY_LOCK_FAIL: explicit owner approval and a new reviewed source lock required")
+    print("STRATEGY_LOCK_PASS:", len(expected), "files match", BASELINE)
+
+if __name__ == "__main__":
+    main()

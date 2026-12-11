@@ -1,0 +1,48 @@
+{
+  "schema": "phayra-apk-register-v1",
+  "production_golden": null,
+  "reason": "No verified production champion, installed-device signer match or live protection acceptance established.",
+  "artifacts": [
+    {
+      "version": "9.0.69",
+      "filename": "Phayra-v9.0.69-TEST.apk",
+      "sha256": "e9501c369e39c5351e60adb77c2321aec7a92c8338a930c172aa3d58761b2c57",
+      "bytes": 21605906,
+      "source_reference": "d092de7572c02442ec7adfbf9e1edb89b0a35ade",
+      "signer_sha256": null,
+      "package_id": null,
+      "status": "LOCAL_TEST_BYTES_HASHED_ONLY"
+    },
+    {
+      "version": "9.0.70",
+      "filename": "Phayra-v9.0.70-P3-Research-Preview-TEST.apk",
+      "sha256": "6993d9c53f5d0b5dfe6eb1eb531d53776cddfc2249bb7add0f792636c2f300b9",
+      "bytes": 21622294,
+      "package_id": "com.multify.traderpro.vivoy73final.v9070researchtest",
+      "version_code": 9070,
+      "signer_sha256": "c36aa8948b1312786f2d2437e5e265b6578b55d4d1f485df23b321cdb6b5f98e",
+      "status": "TEST_PACKAGE_AND_SIGNATURE_REPORT_VERIFIED",
+      "build_commit": null
+    },
+    {
+      "version": "9.0.71",
+      "filename": "Phayra-v9.0.71-Daily-Top-5-TEST.apk",
+      "sha256": "d86e02ec029bb1139a1be3ce12cd3f4ef4fe832c9baf3aa499637c0695da5c6e",
+      "bytes": 21671446,
+      "package_id": "com.multify.traderpro.vivoy73final.v9071dailytest",
+      "version_code": 9071,
+      "signer_sha256": "b22c7375c7f41526346efeb986b4c313e9a208f6368fbaa1c378bd99663df23f",
+      "build_commit": "fef0516b136234cc9ed1e57afbd834c6bbb26da2",
+      "run_id": 48792582493,
+      "status": "TEST_PACKAGE_AND_SIGNATURE_REPORT_VERIFIED"
+    }
+  ],
+  "latest_source_verification": {
+    "commit": "d52edf5edae3c0080af0b2cf4e28a386afb13cd4",
+    "android_run": 48810296787,
+    "learning_run": 48810307368,
+    "status": "PASS",
+    "note": "Different build run; not the same binary as previously delivered APK."
+  },
+  "rollback": "Keep original APKs in private durable storage. Registry is metadata, not binary storage. Verify exact hash, application ID, installed signer, export/restore and broker state; separate TEST packages are not in-place upgrades. GitHub Actions artifacts expire."
+}

@@ -17,6 +17,7 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.sync.withLock
 
 /** Notification-only exchange news capture; no Groww calls or order client. */
 @Singleton
@@ -32,7 +33,8 @@ class LiveNewsIntelligence @Inject constructor(
     private var lastSweepMs=0L
     private var lastPermissionAuditAtMs=0L
     private val prefs=context.getSharedPreferences("live_news_intelligence_v1",Context.MODE_PRIVATE)
-    suspend fun cycle() {
+    private val cycleMutex=kotlinx.coroutines.sync.Mutex()
+    suspend fun cycle() = cycleMutex.withLock {
         fun processAvailable(){
             val now=ZonedDateTime.now(india)
             if(NseEquitySessionCalendar.isOpen(now)){

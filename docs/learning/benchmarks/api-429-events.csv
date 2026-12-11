@@ -1,0 +1,4 @@
+time_ist,account,method,endpoint,category,logged_used_1s,logged_used_60s,preceding_category_1s,preceding_category_60s,last_same_category_spacing_ms,cooldown_ms,retry_after_present,response_ms
+2026-12-11 10:14:32.021,ALPHA,GET,/v1/live-data/ltp,LIVE_DATA,1,27,1,27,597,90000,false,596
+2026-12-11 11:04:06.685,ALPHA,GET,/v1/live-data/quote,LIVE_DATA,2,73,2,73,81,300000,false,74
+2026-12-11 14:52:21.325,ALPHA,GET,/v1/holdings/user,NON_TRADING,1,4,1,4,676,90000,false,665

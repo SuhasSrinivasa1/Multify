@@ -1,0 +1,78 @@
+## What the v8.3.8 logs reveal
+
+I found evidence of **avoidable API pressure**, despite both Groww accounts being connected.
+
+From your November 9 export (12:16–12:32 PM IST):
+
+- At **12:25:01 PM**, Groww returned HTTP `429` on `/v1/live-data/quote`. Multify then imposed a **10-minute LIVE_DATA cooldown**.
+- At that moment, the Alpha-side governor recorded only **45 requests in the preceding minute**, against its configured **210/minute** application ceiling—approximately **21%**, not 80%.
+- Beta was being used: after authentication, full-market sweeps were split into **27 Alpha batches and 26 Beta batches**.
+- There were **zero open app-managed holdings and zero orders** in this export. The cooldown was therefore not caused by heavy active-position trading.
+
+The main insight is that **a combined category allowance does not guarantee that an individual endpoint, account, or broker-side quota will accept the requests**. The logs prove the `429`; they do not yet prove which broker-side quota was exceeded.
+
+### Why two accounts did not prevent it
+
+Groww's published limits are **shared by API category**: quote, LTP, and OHLC count toward the same Live Data allowance of **10 requests/second and 300/minute**. The documentation does not establish that connecting two accounts guarantees twice the allowance for requests made through the same app or network. <Cite refs={["turn453154search1","turn453154search4"]}/>
+
+The code confirms that Alpha and Beta have separate clients and pacing. However, Alpha remains responsible for order execution and protective GTT management, so **Beta cannot substitute for Alpha's trading authority**.
+
+I also found two misleading areas in the application:
+
+- The `TRAILING_MONITOR_PROFILE` reports **global Alpha API traffic during its measurement window**, even when there are no managed holdings. Those requests should not automatically be blamed on trailing-stop monitoring.
+- The recovery policy imposes a **10-minute minimum cooldown after the first `429`**, even if Groww supplies no `Retry-After` header. That conservative policy magnifies the disruption from a single rejected request.
+
+In short, there is room to improve request handling and recovery—but raising API usage toward 80% is **not justified by these logs**.
+
+## Changes made for v8.3.9
+
+The proposed update removes **all seven automatic Groww margin-read call sites**, including authentication, dashboard balance polling, ARM prewarming, and the Fixed/other BUY sizing paths. It does **not** remove the broker inventory checks needed to prevent duplicate orders or the calls used to maintain and reconcile protective GTTs.
+
+The existing configured budget is applied independently to each new stock order. The app calculates a quantity with the existing 2% sizing buffer, then submits the order; Groww decides whether sufficient funds exist.
+
+The cooldown change is deliberately limited: **90 seconds for the first isolated `429` without a longer server instruction, then 5, 15, and 60 minutes for repeated incidents**. Fixed's selection and trailing rules are unchanged.
+
+You can review the full findings and exact changes here:
+
+[Download the complete v8.3.9 API efficiency audit](sandbox:/mnt/data/Multify-v8.3.9-API-Efficiency-Audit.md)
+
+<Link url="https://github.com/SuhasSrinivasa1/Multify/pull/34" title="Review the v8.3.9 draft code changes"/>
+
+<row align="center" gap={2}>
+  <badge color="success"><icon name="check-circle" size="xs" inline/> Verified build</badge>
+  <text color="secondary" size="xs">Multify Trader Pro v8.3.9</text>
+</row>
+
+The updated build has passed **Android unit tests, backend tests, the frozen Fixed/GTT source checks, APK compilation and signature verification**.
+
+<box gap={2}>
+  <row align="center" gap={3}>
+    <icon name="smartphone" size="lg" color="secondary"/>
+    <box flex="1" gap={1}>
+      **[Download v8.3.9 Android APK](sandbox:/mnt/data/Multify-TraderPro-v8.3.9-budget-only-api-cooldown-debug.apk)**
+      <caption>20.5 MB · Version code 8390</caption>
+    </box>
+  </row>
+  <divider color="subtle"/>
+  <row align="center" gap={3}>
+    <icon name="file-code-2" size="lg" color="secondary"/>
+    <box flex="1" gap={1}>
+      **[Download exact v8.3.9 source](sandbox:/mnt/data/Multify-TraderPro-v8.3.9-exact-source.zip)**
+      <caption>Verified source with frozen Fixed and trailing policies unchanged</caption>
+    </box>
+  </row>
+  <divider color="subtle"/>
+  <row align="center" gap={3}>
+    <icon name="package-check" size="lg" color="secondary"/>
+    <box flex="1" gap={1}>
+      **[Download complete CI-verified package](sandbox:/mnt/data/Multify-v8.3.9-CI-verified.zip)**
+      <caption>APK, source, checksums and signing records</caption>
+    </box>
+  </row>
+</box>
+
+The key improvement is reducing avoidable work without compromising Fixed. Wallet checks are removed, the 90-second Fixed schedule remains unchanged, and GTT protections retain their original monitoring and reconciliation behavior. A single `429` can now recover sooner, but repeated rate limits still trigger escalating protection.
+
+**Important:** The APK has a new CI debug signing certificate. Do not uninstall or replace your current trading installation if it contains active holdings, GTTs, or unexported data. A compatible signing key is required for a safe in-place upgrade.
+
+This build is technically verified, but **the actual reduction in cooldowns and live GTT reliability still need validation in a trading session**. A zero-429 outcome or improved trading profitability cannot be guaranteed from source tests alone.

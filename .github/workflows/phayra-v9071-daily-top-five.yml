@@ -1,0 +1,101 @@
+name: Phayra v9.0.71 Daily Top Five TEST
+on:
+  push:
+    branches: [v9071-daily-top-five-research-20261211]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify frozen strategies and order path
+        run: |
+          python - <<'PY'
+          import pathlib,subprocess
+          base="5e08d8d3ddda018228ddd71978e87cb5c6d5bc06"
+          root="app/src/main/java/com/multify/traderpro/"
+          allowed={
+              "app/build.gradle.kts", ".github/workflows/phayra-v9071-daily-top-five.yml",
+              "docs/DAILY-TOP-FIVE-V1.md",
+              root+"MultifyApp.kt",root+"data/repository/DailyTopFiveRepository.kt",
+              root+"data/repository/ForecastNewsJournal.kt",root+"data/repository/LiveNewsIntelligence.kt",
+              root+"data/repository/TradingRepository.kt",root+"engine/DailyTopFivePolicy.kt",
+              root+"service/TradingEngineService.kt",root+"ui/screens/TraderViewModel.kt",
+              root+"ui/screens/FixedLiteApp.kt",root+"ui/screens/DailyTopFiveScreen.kt",
+              root+"worker/DailyTopFiveWorker.kt",
+              "app/src/test/java/com/multify/traderpro/engine/DailyTopFivePolicyTest.kt",
+          }
+          changed=set(subprocess.check_output(["git","diff","--name-only",base,"HEAD"],text=True).splitlines())
+          extra=changed-allowed
+          extra={p for p in extra if not (p.startswith("docs/learning/") or
+              p in {"AGENTS.md",".github/PULL_REQUEST_TEMPLATE.md",".github/workflows/phayra-learning-gate.yml",
+                    "scripts/verify_learning_gate.py"} or
+              p.startswith("tools/working-range-replay-2026-12-11/"))}
+          assert not extra, "Unexpected non-learning change: "+str(extra)
+          path=root+"data/repository/TradingRepository.kt"
+          before=subprocess.check_output(["git","show",f"{base}:{path}"],text=True)
+          anchor="    /** Explicit operator read only. Reuses the shared inventory mutex/cache; never enrolls holdings or invokes orders. */"
+          expected=before.replace(anchor,"    /** Read-only prior Working Range confirmations for Daily Top Five; no order API. */\n    internal fun dailyTopFiveRangeEvidence() = workingRangeRecommendationStore.confirmedResearchRows()\n\n"+anchor)
+          assert pathlib.Path(path).read_text()==expected
+          print("All existing production policy files unchanged; TradingRepository has only a read-only accessor")
+          PY
+      - name: Verify exact strategy source lock before build
+        run: python3 docs/learning/strategy-lock/verify.py
+      - name: Verify permanent governance before build
+        run: python3 -B docs/learning/governance/verify.py
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Android SDK and AMFI test asset
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          python -m pip install openpyxl==3.1.5
+          python tools/fetch_amfi_market_cap.py --output app/src/main/assets/amfi_market_cap_categories.csv --metadata build/amfi-market-cap-source.txt
+      - name: Android regression suite
+        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - name: Verify test results
+        run: |
+          python - <<'PY'
+          import glob,xml.etree.ElementTree as ET
+          rows=[ET.parse(p).getroot() for p in glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml")]
+          assert rows
+          assert sum(int(x.attrib.get("failures",0))+int(x.attrib.get("errors",0)) for x in rows)==0
+          for name in ("DailyTopFivePolicyTest","WorkingRangeP3ShadowPolicyTest","WorkingRangeP3OutcomePolicyTest"):
+              assert any(name in x.attrib.get("name","") for x in rows),name
+          print("Android tests passed",sum(int(x.attrib.get("tests",0)) for x in rows))
+          PY
+
+      - name: Verify APK identity and signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/daily-delivery
+          apk="app/build/outputs/apk/debug/app-debug.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk" > build/daily-delivery/signer.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" > build/daily-delivery/package.txt
+          grep -F "name='com.multify.traderpro.vivoy73final.v9071dailytest'" build/daily-delivery/package.txt
+          grep -F "versionCode='9071'" build/daily-delivery/package.txt
+          grep -F "versionName='9.0.71-daily-top-five-TEST-debug'" build/daily-delivery/package.txt
+          cp "$apk" build/daily-delivery/Phayra-v9.0.71-Daily-Top-5-TEST.apk
+          (cd build/daily-delivery && sha256sum Phayra-v9.0.71-Daily-Top-5-TEST.apk > SHA256.txt)
+          cp docs/DAILY-TOP-FIVE-V1.md build/daily-delivery/
+          printf '%s\n' 'Research TEST only. Keep AutoBuy OFF. Do not run two authenticated trading engines concurrently. Existing P0-P2 acceptance backlog remains open.' > build/daily-delivery/INSTALLATION-WARNING.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Phayra-v9.0.71-Daily-Top-5-TEST
+          path: build/daily-delivery/
+          if-no-files-found: error
+          retention-days: 14

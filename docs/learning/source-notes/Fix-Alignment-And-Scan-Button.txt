@@ -1,0 +1,217 @@
+You're right to flag this. **If scan times have increased and broker cooldowns are still occurring, v9.0.39 has not demonstrated the improvement we wanted.**
+
+I don't want to keep adding pacing mechanisms that make the application slower while failing to address the actual cause of the 429s.
+
+My recommendation for now:
+
+- Do not promote v9.0.39 to production.
+- Do not increase Groww request limits.
+- Do not weaken SELL/GTT protection.
+- Do not change the frozen Fixed strategy.
+
+We need to identify why the application is waiting longer and why requests are still triggering broker cooldowns.
+
+## 1. I found a significant regression in the uploaded logs
+
+The archive identifies the running build as:
+
+`9.0.39-api-reliability-TEST-debug`
+
+The three completed Fixed scans show:
+
+| Scan | Duration | Discovery | Detail research |
+|---|---:|---:|---:|
+| 1 | 117.5 sec | 76.5 sec | 40.8 sec |
+| 2 | 136.7 sec | 98.8 sec | 37.7 sec |
+| 3 | 155.1 sec | 112.3 sec | 42.7 sec |
+
+The scan duration increased by approximately **32%** between the first and third scans.
+
+The important observation: detail research stayed relatively stable. Discovery became progressively slower.
+
+### The biggest problem: Beta requests are being serialized
+
+I found a problem in the new priority-queue implementation.
+
+It puts all Beta LIVE requests through one permit at a time.
+
+This creates a bottleneck:
+
+| Beta waiting measurement | Total |
+|---|---:|
+| Requests with positive waits | 112 |
+| Total recorded waiting | 172.0 sec |
+| Actual priority-queue waiting | 144.3 sec |
+| Actual pacing waiting | 28.1 sec |
+
+In other words, approximately 84% of Beta's recorded waiting was caused by our own queue, not Groww.
+
+**This is an application-created bottleneck.**
+
+We improved request priority but sacrificed parallel throughput. That was the wrong trade-off for a market-wide discovery scan.
+
+The 72-batch NSE sweep also deteriorated:
+
+- One completed sweep: 76.4 seconds.
+- Another: 92.1 seconds.
+- Another: 111.8 seconds.
+
+This is strong evidence that the new Beta scheduling needs to be reconsidered.
+
+## 2. Why broker cooldowns are still happening
+
+I reconstructed all three HTTP 429 incidents.
+
+| Time (IST) | Account | Endpoint | Live requests in preceding 60s* | Multify cooldown |
+|---|---|---|---:|---:|
+| 11:30:08 | Alpha | LTP | 37 | 90 sec |
+| 11:35:03 | Beta | LTP | 16 | 90 sec |
+| 11:36:23 | Alpha | LTP | 57 | 300 sec |
+
+*Includes the rejected request.
+
+There is something important here.
+
+Groww's official documentation publishes:
+- Live Data: 10 requests/second.
+- Live Data: 300 requests/minute.
+- Quote, LTP and OHLC share the same category-level limits. citeturn775822search0
+
+Our logged requests were considerably below those published limits.
+
+Furthermore:
+- There was no evidence of a large simultaneous request burst at the three rejection points.
+- The `Retry-After` header was absent in all three responses.
+- Beta's local 40/minute limit had not been reached.
+
+**Conclusion:** We have genuine broker HTTP 429 responses, but the documented Groww limits do not explain them.
+
+Possible external account traffic or an undocumented restriction remains unverified. We need better response diagnostics before claiming to know the cause.
+
+### Why the cooldown lasts so long
+
+This is another distinction I want to make.
+
+The 90-second and 300-second periods are Multify's own recovery decisions.
+
+They were not supplied by Groww through `Retry-After`.
+
+At the time of export:
+
+- Beta's cooldown had expired.
+- Alpha's cooldown remained active until **11:41:23 AM**.
+- Approximately 3 minutes 17 seconds remained.
+
+The new persistence mechanism preserves cooldown state across restarts. It does not prevent the underlying 429.
+
+I would retain safe recovery behaviour, but fix the request scheduling that precedes it.
+
+---
+
+## 3. There are two additional performance problems
+
+### A. Alpha is accumulating excessive local waits
+
+The export records:
+
+| Endpoint | Requests waiting | Accumulated wait |
+|---|---:|---:|
+| LTP | 147 | 235.8 sec |
+| Quote | 75 | 177.1 sec |
+| Total | 222 | **412.9 sec** |
+
+These are accumulated waits across requests, not 412 seconds of elapsed scan time.
+
+The application is imposing additional endpoint-specific pacing on top of its central API governor.
+
+We need to investigate this rather than simply making the limits more conservative.
+
+### B. Our cache is delivering no benefit
+
+The export records:
+
+- Cache hits: 0
+- Cache misses: 322
+
+Historical retrieval also generated 36 local waits, totalling approximately 28 seconds.
+
+We should investigate cache TTLs, request keys and in-flight deduplication.
+
+Groww supports up to 50 instruments in an LTP request, so the existing 72-batch market sweep is already using batching. citeturn775822search2
+
+---
+
+## 4. What I would correct now
+
+I would stop experimenting with additional throttling and address the actual bottlenecks.
+
+| Priority | Correction | Reason |
+|---|---|---|
+| P0 | Remove Beta's single-permit serialization | Direct throughput regression |
+| P0 | Restore bounded parallel Beta requests | Preserve discovery speed |
+| P0 | Keep existing conservative account budgets | Do not invite more 429s |
+| P0 | Separate queue waits from broker cooldowns | Correct diagnosis and telemetry |
+| P1 | Investigate Alpha LTP/quote pacing | 412.9 seconds accumulated waiting |
+| P1 | Fix zero-hit cache behaviour | Reduce unnecessary network traffic |
+| P1 | Improve 429 response diagnostics | Establish actual rejection reason |
+| P1 | Reuse completed historical candle prefixes | Reduce repeated historical retrieval |
+| P2 | Benchmark four versus eight evaluation workers | More workers do not necessarily mean faster scans |
+
+### The most important architectural correction
+
+I would restore concurrent Beta admission, with a bounded maximum of three in-flight requests, matching the existing three-request discovery window.
+
+Keep:
+- Beta read-only.
+- Existing 6/sec and 40/minute local limits.
+- Adaptive pacing.
+- Persistent cooldowns.
+- Discovery priority over detail research.
+
+But do not serialize the entire network request.
+
+Also, removing this bottleneck alone will not guarantee a 90-second complete scan. Historical detail research currently consumes another 38–43 seconds. We must optimize that phase too.
+
+---
+
+## 5. What about our earlier versions?
+
+Our previously completed replay reported:
+
+| Version | Median Fixed scan |
+|---|---:|
+| v9.0.21 | 106.7 sec |
+| v9.0.22 | 113.4 sec |
+| v9.0.23 | 82.4 sec |
+| v9.0.39 TEST, current sample | 136.7 sec |
+
+The earlier versions cover November 20, while the new export is November 23. These are not matched market sessions, so this isn't a controlled version comparison. Nevertheless, the latest sample is clearly concerning. fileciteturn1015file0
+
+---
+
+## 6. My decision
+
+I made a mistake with the v9.0.39 Beta queue.
+
+I optimized ordering without adequately testing throughput. The unit tests passed, but they didn't test the most important performance requirement: completing a market-wide sweep quickly.
+
+**I would not continue building on that implementation unchanged.**
+
+My proposed next version is:
+
+**v9.0.40 — Scan Performance Recovery TEST**
+
+Its objectives:
+
+1. Restore bounded parallel Beta discovery.
+2. Reduce unnecessary Alpha waiting without blindly increasing broker limits.
+3. Improve historical-data reuse.
+4. Diagnose every 429 with actual response information.
+5. Restore scan performance towards the 90-second start-spacing target.
+6. Preserve the entire Fixed strategy and all execution/protection safeguards.
+
+I have not modified the repository or built another APK in response to this diagnosis.
+
+**One principle should guide the next update: We should make Multify faster by removing unnecessary work and artificial waiting, not by adding more throttling mechanisms.**
+
+I recommend fixing these transport problems before making any further changes to stock selection or trading strategy.

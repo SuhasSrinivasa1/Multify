@@ -1,0 +1,57 @@
+<card gap={3}>
+  <row align="center" gap={3}>
+    <icon name="smartphone" size="3xl" color="success"/>
+    <box flex={1} gap={1}>
+      <title size="2xl">Phayra v9.0.63</title>
+      **Material Design UI Edition**
+      <caption>21.54 MB · Android 8.0 and above</caption>
+      <badge color="success">Verified installable APK</badge>
+    </box>
+  </row>
+  <divider/>
+  <button block onClick={()=>GenUI.openUrl("sandbox:/mnt/data/Phayra-v9.0.63-TEST.apk")}><icon name="download" size="lg"/> Download APK</button>
+  [Direct APK download](sandbox:/mnt/data/Phayra-v9.0.63-TEST.apk)
+</card>
+
+## Included improvements
+
+- Cleaner, professional Material 3 interface across all screens.
+- Simplified five-tab navigation.
+- Dedicated Research hub.
+- Expandable technical information and diagnostics.
+- Improved spacing, typography and card layouts.
+- Simplified Settings and Manual Trade screens.
+- Light and dark theme support.
+- Alpha-only API architecture retained.
+- All existing trading strategies and protection rules preserved.
+
+## Verification results
+
+<grid columns={3}>
+  <grid-item>
+    <card gap={1}>
+      <title size="2xl" color="success">657</title>
+      <caption>Android unit tests passed</caption>
+    </card>
+  </grid-item>
+  <grid-item>
+    <card gap={1}>
+      <title size="2xl" color="success">16</title>
+      <caption>Backend tests passed</caption>
+    </card>
+  </grid-item>
+  <grid-item>
+    <card gap={1}>
+      <title size="2xl" color="success">0</title>
+      <caption>Test failures</caption>
+    </card>
+  </grid-item>
+</grid>
+
+APK compilation, signature verification, frozen-strategy integrity and independent SHA-256 checksum verification all passed.
+
+**Installation:** Export your research backup, verify broker-side protection, stop v9.0.62, install v9.0.63, restore research and authenticate Alpha.
+
+This is a separately installable TEST APK because production signing credentials remain unavailable. Actual device rendering and full accessibility testing remain outstanding.
+
+[Complete verification ZIP](sandbox:/mnt/data/Phayra-v9.0.63-Material-UI.zip) · [GitHub build results](https://github.com/SuhasSrinivasa1/Multify/actions/runs/48089297603)

@@ -41,7 +41,8 @@ data class ForecastNewsEvent(
     val lastObservedAtMs: Long? = null,
     val firstOnePctAtMs: Long? = null,
     val completedAtMs: Long? = null,
-    val liveNews: LiveNewsMeta? = null
+    val liveNews: LiveNewsMeta? = null,
+    val dailyTopFiveKnownAtMs: Long? = null
 )
 
 @Singleton
@@ -61,21 +62,34 @@ class ForecastNewsJournal @Inject constructor(@ApplicationContext context: Conte
     /** A write is durable before this method reports a new event. */
     fun addIfAbsent(row: ForecastNewsEvent): Boolean = synchronized(lock) {
         if (row.id in latest) return@synchronized false
-        append(row)
-        latest[row.id] = row
+        val stored=row.copy(dailyTopFiveKnownAtMs=System.currentTimeMillis())
+        append(stored)
+        latest[row.id] = stored
         true
     }
 
     fun update(row: ForecastNewsEvent) = synchronized(lock) {
-        require(latest.containsKey(row.id)) { "Unknown news event" }
-        append(row)
-        latest[row.id] = row
+        val prior=requireNotNull(latest[row.id]) { "Unknown news event" }
+        // Only a material change to the prediction input advances its knowledge clock.
+        // Outcome and notification updates cannot refresh old evidence.
+        val changed=prior.symbol!=row.symbol || prior.headline!=row.headline ||
+            prior.summary!=row.summary || prior.liveNews?.sentiment!=row.liveNews?.sentiment
+        val stored=row.copy(dailyTopFiveKnownAtMs=if(changed)System.currentTimeMillis() else prior.dailyTopFiveKnownAtMs)
+        append(stored)
+        latest[row.id] = stored
     }
 
     fun find(id: String): ForecastNewsEvent? = synchronized(lock) { latest[id] }
 
     fun recent(limit: Int = 500): List<ForecastNewsEvent> = synchronized(lock) {
         latest.values.drop((latest.size-limit).coerceAtLeast(0))
+    }
+
+    /** No news collected or newly resolved after cutoff can enter the morning model. */
+    fun dailyTopFiveAsOf(startMs:Long,cutoffMs:Long):List<ForecastNewsEvent> = synchronized(lock) {
+        latest.values.filter { it.publishedAtMs in startMs..cutoffMs &&
+            it.firstSeenAtMs in startMs..cutoffMs &&
+            (it.dailyTopFiveKnownAtMs?:Long.MAX_VALUE)<=cutoffMs }
     }
 
     fun dueForEvaluation(nowMs: Long, limit: Int = 3): List<ForecastNewsEvent> = synchronized(lock) {
@@ -149,8 +163,9 @@ class ForecastNewsJournal @Inject constructor(@ApplicationContext context: Conte
             val local = latest[row.id]
             if (local == null || maxOf(row.lastObservedAtMs ?: row.firstSeenAtMs, row.liveNews?.outcome60AtMs ?: 0L, row.liveNews?.alertedAtMs ?: 0L) >
                 maxOf(local.lastObservedAtMs ?: local.firstSeenAtMs, local.liveNews?.outcome60AtMs ?: 0L, local.liveNews?.alertedAtMs ?: 0L)) {
-                append(row)
-                latest[row.id] = row
+                val stored=row.copy(dailyTopFiveKnownAtMs=System.currentTimeMillis())
+                append(stored)
+                latest[row.id] = stored
                 restored++
             }
         }
