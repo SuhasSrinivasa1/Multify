@@ -32,7 +32,7 @@ class DailyTopFiveRepository @Inject constructor(
     private val audit:AuditLogger
 ) {
     data class Capture(val session:String,val atMs:Long,val eodDay:String,
-        val candidates:List<P.Candidate>,val sources:Map<String,String>)
+        val candidates:List<P.Candidate>,val sources:Map<String,String>,val references:Map<String,Double>)
     data class Day(val date:String,val cutoffMs:Long,val lockedAtMs:Long,val sourceSession:String,
         val status:String,val model:String,val learning:P.Learning,
         val candidates:List<P.Candidate>,val picks:List<P.Pick>,val sources:Map<String,String>)
@@ -76,10 +76,16 @@ class DailyTopFiveRepository @Inject constructor(
     }
     /** UI only reads frozen local records, never triggers a ranking. */
     fun view():View {
-        val at=now();val date=at.toLocalDate().toString()
+        val at=now();val today=at.toLocalDate().toString()
+        // Keep the previous locked list until the next regular morning window.
+        val date=if(at.toLocalTime()<LocalTime.of(9,0)||!P.regularSessionDate(at.toLocalDate())){
+            synchronized(fileLock){dir.listFiles().orEmpty().filter{it.name.startsWith("day-")&&it.name.endsWith(".json")}
+                .map{it.name.removePrefix("day-").removeSuffix(".json")}.filter{it<today}.maxOrNull()}?:today
+        }else today
         val day=read(dayName(date),Day::class.java)
         return View(date,day,read(outcomeName(date),Outcomes::class.java)?.rows.orEmpty(),
             when {
+                day!=null && date!=today->"Previous locked session · next list at 09:00–09:15 IST"
                 day!=null->day.status
                 at.toLocalTime()>=LocalTime.of(9,15)->"No locked picks today. Learning / morning window missed."
                 else->"Waiting for 09:00–09:15 IST; first observed session is learning only."
@@ -109,10 +115,11 @@ class DailyTopFiveRepository @Inject constructor(
             if(cap!=null && cap.session<date && cap.atMs<=cutoff &&
                 cutoff-cap.atMs<=30*60_000L && cap.eodDay==cap.session){
                 val learned=learning(date,cutoff)
-                val picks=P.rank(cap.candidates,learned.weights,cutoff)
+                val candidates=withCutoffNews(cap,cutoff)
+                val picks=P.rank(candidates,learned.weights,cutoff)
                 val day=Day(date,cutoff,System.currentTimeMillis(),cap.session,
                     if(picks.isEmpty())"NO QUALIFIED PICKS" else "LOCKED · RESEARCH ONLY",
-                    P.VERSION,learned,cap.candidates,picks,cap.sources)
+                    P.VERSION,learned,candidates,picks,cap.sources+mapOf("news_cutoff" to "09:00 IST; timestamped journal records only"))
                 if(P.morning(now())){
                     write(dayName(date),day)
                     audit.logAsync("DAILY_TOP_FIVE","LOCKED",mapOf("date" to date,"picks" to picks.size,
@@ -203,14 +210,7 @@ class DailyTopFiveRepository @Inject constructor(
                 add(r.symbol,"institutional",if(side=="BUY").7 else -.7,
                     "Disclosed net "+r.net+" INR; matched FII side "+r.fiiSide+", DII side "+r.diiSide)
         }
-        val headlines=news.recent(Int.MAX_VALUE).filter{it.publishedAtMs in start..time &&
-            it.firstSeenAtMs in start..time && it.symbol.isNotBlank() && !it.symbol.startsWith("BSE:")}
-            .distinctBy{it.symbol+"|"+it.headline.trim().lowercase()}
-        for((symbol,rows) in headlines.groupBy{it.symbol}){
-            val signed=rows.mapNotNull{when(it.liveNews?.sentiment){"POSITIVE"->1.0;"NEGATIVE"->-1.0;else->null}}
-            if(signed.isNotEmpty())add(symbol,"news",signed.average(),
-                signed.size.toString()+" distinct classified announcements; latest: "+rows.maxByOrNull{it.publishedAtMs}?.headline.orEmpty().take(160))
-        }
+        // News is merged at lock from the as-of journal, not from a stale EOD capture.
         val rows=values.mapNotNull{(symbol,ev)->
             val ref=s.entryEodCloses[symbol]?.takeIf{it.isFinite()&&it>0}?:return@mapNotNull null
             P.Candidate(symbol,ref,ev.values.toList())
@@ -219,7 +219,27 @@ class DailyTopFiveRepository @Inject constructor(
             mapOf("fixed" to "Stored prior-session signals","range" to "Stored confirmed Range signals",
                 "equity" to "NSE EOD equity watch "+s.latestDay,"support" to "3M/6M local evidence",
                 "institutional" to "Disclosed deals, coverage incomplete","news" to liveNews.snapshot().sourceStatus,
-                "classified_announcements" to headlines.size.toString(),"market_context" to s.niftyEodRegime))
+                "market_context" to s.niftyEodRegime),
+            s.entryEodCloses.filterValues{it.isFinite()&&it>0.0})
+    }
+    private fun withCutoffNews(cap:Capture,cutoff:Long):List<P.Candidate>{
+        val start=LocalDate.parse(cap.session).atTime(9,15).atZone(P.india).toInstant().toEpochMilli()
+        val rows=cap.candidates.associateBy{it.symbol}.toMutableMap()
+        val known=news.dailyTopFiveAsOf(start,cutoff).filter{it.symbol.isNotBlank()&&!it.symbol.startsWith("BSE:")}
+            .distinctBy{it.symbol+"|"+it.headline.trim().lowercase()}
+        for((symbol,events) in known.groupBy{it.symbol}){
+            val reference=cap.references[symbol]?.takeIf{it.isFinite()&&it>0.0}?:continue
+            val signed=events.mapNotNull{r->when(r.liveNews?.sentiment){
+                "POSITIVE"->1.0;"NEGATIVE"->-1.0;else->null}}
+            if(signed.isEmpty())continue
+            val stamp=events.maxOf{it.dailyTopFiveKnownAtMs?:0L}
+            val ev=P.Evidence("news",signed.average(),
+                signed.size.toString()+" distinct directional disclosures; latest: "+
+                    events.maxByOrNull{it.publishedAtMs}?.headline.orEmpty().take(160),stamp)
+            val base=rows[symbol]?.evidence.orEmpty().filter{it.family!="news"}
+            rows[symbol]=P.Candidate(symbol,reference,base+ev)
+        }
+        return rows.values.toList()
     }
     private fun evaluate(s:EquityResearchSnapshot){
         lastEvaluate=System.currentTimeMillis()

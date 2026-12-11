@@ -21,11 +21,14 @@ object DailyTopFivePolicy {
         val netStressPct:Double,val state:String,val evaluatedAtMs:Long)
     data class Learning(val weights:Map<String,Double>,val days:Int,val examples:Int)
     data class Example(val day:String,val symbol:String,val family:String,val signal:Double,val move:Double)
+    fun regularSessionDate(date:LocalDate):Boolean =
+        date.dayOfWeek!=java.time.DayOfWeek.SATURDAY && date.dayOfWeek!=java.time.DayOfWeek.SUNDAY &&
+            date!=LocalDate.of(2026,12,25)
     fun morning(at:ZonedDateTime):Boolean {
         val n=at.withZoneSameInstant(india)
         return NseEquitySessionCalendar.isPreOpenAuctionWindow(n) &&
             n.toLocalTime()>=LocalTime.of(9,0) && n.toLocalTime()<LocalTime.of(9,15) &&
-            n.toLocalDate()!=LocalDate.of(2026,12,25)
+            regularSessionDate(n.toLocalDate())
     }
     fun cutoff(day:LocalDate):Long=day.atTime(9,0).atZone(india).toInstant().toEpochMilli()
     fun rank(rows:List<Candidate>,weights:Map<String,Double>,cutoffMs:Long):List<Pick> {
