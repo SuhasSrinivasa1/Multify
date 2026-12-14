@@ -20,18 +20,18 @@ internal object SwingEntryAlertJournal {
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_swing_entry_day_state ON swing_entry_alert_v1(setup_day,state)")
     }
 
-    fun upsertSetups(db:SQLiteDatabase,day:String,setups:List<Setup>):Int {
-        if(day.isBlank())return 0
+    fun upsertSetups(db:SQLiteDatabase,day:String,setups:List<Setup>,universeReady:Boolean):Int {
+        if(day.isBlank()||!universeReady)return 0
         val valid=setups.filter{it.symbol.isNotBlank()&&it.setupDay==day&&it.lower.isFinite()&&it.upper.isFinite()&&it.preferred.isFinite()&&it.lower>0.0&&it.upper>=it.lower&&it.preferred in it.lower..it.upper}
         db.beginTransaction()
         try {
             val active=valid.map{it.symbol}.toSet()
-            db.rawQuery("SELECT symbol,state FROM swing_entry_alert_v1 WHERE setup_day=?",arrayOf(day)).use{c->
-                while(c.moveToNext()){
-                    val symbol=c.getString(0);val state=c.getString(1)
-                    if(symbol !in active&&state !in setOf("ALERTED","ALERTED_THEN_INVALIDATED"))
-                        db.update("swing_entry_alert_v1",ContentValues().apply{put("state","INVALIDATED_SETUP_CHANGED")},"symbol=? AND setup_day=?",arrayOf(symbol,day))
-                }
+            val existing=db.rawQuery("SELECT symbol,state FROM swing_entry_alert_v1 WHERE setup_day=?",arrayOf(day)).use{c->
+                buildList{while(c.moveToNext())add(c.getString(0) to c.getString(1))}
+            }
+            for((symbol,state) in existing){
+                if(symbol !in active&&state !in setOf("ALERTED","ALERTED_THEN_INVALIDATED"))
+                    db.update("swing_entry_alert_v1",ContentValues().apply{put("state","INVALIDATED_SETUP_CHANGED")},"symbol=? AND setup_day=?",arrayOf(symbol,day))
             }
             for(s in valid){
                 db.insertWithOnConflict("swing_entry_alert_v1",null,ContentValues().apply{
@@ -56,35 +56,39 @@ internal object SwingEntryAlertJournal {
         if(!completedSweep)return Evaluation(setupCount=count)
         val age=nowMs-completedAtMs
         if(completedAtMs<=0L||age !in 0L..SwingEntryAlertPolicy.MAX_SWEEP_AGE_MS)return Evaluation(setupCount=count,stale=true)
+        data class Current(val symbol:String,val lower:Double,val upper:Double,val preferred:Double,
+            val distant:Boolean,val state:String,val firstTouch:Long?,val alerted:Boolean)
+        val rows=db.rawQuery("SELECT symbol,zone_lower,zone_upper,preferred,distant_pullback,state,first_touch_ms,alerted_ms FROM swing_entry_alert_v1 WHERE setup_day=?",arrayOf(day)).use{c->
+            buildList{while(c.moveToNext())add(Current(c.getString(0),c.getDouble(1),c.getDouble(2),c.getDouble(3),
+                c.getInt(4)!=0,c.getString(5),if(c.isNull(6))null else c.getLong(6),!c.isNull(7)))}
+        }
         val alerts=mutableListOf<Alert>();var quotes=0;var missing=0;var touches=0;var entries=0;var invalidated=0
         db.beginTransaction()
         try{
-            db.rawQuery("SELECT symbol,zone_lower,zone_upper,preferred,distant_pullback,state,first_touch_ms,alerted_ms FROM swing_entry_alert_v1 WHERE setup_day=?",arrayOf(day)).use{c->
-                while(c.moveToNext()){
-                    val symbol=c.getString(0);val price=prices[symbol]
-                    if(price==null||!price.isFinite()||price<=0.0){missing++;continue}
-                    quotes++
-                    val lower=c.getDouble(1);val upper=c.getDouble(2);val preferred=c.getDouble(3)
-                    val distant=c.getInt(4)!=0;val state=c.getString(5)
-                    val firstTouch=if(c.isNull(6))null else c.getLong(6);val alerted=!c.isNull(7)
-                    val decision=SwingEntryAlertPolicy.decide(completedSweep,completedAtMs,nowMs,price,lower,upper,state)
-                    val next=when(decision){
-                        SwingEntryAlertPolicy.Decision.INVALIDATED->{invalidated++;if(alerted)"ALERTED_THEN_INVALIDATED" else "INVALIDATED_BELOW_EMA20"}
-                        SwingEntryAlertPolicy.Decision.ZONE_REACHED->{
-                            touches++;if(state!="ZONE_REACHED")entries++
-                            if(!alerted)alerts+=Alert(symbol,day,lower,upper,preferred,price,completedAtMs,distant)
-                            "ZONE_REACHED"
-                        }
-                        SwingEntryAlertPolicy.Decision.WATCHING->if(state=="ZONE_REACHED")"WATCHING" else state
-                        else->state
+            for(row in rows){
+                val price=prices[row.symbol]
+                if(price==null||!price.isFinite()||price<=0.0){missing++;continue}
+                quotes++
+                val decision=SwingEntryAlertPolicy.decide(completedSweep,completedAtMs,nowMs,price,row.lower,row.upper,row.state)
+                val next=when(decision){
+                    SwingEntryAlertPolicy.Decision.INVALIDATED->{
+                        if(row.state !in setOf("INVALIDATED_BELOW_EMA20","INVALIDATED_SETUP_CHANGED","ALERTED_THEN_INVALIDATED"))invalidated++
+                        if(row.alerted)"ALERTED_THEN_INVALIDATED" else "INVALIDATED_BELOW_EMA20"
                     }
-                    val values=ContentValues().apply{
-                        put("state",next);put("last_sample_ms",completedAtMs);put("last_sample_price",price)
-                        if(decision==SwingEntryAlertPolicy.Decision.INVALIDATED&&c.isNull(7))put("invalidated_ms",completedAtMs)
-                        if(decision==SwingEntryAlertPolicy.Decision.ZONE_REACHED&&firstTouch==null){put("first_touch_ms",completedAtMs);put("first_touch_price",price)}
+                    SwingEntryAlertPolicy.Decision.ZONE_REACHED->{
+                        touches++;if(row.state!="ZONE_REACHED")entries++
+                        if(!row.alerted)alerts+=Alert(row.symbol,day,row.lower,row.upper,row.preferred,price,completedAtMs,row.distant)
+                        "ZONE_REACHED"
                     }
-                    db.update("swing_entry_alert_v1",values,"symbol=? AND setup_day=?",arrayOf(symbol,day))
+                    SwingEntryAlertPolicy.Decision.WATCHING->if(row.state=="ZONE_REACHED")"WATCHING" else row.state
+                    else->row.state
                 }
+                val values=ContentValues().apply{
+                    put("state",next);put("last_sample_ms",completedAtMs);put("last_sample_price",price)
+                    if(decision==SwingEntryAlertPolicy.Decision.INVALIDATED&&!row.alerted&&row.state!="INVALIDATED_BELOW_EMA20")put("invalidated_ms",completedAtMs)
+                    if(decision==SwingEntryAlertPolicy.Decision.ZONE_REACHED&&row.firstTouch==null){put("first_touch_ms",completedAtMs);put("first_touch_price",price)}
+                }
+                db.update("swing_entry_alert_v1",values,"symbol=? AND setup_day=?",arrayOf(row.symbol,day))
             }
             db.setTransactionSuccessful()
         }finally{db.endTransaction()}

@@ -1349,7 +1349,7 @@ class EquityEodResearchRepository @Inject constructor(
                 audit.logAsync("INSTITUTIONAL_RESEARCH","HOURLY_NO_TRACKED_DISCLOSURES",mapOf("hour_ist" to at.hour,"groww_api_calls_added" to 0))
         }
         if(prefs.getString("pulse_date","")==at.toLocalDate().toString() &&
-            at.toInstant().toEpochMilli()-prefs.getLong("pulse_at_ms",0L) in 0L until 75_000L) return
+            at.toInstant().toEpochMilli()-prefs.getLong("pulse_at_ms",0L) in 0L until 300_000L) return
         val memberSet = members().keys + amfiMarketCapDataset.labels.keys
         val live = current.filter { (symbol,price) ->
             symbol in memberSet && price.isFinite() && price > 0.0
@@ -1366,7 +1366,7 @@ class EquityEodResearchRepository @Inject constructor(
 
     private fun evaluateSwingEntryAlerts(pulse:Pulse) {
         val setupDay=prefs.getString("swing_entry_setup_day","").orEmpty()
-        if(setupDay.isBlank())return
+        if(setupDay.isBlank()||!prefs.getBoolean("swing_entry_setups_ready",false))return
         val sessionDay=pulse.at.toLocalDate()
         val setupDate=runCatching{LocalDate.parse(setupDay)}.getOrNull()?:return
         if(setupDate.isAfter(sessionDay)||setupDate.isBefore(sessionDay.minusDays(4)))return
@@ -1381,7 +1381,7 @@ class EquityEodResearchRepository @Inject constructor(
             "new_zone_entries" to result.newZoneEntries,"invalidated_below_ema20" to result.invalidated,
             "stale_sweep" to result.stale,"new_alert_candidates" to result.alerts.size,
             "sample_time_basis" to "FIXED_SWEEP_COMPLETION_CLIENT_TIME",
-            "exchange_tick_age_verified" to false,"groww_requests_added" to 0,
+            "exchange_tick_age_verified" to false,"per_symbol_quote_receipt_time_available" to false,"groww_requests_added" to 0,
             "fixed_strategy_changed" to false,"execution_authority" to false))
         if(result.alerts.isEmpty())return
         val manager=context.getSystemService(NotificationManager::class.java)
@@ -1428,7 +1428,7 @@ class EquityEodResearchRepository @Inject constructor(
                     "sampled_price" to alert.price,"zone_lower" to alert.lower,"zone_upper" to alert.upper,
                     "preferred_reference" to alert.preferred,"sweep_completed_at_ms" to alert.observedAtMs,
                     "notification_post_requested" to true,"journal_marked" to marked,
-                    "exchange_tick_age_verified" to false,"groww_requests_added" to 0,
+                    "exchange_tick_age_verified" to false,"per_symbol_quote_receipt_time_available" to false,"groww_requests_added" to 0,
                     "execution_authority" to false))
             }catch(err:Exception){
                 audit.logAsync("SWING_ENTRY_ALERT","NOTIFICATION_POST_FAILED",mapOf(
@@ -1823,8 +1823,10 @@ class EquityEodResearchRepository @Inject constructor(
                 SwingEntryAlertJournal.Setup(row.symbol,latest,zone.lower,zone.upper,zone.preferred,zone.distantPullback)
             }
         }
-        SwingEntryAlertJournal.upsertSetups(db.writableDatabase,latest,swingSetups)
-        prefs.edit().putString("swing_entry_setup_day",latest).apply()
+        val swingUniverseReady=result.size>=50 && latest.isNotBlank()
+        SwingEntryAlertJournal.upsertSetups(db.writableDatabase,latest,swingSetups,swingUniverseReady)
+        prefs.edit().putString("swing_entry_setup_day",if(swingUniverseReady)latest else "")
+            .putBoolean("swing_entry_setups_ready",swingUniverseReady).apply()
         // Stock, Nifty and sector features use only data that existed as of the
         // observation. Index and sector returns remain null when EOD source is missing.
         val indexHistories=largeWatchStore.indexHistories(latest.ifBlank{"0000-01-01"})
