@@ -57,3 +57,6 @@ Owner-authorized research-only feature pinned at c67ab804cfb673621ce65b93bfa114b
 
 ## v9.0.81 correction TEST
 Exact revision a02ae90ea38e2f4d0b899696b72b9376a00c0c34; prior v9.0.80 and v9.0.79 snapshots retained. Candle early bars and scorecards, news-only diagnostics and readiness cadence. No Fixed, Forecast scoring, execution or risk policy changes. No production approval.
+
+## v9.0.82 Swing Entry Alert TEST
+User-authorized, isolated research feature: exact EOD-derived EMA20 zone and fresh completed Fixed-sweep LTP touch notification, persistent one-per-setup journal and diagnostics. Fixed scoring, publication, order and protection code unchanged. The source-lock overlay pins exact approved files; older version branches remain historical checkpoints.

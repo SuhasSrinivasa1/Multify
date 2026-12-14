@@ -11,3 +11,11 @@ Every uploaded export should receive a dated, deduplicated session note with sou
 See MASTER_LEARNINGS.md, SOURCE_INVENTORY.md and source-notes/ for earlier history. Index is not a claim all raw logs are available.
 
 Dec 14 news observation: user received no directional notifications; raw news telemetry unavailable. See benchmarks/v9.0.81-candle-news.md. v9.0.80 build failed; v9.0.81 fixes compile and adds opening and news diagnostics. No new live evidence.
+
+Dec 14 v9.0.82 swing entry-zone alert: implemented a once-per-EOD-setup alert on first qualified completed Fixed-sweep LTP inside existing EMA20 pullback range; no extra Groww requests; below EMA20 invalidates; notification permission and duplicates audited. Existing EOD swing ledger is not an actual alert-price outcome. No baseline hit rate established; see benchmarks/swing-entry-alert-v1.md.
+
+v9.0.82 CI follow-up: permanent learning gate required the eight standard change-note sections; swing entry alert note was expanded to match. Initial Android run is validating regression tests; final branch head includes subsequent journal concurrency and cache-cadence hardening.
+
+v9.0.82 Android CI completed successfully on source-equivalent runtime commit d926d9a: 705 Android unit tests passed, package identity/version and APK signature verification passed, artifact 16782029374 uploaded. Later branch-head changes were documentation/governance-only; source lock remained pinned to runtime overlay ac16b2a. Device notification delivery and real-session behavior remain unverified.
+
+v9.0.82 final APK verification: latest successful rerun 49339639218 (attempt 2) built the current runtime, passed 705 Android unit tests, APK identity and signature verification, and uploaded artifact 16783396578 (ZIP SHA-256 d0dea2fd30fde5052c19f04996ad3454940855b5098b69e459cfc5ce810151d8). First CI attempt hit Maven Central HTTP 429 for MockWebServer; retry passed. Physical device delivery and real-session outcomes remain unverified.

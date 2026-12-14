@@ -157,6 +157,23 @@ private fun LargeCapRow(r: LargeCapEquityObservation, label: String, eodDate: St
             Text(reference.source+" · research only", style = MaterialTheme.typography.labelSmall)
             SessionMoveLabel(snapshot,r.symbol)
             SectionWatchLabel(snapshot,(if(label=="SWING SHADOW")"Swing / " else "Equity intraday / ")+cap,r.symbol)
+            if(label=="SWING SHADOW"){
+                val alertState=snapshot.swingEntryStates[r.symbol] ?: "WATCHING"
+                val alertLabel=when(alertState){
+                    "ALERTED"->"SWING ENTRY ALERT SENT · this EOD setup"
+                    "ZONE_REACHED"->"ENTRY ZONE REACHED · notification pending"
+                    "INVALIDATED_BELOW_EMA20"->"SETUP INVALIDATED · below EMA20"
+                    "ALERTED_THEN_INVALIDATED"->"ALERT SENT · price subsequently fell below EMA20"
+                    "INVALIDATED_SETUP_CHANGED"->"SETUP CHANGED · alert disarmed"
+                    else->"SWING ALERT ARMED · waiting for entry zone"
+                }
+                Text(alertLabel,style=MaterialTheme.typography.labelSmall,
+                    color=when(alertState){
+                        "ALERTED","ZONE_REACHED"->MaterialTheme.colorScheme.primary
+                        "INVALIDATED_BELOW_EMA20","ALERTED_THEN_INVALIDATED","INVALIDATED_SETUP_CHANGED"->MaterialTheme.colorScheme.error
+                        else->MaterialTheme.colorScheme.onSurfaceVariant
+                    })
+            }
             DisclosureSection("details", initiallyExpanded = false) {
             Text("${cap.replace('_',' ')} · ${r.sector.ifBlank{"sector unknown"}} · EOD ${price(r.close)}",style=MaterialTheme.typography.bodySmall)
             Text("5-day ${pc(r.fiveDayPct)} · 20-day ${pc(r.twentyDayPct)} · ${if(r.comparisonBasis=="SECTOR_PEERS")"sector peers" else "broad peers"} ${pc(r.sectorFiveDayPct)}",
