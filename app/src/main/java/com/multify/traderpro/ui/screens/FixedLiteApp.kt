@@ -61,7 +61,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-internal enum class LitePage { FIXED, WORKING_RANGE, MANUAL, LARGE_CAP, SIX_MONTH_LOW, INSTITUTIONAL, PORTFOLIO, AVERAGES, DAILY_TOP_FIVE, SETTINGS, RESEARCH }
+internal enum class LitePage { FIXED, WORKING_RANGE, MANUAL, LARGE_CAP, SIX_MONTH_LOW, INSTITUTIONAL, PORTFOLIO, AVERAGES, DAILY_TOP_FIVE, SETTINGS, RESEARCH, CANDLE_RESEARCH }
 private enum class LiteTone { POSITIVE, WARNING, NEGATIVE, INFO, NEUTRAL }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -74,7 +74,7 @@ fun FixedLiteApp(viewModel: TraderViewModel = hiltViewModel()) {
     var confirmHaltReset by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val pageState=androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-    androidx.activity.compose.BackHandler(page != LitePage.FIXED){page=if(page in listOf(LitePage.LARGE_CAP,LitePage.SIX_MONTH_LOW,LitePage.INSTITUTIONAL,LitePage.AVERAGES))LitePage.RESEARCH else LitePage.FIXED}
+    androidx.activity.compose.BackHandler(page != LitePage.FIXED){page=if(page in listOf(LitePage.LARGE_CAP,LitePage.SIX_MONTH_LOW,LitePage.INSTITUTIONAL,LitePage.AVERAGES,LitePage.CANDLE_RESEARCH))LitePage.RESEARCH else LitePage.FIXED}
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) {
         if (it != null) viewModel.writePreparedLogExport(it) else viewModel.cancelPreparedLogExport()
     }
@@ -117,6 +117,7 @@ fun FixedLiteApp(viewModel: TraderViewModel = hiltViewModel()) {
                                     LitePage.DAILY_TOP_FIVE->"Daily Top 5"
                                     LitePage.SETTINGS->"Settings"
                                     LitePage.RESEARCH->"Research"
+                                    LitePage.CANDLE_RESEARCH->"Candle strategy"
                                 },
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
@@ -136,6 +137,7 @@ fun FixedLiteApp(viewModel: TraderViewModel = hiltViewModel()) {
                                     LitePage.DAILY_TOP_FIVE -> "Locked 09:00–09:15 IST · research only"
                                     LitePage.SETTINGS -> "Accounts and controls"
                                     LitePage.RESEARCH -> "Phayra · research tools"
+                                    LitePage.CANDLE_RESEARCH -> "Completed candles · research only"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -165,6 +167,7 @@ fun FixedLiteApp(viewModel: TraderViewModel = hiltViewModel()) {
         Box(Modifier.fillMaxSize().padding(padding)) {
             pageState.SaveableStateProvider(page.name) { when (page) {
                 LitePage.RESEARCH -> ResearchHub { page=it }
+                LitePage.CANDLE_RESEARCH -> CandleResearchScreen(viewModel)
                 LitePage.FIXED -> LiteFixedScreen(state, viewModel::generateFixed) { confirmBuy = it }
                 LitePage.WORKING_RANGE -> LiteRangeScreen(state)
                 LitePage.MANUAL -> LiteManualScreen(state, viewModel)
@@ -246,7 +249,7 @@ fun FixedLiteApp(viewModel: TraderViewModel = hiltViewModel()) {
 
 @Composable
 internal fun LiteBottomBar(page:LitePage,onNavigate:(LitePage)->Unit){
-    val researchPages=listOf(LitePage.RESEARCH,LitePage.LARGE_CAP,LitePage.SIX_MONTH_LOW,LitePage.INSTITUTIONAL,LitePage.AVERAGES)
+    val researchPages=listOf(LitePage.RESEARCH,LitePage.LARGE_CAP,LitePage.SIX_MONTH_LOW,LitePage.INSTITUTIONAL,LitePage.AVERAGES,LitePage.CANDLE_RESEARCH)
     NavigationBar(containerColor=MaterialTheme.colorScheme.surface,tonalElevation=0.dp){
         NavigationBarItem(selected=page==LitePage.FIXED,onClick={onNavigate(LitePage.FIXED)},icon={Icon(Icons.Default.Shield,null)},label={Text("Fixed")})
         NavigationBarItem(selected=page==LitePage.WORKING_RANGE,onClick={onNavigate(LitePage.WORKING_RANGE)},icon={Icon(Icons.Default.Timeline,null)},label={Text("Range")})
@@ -263,7 +266,8 @@ private fun ResearchHub(onNavigate:(LitePage)->Unit){
             Triple(LitePage.LARGE_CAP,"Equity watch","Intraday and swing research"),
             Triple(LitePage.SIX_MONTH_LOW,"Historical lows","3-month and 6-month support research"),
             Triple(LitePage.INSTITUTIONAL,"Market intelligence","Disclosures and live news"),
-            Triple(LitePage.AVERAGES,"Fixed performance","Sampled outcomes, not broker profit"))
+            Triple(LitePage.AVERAGES,"Fixed performance","Sampled outcomes, not broker profit"),
+            Triple(LitePage.CANDLE_RESEARCH,"Candle strategy","50 directional patterns · conditional research levels"))
         destinations.forEach{(dest,title,subtitle)->
             Card(onClick={onNavigate(dest)},modifier=Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)){
                 ListItem(headlineContent={Text(title)},supportingContent={Text(subtitle)},trailingContent={Text("›")})

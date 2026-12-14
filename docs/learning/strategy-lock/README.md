@@ -51,3 +51,6 @@ This is not a broker execution audit or certification. Existing P0–P3 acceptan
 
 ## 2026-12-14 explicit TEST revision
 The original source manifest and v9.0.78 overlay remain pinned. For the owner-authorized v9.0.79 research TEST, verify.py additionally checks exact runtime source at a9ec5472e95d408721192d346d40c1cb89b173f1, against the five explicitly changed files (version identity, readiness-only calendar/worker, bounded event-specific shadow capture and independent chronology export in repository/service). No change to canonical Fixed locked region, 40 factors, entry/exit thresholds, or Beta read-only. Prior immutable baseline remains unchanged. New revision does not authorize live production promotion; build/device/broker and matched evidence gates remain mandatory.
+
+## 2026-12-14 Candle Research TEST revision
+Owner-authorized research-only feature pinned at c67ab804cfb673621ce65b93bfa114b890f86790; exact v9.0.79 parent, previous overlays and original source manifest retained. New CandleResearchPolicy/Store/UI, reuse-only repository/service hooks, view model/navigation and TEST package identity. Canonical Fixed locked repository region checked byte-identical to v9.0.79. No production strategy or order authority change. All device and trading promotion gates remain open.
