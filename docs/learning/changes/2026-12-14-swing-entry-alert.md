@@ -43,7 +43,7 @@
 ## Tests and validation
 - Pure policy tests cover qualified fresh sweeps, incomplete/stale sweeps, in-zone and above-zone observations, below-EMA20 invalidation, missing quotes, invalid zone geometry and no repeat after alert/invalidation.
 - Persistent journal uses additive CREATE TABLE IF NOT EXISTS in the existing portable EOD database; no destructive database version migration.
-- Android CI passed on source-equivalent runtime commit d926d9a: 705 Android unit tests passed, APK identity and signature verification passed, artifact 16782029374 uploaded. Physical-device notification delivery, backup/restore and real-session benchmarking remain pending.
+- Android CI passed on current runtime-equivalent branch (run 49339639218, retry attempt 2): 705 Android unit tests passed, APK identity and signature verification passed, artifact 16783396578 uploaded. First attempt hit Maven Central HTTP 429 for MockWebServer; retry passed. Physical-device notification delivery, backup/restore and real-session benchmarking remain pending.
 
 ## Decision
 Keep Swing Entry Alert V1 as a research-only TEST. Do not promote thresholds or enable automated swing trading. Require >=100 matured alert-price observations across >=20 independent sessions, >=90% observed success, >=85% Wilson lower bound and chronological holdout evidence before considering a research freeze. These are evidence gates, not a guarantee of future performance.
