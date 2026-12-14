@@ -490,6 +490,37 @@ class TradingRepository @Inject constructor(
         val quoteCapturedAtMs: Long
     )
     private val fixedShadowReferences = ConcurrentHashMap<String, FixedShadowReference>()
+    // Event-specific research references survive later same-symbol evaluations within this process.
+    // Bounded, local only; the existing sampler retains all quota/cooldown guards.
+    private val fixedPublishedShadowReferences = ConcurrentHashMap<Long, Pair<String, FixedShadowReference>>()
+
+    fun capturePublishedFixedShadowReferences(ids: Set<Long>, scanStartMs: Long, scanReadyMs: Long) {
+        if (ids.isEmpty()) return
+        val today = LocalDate.now(INDIA).toString()
+        fixedPublishedShadowReferences.entries.removeIf {
+            java.time.Instant.ofEpochMilli(it.value.second.quoteCapturedAtMs)
+                .atZone(INDIA).toLocalDate().toString() != today
+        }
+        for (row in fixedRecommendationStore.recommendations(today).filter { it.id in ids }) {
+            val symbol = row.symbol.uppercase(Locale.US)
+            val reference = fixedShadowReferences[symbol]?.takeIf {
+                it.quoteCapturedAtMs in scanStartMs..scanReadyMs &&
+                    it.quote.lastPrice == row.entryPrice
+            }
+            if (reference != null) fixedPublishedShadowReferences[row.id] = symbol to reference
+            auditLogger.logAsync("FIXED_5M_SHADOW", "POST_SELECTION_REFERENCE_V9079", mapOf(
+                "recommendation_id" to row.id, "symbol" to symbol,
+                "reference_at_ms" to reference?.quoteCapturedAtMs,
+                "captured_at_ms" to System.currentTimeMillis(),
+                "status" to if (reference == null) "MISSING_MATCHED_REFERENCE" else "QUEUED_RESEARCH_ONLY",
+                "publication_or_buy_blocked" to false, "extra_wire_requests" to 0
+            ))
+        }
+        val overflow = (fixedPublishedShadowReferences.size - 256).coerceAtLeast(0)
+        fixedPublishedShadowReferences.keys.sorted().take(overflow).forEach {
+            fixedPublishedShadowReferences.remove(it)
+        }
+    }
     // V9 master validation: independent bounded CPU-only shadow, no broker calls.
     // Never touches frozen generateFixedForecasts(), BUY, SELL, GTT or rank.
     private val v9MasterShadowCollector =
@@ -5862,7 +5893,17 @@ class TradingRepository @Inject constructor(
                         (symbol to it.quoteCapturedAtMs) !in alreadyPaired
                 }?.let { symbol to it }
             }
-            val candidate = if (candidates.isEmpty()) null
+            val selectedEvents = fixedPublishedShadowReferences.entries.sortedBy { it.key }
+                .filter { (_, value) ->
+                    val (symbol, ref) = value
+                    (nowMs - ref.quoteCapturedAtMs) in 0L..maxReferenceAgeMs &&
+                        java.time.Instant.ofEpochMilli(ref.quoteCapturedAtMs).atZone(INDIA).toLocalDate().toString() == today &&
+                        (symbol to ref.quoteCapturedAtMs) !in alreadyPaired
+                }
+            // Preserve some unbiased/nonpublished comparisons: every fourth ordinal
+            // uses the old rotating population. All samples share the same budget.
+            val selectedEvent = selectedEvents.firstOrNull()?.takeIf { completedScanNumber % 4 != 0 }
+            val candidate = selectedEvent?.value ?: if (candidates.isEmpty()) null
                 else candidates[Math.floorMod(completedScanNumber, candidates.size)]
             if (candidate == null) {
                 auditLogger.logAsync("FIXED_5M_SHADOW", "NO_FRESH_PRODUCTION_15M_REFERENCE")
@@ -5952,6 +5993,13 @@ class TradingRepository @Inject constructor(
                     outcome60.sameCandleOrderingAmbiguous else null
             )
             fixedFiveMinuteShadowJournal.append(pair)
+            auditLogger.logAsync("FIXED_5M_SHADOW", "POST_SELECTION_PAIR_V9079", mapOf(
+                "recommendation_id" to selectedEvent?.key, "symbol" to symbol,
+                "reference_at_ms" to reference.quoteCapturedAtMs,
+                "evaluated_at_ms" to System.currentTimeMillis(),
+                "after_close" to afterClose, "tier_15m" to tier15, "tier_5m" to tier5,
+                "can_authorize_trading" to false
+            ))
             if (afterClose) auditLogger.logAsync(
                 "FIXED_5M_SHADOW", "FORWARD_CANDLE_OUTCOMES_V8326", mapOf(
                     "symbol" to symbol, "reference_quote_at_ms" to reference.quoteCapturedAtMs,
@@ -5999,6 +6047,9 @@ class TradingRepository @Inject constructor(
                 "vwap_extension_atr_15m" to observedVwapExtensionAtr,
                 "rsi_15m" to fifteen.features.rsi14,
                 "rsi_slope_15m" to fifteen.features.rsiSlope,
+                "rsi_5m" to five.features.rsi14,
+                "rsi_slope_5m" to five.features.rsiSlope,
+                "recommendation_id" to selectedEvent?.key,
                 "exhaustion_hypothesis" to timeframeVerdict.exhaustionHypothesis,
                 "production_authority" to timeframeVerdict.productionAuthority,
                 "can_authorize_trading" to timeframeVerdict.canAuthorizeTrading,
@@ -14581,6 +14632,21 @@ class TradingRepository @Inject constructor(
                 add("research.json", research)
                 add("forecast_auto_buy_orders.json", forecastAutoBuyOrders)
                 add("fixed_recommendations.json", fixedRecommendations)
+                // Independent chronology audit; never rewrite legacy tracker or trading state.
+                val fixedChronologyByKey = firstTouchRows.associateBy { it.key }
+                add("fixed_outcome_reconciliation_v9079.json", fixedRecommendations.map { row ->
+                    val key = "FIXED|${row.generatedAtMs}|${row.symbol.uppercase(Locale.US)}"
+                    val chronology = fixedChronologyByKey[key]
+                    mapOf("recommendation_id" to row.id, "symbol" to row.symbol,
+                        "legacy_status" to row.status,
+                        "chronology_first_touch" to (chronology?.firstTouch ?: "NO_MATCHED_EVIDENCE"),
+                        "tracker_target_ever" to (row.status == "TARGET_HIT"),
+                        "chronology_target_ever" to chronology?.firstTargetObservedAtMs?.let { true },
+                        "first_target_observed_at_ms" to chronology?.firstTargetObservedAtMs,
+                        "first_stop_observed_at_ms" to chronology?.firstStopObservedAtMs,
+                        "sample_count" to chronology?.sampleCount,
+                        "sampled_only_not_realized_pnl" to true)
+                })
                 add("fixed_execution_eligibility_semantics_v9067.json", mapOf(
                     "stored_executionEligible" to "FROZEN_MODEL_QUALIFICATION_NOT_LIVE_BUY_PERMISSION",
                     "publication_status_source" to "FIXED_BENCHMARK/PUBLICATION_PROVENANCE_V9067",

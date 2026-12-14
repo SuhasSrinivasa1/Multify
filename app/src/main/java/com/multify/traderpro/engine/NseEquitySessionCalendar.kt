@@ -76,11 +76,17 @@ object NseEquitySessionCalendar {
             inWindow(now.toLocalTime(), muhuratCasClose, normalClose)
     }
 
+    /** Readiness only: no earlier auction, warmup network or order window. */
+    fun isPremarketReadinessWindow(at: ZonedDateTime): Boolean {
+        val now = local(at)
+        return isWeekday(now) && inWindow(now.toLocalTime(), LocalTime.of(8, 45), LocalTime.of(9, 0))
+    }
+
     /** Calendar startup trigger; broker work still requires valid data/authentication. */
     fun startupAt(date: LocalDate): ZonedDateTime? = when {
         date == muhurat2026 -> date.atTime(muhuratAppStart).atZone(india)
         date.dayOfWeek == DayOfWeek.SATURDAY || date.dayOfWeek == DayOfWeek.SUNDAY -> null
-        else -> date.atTime(LocalTime.of(9, 0)).atZone(india)
+        else -> date.atTime(LocalTime.of(8, 45)).atZone(india)
     }
 
     fun nextStartupAfter(at: ZonedDateTime): ZonedDateTime {

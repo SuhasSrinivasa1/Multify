@@ -19,3 +19,20 @@ Read existing MASTER_LEARNINGS, NO_REPEAT_REGISTER, BENCHMARKS, RELEASE_GATE, go
 
 ## Gate status
 Source lock unchanged; new test-only code requires CI run. No runtime fixes claimed; no clean-install restore, raw replay, Android build, APK signature or live execution validation completed. Original v9.0.78 remains rollback reference, not a promoted live release. Runtime updates require separately reviewed lock revision with exact diff; no reset/bypass of old manifests. Record failures and unknowns; do not promote or call this a completed APK.
+
+## Learning sources read
+Current governance, master/no-repeat, strategy lock, v8.3.26 design, prior project analysis and owner report.
+## Prior attempts checked
+Existing 5m sampler, readiness reminder, session worker, cache/single-flight, inventory policy, chronology and backup.
+## Hypothesis and intended scope
+Implement readiness-only 08:45 startup; event-matched 5m reference capture with existing nonblocking budgeted sampler; independent tracker/chronology audit export. Existing after-close sample budget remains. No before-display gate.
+## Benchmark comparison
+See Dec 14 provisional report; no new live observations or claimed speed gain.
+## Evidence and sample size
+Two historical sessions reported; no raw ZIPs in this task. New prospective cohort not yet populated.
+## Frozen contracts and safety impact
+No Fixed strategy, eligibility, quote freshness, execution or risk threshold change. Calendar market/entry windows unchanged. No live order tests.
+## Tests and validation
+New calendar and trailing replay regression; Android CI and device verification required. Existing earlier draft statement about no runtime changes is superseded by this addendum. Cache, inventory, restore, actual full trailing P&L and comprehensive research export remain open.
+## Decision
+Research TEST only. No promotion; AutoBuy OFF. Preserve pinned strategy manifest and previous approved overlay; use separately pinned exact runtime delta for this user-authorized TEST.

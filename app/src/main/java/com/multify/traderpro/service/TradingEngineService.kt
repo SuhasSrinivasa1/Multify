@@ -1125,6 +1125,11 @@ class TradingEngineService : Service() {
                                 .onFailure { auditLogger.logAsync("FIXED_OPENING_WATCH",
                                     "PULSE_PERSIST_ERROR", mapOf("reason" to it.javaClass.simpleName,
                                     "extra_network_requests" to 0)) }
+                            // Capture matched research references without any new broker request.
+                            runCatching {
+                                repository.capturePublishedFixedShadowReferences(newlyPublishedIds, startedAt, startedAt + elapsed)
+                            }.onFailure { auditLogger.logAsync("FIXED_5M_SHADOW", "REFERENCE_CAPTURE_FAILED",
+                                mapOf("error_type" to it.javaClass.simpleName)) }
                             // Alert after the completed order/protection path,
                             // BEFORE launching optional I/O-intensive market prefetch.
                             // This never posts mid-scan or before SELL/GTT safeguards.
@@ -1140,9 +1145,12 @@ class TradingEngineService : Service() {
                                         )
                                     }
                             }
-                            // No optional five-minute broker research in the
-                            // standalone Fixed runtime. Preserves quota for
-                            // fresh Alpha execution and 15-minute discovery.
+                            // Optional 5m research is never awaited and never grants order authority.
+                            // The existing sampler refuses pending official sweeps, critical trades,
+                            // cooldowns and low headroom; after-close replay handles skipped samples.
+                            if (newlyPublishedIds.isNotEmpty()) scope.launch(Dispatchers.IO) {
+                                repository.sampleFixedFiveMinuteShadow(nextFixedShadowScanOrdinal())
+                            }
                             // Discretionary Forecast research is not launched immediately
                             // after Fixed: broker capacity is reserved for the next sweep.
                         }

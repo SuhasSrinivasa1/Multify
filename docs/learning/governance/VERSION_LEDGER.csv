@@ -11,3 +11,6 @@ version,session_or_scope,metric,denominator,value,unit,evidence_level,reference
 9.0.70,P3 research,WR_normalized_continuation_60m_mean_net,6,0.614,pct,in_sample_simulation,../benchmarks/working-range-variant-comparison.csv
 9.0.71,source verification,Android_CI,1,1,pass,CI_only,https://github.com/SuhasSrinivasa1/Multify/actions/runs/48810296787
 9.0.71,Daily Top Five,live_accuracy,,,pct,not_established,../../DAILY-TOP-FIVE-V1.md
+9.0.78,2026-12-14,scan_median,109,131.4,seconds,owner_report_not_raw_verified,../benchmarks/v9.0.78-2026-12-14-reported.md
+9.0.78,2026-12-14,http429,15365,10,requests,owner_report_not_raw_verified,../benchmarks/v9.0.78-2026-12-14-reported.md
+9.0.78,2026-12-14,research_rows,5,346198,rows,owner_report_not_raw_verified,../benchmarks/v9.0.78-2026-12-14-reported.md

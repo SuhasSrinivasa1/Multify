@@ -10,7 +10,7 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 
 /**
- * Reschedules the next weekday 09:00 IST start (or one-off 2026-11-08
+ * Reschedules the next weekday 08:45 IST readiness start (or one-off 2026-11-08
  * 14:00 IST start), then attempts to ensure the existing foreground engine
  * runs. No buying setting is changed; no broker order is created.
  */
@@ -20,7 +20,8 @@ class TradingSessionStartWorker(
     override suspend fun doWork(): Result {
         val now = ZonedDateTime.now(ZoneId.of("Asia/Kolkata"))
         TradingSessionStartScheduler.scheduleNext(applicationContext, now)
-        val eligible = NseEquitySessionCalendar.isWarmupWindow(now) ||
+        val eligible = NseEquitySessionCalendar.isPremarketReadinessWindow(now) ||
+            NseEquitySessionCalendar.isWarmupWindow(now) ||
             NseEquitySessionCalendar.isFixedScanWindow(now) ||
             NseEquitySessionCalendar.isOpen(now)
         if (!eligible) return Result.success()
