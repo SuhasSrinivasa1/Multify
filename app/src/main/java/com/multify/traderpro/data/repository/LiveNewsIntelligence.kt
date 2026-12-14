@@ -43,9 +43,30 @@ class LiveNewsIntelligence @Inject constructor(
             }
         }
         processAvailable()
-        monitor.poll { processAvailable() }
+        val startedAt=System.currentTimeMillis()
+        val added=monitor.poll { processAvailable() }
         lastPollMs=System.currentTimeMillis()
         processAvailable()
+        val today=ZonedDateTime.now(india).toLocalDate()
+        val recent=journal.recent(3000).filter {
+            Instant.ofEpochMilli(it.publishedAtMs).atZone(india).toLocalDate()==today
+        }
+        val manager=context.getSystemService(NotificationManager::class.java)
+        audit.logAsync("LIVE_NEWS","CYCLE_DELIVERY_PROFILE_V9081",mapOf(
+            "poll_duration_ms" to (lastPollMs-startedAt),"new_events" to added,
+            "feed_status" to monitor.liveFeedStatus(),"today_rows_in_recent_3000" to recent.size,
+            "positive" to recent.count{it.liveNews?.sentiment=="POSITIVE"},
+            "negative" to recent.count{it.liveNews?.sentiment=="NEGATIVE"},
+            "unresolved_symbol" to recent.count{it.symbol.isBlank()},
+            "already_posted" to recent.count{it.liveNews?.alertedAtMs!=null},
+            "directional_unposted_publication_too_old" to recent.count{
+                it.liveNews?.sentiment in setOf("POSITIVE","NEGATIVE")&&it.liveNews?.alertedAtMs==null&&lastPollMs-it.publishedAtMs>15*60_000L},
+            "directional_unposted_observation_too_old" to recent.count{
+                it.liveNews?.sentiment in setOf("POSITIVE","NEGATIVE")&&it.liveNews?.alertedAtMs==null&&lastPollMs-it.firstSeenAtMs>5*60_000L},
+            "notifications_enabled" to manager.areNotificationsEnabled(),
+            "channel_importance" to manager.getNotificationChannel("live_stock_news_v1")?.importance,
+            "market_open" to NseEquitySessionCalendar.isOpen(ZonedDateTime.now(india)),
+            "no_orders" to true,"groww_requests" to 0))
     }
     fun snapshot():Snapshot {
         val cutoff=ZonedDateTime.now(india).toLocalDate().atStartOfDay(india).toInstant().toEpochMilli()
@@ -129,7 +150,9 @@ class LiveNewsIntelligence @Inject constructor(
             manager.notify("phayra_news_"+symbol,9058,n)
             prefs.edit().putLong(key,at).apply()
             journal.update(row.copy(liveNews=m.copy(alertedAtMs=at)))
-            audit.logAsync("LIVE_NEWS","SENTIMENT_NOTIFICATION",mapOf("symbol" to symbol,"direction" to m.sentiment,"source" to row.source,"no_orders" to true,"groww_requests" to 0))
+            audit.logAsync("LIVE_NEWS","SENTIMENT_NOTIFICATION",mapOf("symbol" to symbol,"direction" to m.sentiment,"source" to row.source,"published_at_ms" to row.publishedAtMs,
+                "first_seen_at_ms" to row.firstSeenAtMs,"posted_at_ms" to at,"silent_duplicate" to quiet,
+                "notification_post_requested_not_device_delivery" to true,"no_orders" to true,"groww_requests" to 0))
         }
     }
 }

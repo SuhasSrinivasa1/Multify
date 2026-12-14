@@ -48,6 +48,10 @@ PERFORMANCE_TEST_APPROVED = set(["app/src/main/java/com/multify/traderpro/engine
 CANDLE_TEST_REVISION = "c67ab804cfb673621ce65b93bfa114b890f86790"
 CANDLE_TEST_APPROVED = set(["app/build.gradle.kts","app/src/main/java/com/multify/traderpro/engine/CandleResearchPolicy.kt","app/src/main/java/com/multify/traderpro/data/repository/CandleResearchStore.kt","app/src/main/java/com/multify/traderpro/data/repository/TradingRepository.kt","app/src/main/java/com/multify/traderpro/service/TradingEngineService.kt","app/src/main/java/com/multify/traderpro/ui/screens/TraderViewModel.kt","app/src/main/java/com/multify/traderpro/ui/screens/FixedLiteApp.kt","app/src/main/java/com/multify/traderpro/ui/screens/CandleResearchScreen.kt"])
 
+# Explicitly requested correction TEST; earlier exact snapshots still checked.
+CANDLE_NEWS_REVISION = "a02ae90ea38e2f4d0b899696b72b9376a00c0c34"
+CANDLE_NEWS_APPROVED = set(["app/build.gradle.kts","app/src/main/java/com/multify/traderpro/engine/CandleResearchPolicy.kt","app/src/main/java/com/multify/traderpro/data/repository/CandleResearchStore.kt","app/src/main/java/com/multify/traderpro/ui/screens/CandleResearchScreen.kt","app/src/main/java/com/multify/traderpro/data/repository/LiveNewsIntelligence.kt","app/src/main/java/com/multify/traderpro/data/repository/ForecastNewsMonitor.kt","app/src/main/java/com/multify/traderpro/service/TradingEngineService.kt"])
+
 def main():
     m = json.loads(MANIFEST.read_text(encoding="utf-8"))
     if (m["schema"] != "phayra-strategy-source-lock-v1" or
@@ -67,7 +71,10 @@ def main():
     candle = tree(CANDLE_TEST_REVISION)
     if {p for p, _ in differences(performance, candle)} != CANDLE_TEST_APPROVED:
         raise SystemExit("STRATEGY_LOCK_FAIL: candle TEST exceeds explicit paths")
-    delta = differences(candle, tree("HEAD"))
+    news = tree(CANDLE_NEWS_REVISION)
+    if {p for p, _ in differences(candle, news)} != CANDLE_NEWS_APPROVED:
+        raise SystemExit("STRATEGY_LOCK_FAIL: candle/news TEST exceeds explicit paths")
+    delta = differences(news, tree("HEAD"))
     dirty = {p.decode("utf-8") for p in git("diff", "--name-only", "-z", "HEAD").split(b"\0") if p}
     dirty |= {p.decode("utf-8") for p in git("ls-files", "--others", "--exclude-standard", "-z").split(b"\0") if p}
     delta.extend((p, "WORKTREE") for p in sorted(dirty) if in_scope(p))
@@ -75,7 +82,7 @@ def main():
         for path, reason in delta:
             print(reason, path, file=sys.stderr)
         raise SystemExit("STRATEGY_LOCK_FAIL: explicit owner approval and a new reviewed source lock required")
-    print("STRATEGY_LOCK_PASS:", len(candle), "files match approved candle TEST", CANDLE_TEST_REVISION, "performance overlay", PERFORMANCE_TEST_REVISION, "previous overlay", REVISION, "original baseline", BASELINE)
+    print("STRATEGY_LOCK_PASS:", len(news), "files match approved candle/news TEST", CANDLE_NEWS_REVISION, "candle overlay", CANDLE_TEST_REVISION, "performance overlay", PERFORMANCE_TEST_REVISION, "previous overlay", REVISION, "original baseline", BASELINE)
 
 if __name__ == "__main__":
     main()
