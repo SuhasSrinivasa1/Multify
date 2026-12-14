@@ -53,7 +53,7 @@ CANDLE_NEWS_REVISION = "a02ae90ea38e2f4d0b899696b72b9376a00c0c34"
 CANDLE_NEWS_APPROVED = set(["app/build.gradle.kts","app/src/main/java/com/multify/traderpro/engine/CandleResearchPolicy.kt","app/src/main/java/com/multify/traderpro/data/repository/CandleResearchStore.kt","app/src/main/java/com/multify/traderpro/ui/screens/CandleResearchScreen.kt","app/src/main/java/com/multify/traderpro/data/repository/LiveNewsIntelligence.kt","app/src/main/java/com/multify/traderpro/data/repository/ForecastNewsMonitor.kt","app/src/main/java/com/multify/traderpro/service/TradingEngineService.kt"])
 
 # Owner-authorized isolated swing entry alert TEST; prior snapshots remain immutable.
-SWING_ALERT_TEST_REVISION = "ec9095aa3d8652cff8dbdb0f95924d889db75d19"
+SWING_ALERT_TEST_REVISION = "ac16b2ac5937d6fb19b54aa04c8b6e09c34c9df2"
 SWING_ALERT_TEST_APPROVED = set(["app/build.gradle.kts","app/src/main/java/com/multify/traderpro/engine/SwingEntryAlertPolicy.kt","app/src/main/java/com/multify/traderpro/data/repository/SwingEntryAlertJournal.kt","app/src/main/java/com/multify/traderpro/data/repository/EquityEodResearchRepository.kt","app/src/main/java/com/multify/traderpro/data/repository/TradingRepository.kt","app/src/main/java/com/multify/traderpro/ui/screens/EquityResearchScreens.kt"])
 
 def main():
