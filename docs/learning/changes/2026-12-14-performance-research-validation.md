@@ -36,3 +36,6 @@ No Fixed strategy, eligibility, quote freshness, execution or risk threshold cha
 New calendar and trailing replay regression; Android CI and device verification required. Existing earlier draft statement about no runtime changes is superseded by this addendum. Cache, inventory, restore, actual full trailing P&L and comprehensive research export remain open.
 ## Decision
 Research TEST only. No promotion; AutoBuy OFF. Preserve pinned strategy manifest and previous approved overlay; use separately pinned exact runtime delta for this user-authorized TEST.
+
+### CI correction
+PR gate run 49296087434 misclassified a newly added app/src/test Fixed trailing replay regression as a runtime engine change. Restrict the broad engine namespace check to app/src/main; exact frozen paths, original source manifest, pinned revision and all existing checks remain. No runtime delta in this correction. The first build run 49296076114 passed its source lock and governance pre-build checks; Android build status is separate.
