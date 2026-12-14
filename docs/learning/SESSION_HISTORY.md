@@ -13,3 +13,5 @@ See MASTER_LEARNINGS.md, SOURCE_INVENTORY.md and source-notes/ for earlier histo
 Dec 14 news observation: user received no directional notifications; raw news telemetry unavailable. See benchmarks/v9.0.81-candle-news.md. v9.0.80 build failed; v9.0.81 fixes compile and adds opening and news diagnostics. No new live evidence.
 
 Dec 14 v9.0.82 swing entry-zone alert: implemented a once-per-EOD-setup alert on first qualified completed Fixed-sweep LTP inside existing EMA20 pullback range; no extra Groww requests; below EMA20 invalidates; notification permission and duplicates audited. Existing EOD swing ledger is not an actual alert-price outcome. No baseline hit rate established; see benchmarks/swing-entry-alert-v1.md.
+
+v9.0.82 CI follow-up: permanent learning gate required the eight standard change-note sections; swing entry alert note was expanded to match. Initial Android run is validating regression tests; final branch head includes subsequent journal concurrency and cache-cadence hardening.

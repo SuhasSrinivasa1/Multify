@@ -17,3 +17,4 @@ version,session_or_scope,metric,denominator,value,unit,evidence_level,reference
 9.0.80,2026-12-14,android_compile,1,0,pass,CI_failed,https://github.com/SuhasSrinivasa1/Multify/actions/runs/49299453893
 9.0.81,2026-12-14,candle_news_live_accuracy,,,pct,not_established,../benchmarks/v9.0.81-candle-news.md
 9.0.82,2026-12-14,swing_entry_alert_live_precision,,,pct,not_established,../benchmarks/swing-entry-alert-v1.md
+9.0.82,2026-12-14,android_ci,,,status,pending,https://github.com/SuhasSrinivasa1/Multify/actions

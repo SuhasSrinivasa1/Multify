@@ -1,18 +1,49 @@
 # v9.0.82 Swing Entry Zone Alert TEST
-## Existing implementation reused
-- Existing large-cap swing selection: price > EMA20 > EMA50, five-day return >=1%, twenty-day >=1.5%, relative strength >=0.25 percentage points and peer breadth >=50%.
-- Existing EOD pullback zone: EMA20 to min(last EOD close, EMA20*1.01), preferred min(last EOD close, EMA20*1.005). Distant flag when EOD close >5% above EMA20.
-- Existing completed Fixed discovery sweeps already contain NSE-wide LTP observations. TradingRepository forwards the existing sweep to EquityEodResearchRepository; no additional Groww requests are introduced.
-- Existing UI correctly says a zone touch is not a BUY; no target or stop is sourced by this swing policy.
-- Existing large-watch outcome journal is EOD-anchored and records third future EOD close. It is not an intraday alert fill.
-## Change
-A separate swing entry alert journal persists EOD setup geometry and state in the existing portable EOD SQLite database. It evaluates each qualified completed Fixed sweep using its completion timestamp, not a stale UI snapshot. It requires a <=180s sweep-completion timestamp and a positive symbol LTP. First observed price inside EMA20..EMA20+1% zone generates one notification per symbol/EOD setup. Price below EMA20 invalidates the setup; a changed EOD candidate is disarmed. Notification permission/channel failures are logged and are not marked as delivered. One notification per symbol/setup; no repeats.
-The existing five-minute UI pulse persistence throttle is retained to avoid unnecessary serialization and preference writes. The alert evaluator runs independently on each queued qualified sweep before that cache throttle; the UI cache and alert evaluator are separate paths.
-## Important limitations
-The sweep timestamp is a client completion timestamp, not verified exchange tick age or per-symbol quote receipt time. This is a zone-touch alert, not a stabilization/recovery confirmation, not a BUY, not a fill, and not an execution signal. Target and stop remain blank rather than invented. Distant EOD setups carry a warning. A below-EMA20 quote disarms that EOD setup for the day. Setup cache is enabled only when the EOD candidate calculation has at least 50 usable rows; incomplete/empty cohorts do not overwrite or arm stale setup caches.
-## Benchmarking
-Record each qualified sweep's setup count, matched/missing quotes, zone observations, new zone entries, invalidations, alert candidates, notification permission blocks, notification post success/failure, EOD setup date, sampled LTP and completion timestamp. No Groww calls added. Benchmark alert frequency, coverage, duplicate prevention, invalidations and forward outcomes by setup/day. Future outcomes should use actual first observed alert LTP as a sampled reference, next completed EOD sessions (1/3/5), high/low-based MFE/MAE when valid OHLC exists; same-day target/stop touches are ambiguous. Distinguish EOD direction proxy from an intraday fill. No results yet.
-## Promotion guard
-Use the existing research standard: >=100 matured events, >=20 independent days, >=90% observed success, >=85% Wilson lower bound, and chronological holdout evidence before a research freeze. This is not automatic live-trading promotion. No Fixed, Forecast, Working Range, Beta or order path changes. AutoBuy remains separately controlled.
-## Tests
-Pure policy tests cover fresh/incomplete/stale sweeps, in-zone, out-of-zone, below-zone invalidation, missing quotes, invalid geometry, and no re-alert after alert/invalidation. Android CI, device notification delivery, backup/restore and real-session benchmarking remain pending.
+
+## Learning sources read
+- Existing v9.0.81 source: SwingPullbackResearchPolicy, SwingMarketContextPolicy, LargeCapEquityResearchPolicy, EquityEodResearchRepository, EquityResearchScreens, SectionWatchJournal, TradingRepository completed Fixed-sweep integration and current service scan cadence.
+- User screenshot from Equity Watch showing EOD pullback references with target/stop unavailable and "WAIT for saved session result".
+- Existing large-watch learning UI standard: >=100 matured calls, >=20 independent days, >=90% observed success and >=85% Wilson lower bound, plus chronological holdout.
+- Existing project learning notes show previous diagnostic windows with zero market-session observations cannot establish strategy performance. No raw December 14 swing touch/alert outcomes were present in the accessible summaries.
+
+## Prior attempts checked
+- The existing EOD swing candidate and EMA20 pullback reference already existed. Do not duplicate its selection engine.
+- The existing SectionWatchJournal SWING_TOUCH mode uses a preferred EOD reference and third future EOD close. It is not an intraday alert fill.
+- The Fixed discovery path already forwards the existing qualified full-universe LTP sweep to EquityEodResearchRepository.captureFixedLivePulse. No additional Groww requests or separate quote loop are needed.
+- Existing pulse persistence is throttled to five minutes for UI display. Keep this cache throttle unchanged; the alert evaluator consumes each queued completed sweep independently.
+
+## Hypothesis and intended scope
+- Retain the existing swing candidate rule: close > EMA20 > EMA50, five-day return >=1%, twenty-day return >=1.5%, relative five-day strength >=0.25 percentage points and peer breadth >=50%.
+- Retain the existing EOD pullback zone: EMA20 through min(last EOD close, EMA20*1.01), preferred min(last EOD close, EMA20*1.005).
+- Persist one alert state per symbol and EOD setup date in the existing portable EOD SQLite database.
+- On the first observed positive LTP within the zone from a qualified completed Fixed discovery sweep, post one research notification per symbol/setup. A below-EMA20 sample invalidates that setup. A changed EOD cohort disarms unalerted stale setups only when the usable candidate universe is ready (>=50 calculated rows).
+- Ignore incomplete or older-than-180-second sweep-completion samples. Notification permission/channel failures are recorded and are not marked as delivered. UI displays armed, alerted, pending or invalidated state.
+- Alert says zone reached, not BUY. No target/stop is invented. Distant EOD extension carries a warning.
+
+## Benchmark comparison
+- Baseline is passive EOD watch + preferred pullback reference, with no alert.
+- Challenger is event-driven zone-touch notification from existing Fixed discovery sweeps. It adds zero Groww API requests and does not change Fixed ranking, publication, confirmation, order, GTT or sell paths.
+- Per session record: eligible setup-days, qualified completed sweeps, matched and missing symbol quotes, zone observations, new zone entries, invalidations, alert candidates, notification post requests, permission/channel blocks, post failures and duplicates prevented.
+- Existing five-minute pulse-cache persistence remains unchanged. Alert evaluation runs independently on each queued sweep before that cache throttle.
+- Outcome analysis should use the first observed alert LTP as a sampled reference, not a fill. Evaluate next 1/3/5 completed EOD sessions after alert day; report close return and OHLC MFE/MAE only when high/low data exist. Same-day high/low cannot establish post-alert sequence. A daily bar touching both favorable and adverse thresholds is ambiguous. Missing future sessions are censored.
+- No live performance comparison is available yet.
+
+## Evidence and sample size
+- Accessible December 14 benchmark summaries do not contain raw swing entry alert events, first-touch quotes or mature alert-price outcomes.
+- Current measured precision, false-alert rate, MFE, MAE and profitability are therefore not established.
+- The sweep completion time is client-side timing, not verified exchange tick age or per-symbol quote receipt time. The notification explicitly discloses this limitation.
+- Do not interpret existing EOD swing outcomes as intraday entry performance.
+
+## Frozen contracts and safety impact
+- Fixed 40-factor scoring, 15m production inputs, PRIMARY confirmation, target, stop, trailing and broker-protection paths unchanged.
+- Forecast and Working Range unchanged. Beta remains read-only. Alpha remains the only execution account.
+- Swing notifications have no BUY/SELL/GTT authority. AutoBuy remains separately controlled.
+- No additional Groww requests; no new quote/historical endpoint; no stale cached quote may authorize a trade.
+
+## Tests and validation
+- Pure policy tests cover qualified fresh sweeps, incomplete/stale sweeps, in-zone and above-zone observations, below-EMA20 invalidation, missing quotes, invalid zone geometry and no repeat after alert/invalidation.
+- Persistent journal uses additive CREATE TABLE IF NOT EXISTS in the existing portable EOD database; no destructive database version migration.
+- Android CI, notification delivery on a physical device, backup/restore and real-session benchmarking remain pending.
+
+## Decision
+Keep Swing Entry Alert V1 as a research-only TEST. Do not promote thresholds or enable automated swing trading. Require >=100 matured alert-price observations across >=20 independent sessions, >=90% observed success, >=85% Wilson lower bound and chronological holdout evidence before considering a research freeze. These are evidence gates, not a guarantee of future performance.
