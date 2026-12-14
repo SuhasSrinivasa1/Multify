@@ -45,6 +45,7 @@ import kotlinx.coroutines.delay
                 Text("Body "+fmt(m.bodyPct)+"% · upper wick "+fmt(m.upperWickPct)+"% · lower wick "+fmt(m.lowerWickPct)+"%")
                 Text(m.context+" · RVOL "+(m.relativeVolume?.let{fmt(it)}?:"unknown"))
                 Text("Observed "+Instant.ofEpochMilli(row.detectedAtMs).atZone(ZoneId.of("Asia/Kolkata")).format(DateTimeFormatter.ofPattern("dd MMM HH:mm:ss"))+" IST")
+                Text("Quote reference "+Instant.ofEpochMilli(row.referenceAtMs).atZone(ZoneId.of("Asia/Kolkata")).format(DateTimeFormatter.ofPattern("HH:mm:ss"))+" IST · not a fresh execution quote")
                 Text("Research R:R 1.5:1 · not tick-rounded executable prices")
                 row.netPct?.let{Text("Sampled simulated net "+fmt(it)+"% (0.30% assumed costs)")}
             }}

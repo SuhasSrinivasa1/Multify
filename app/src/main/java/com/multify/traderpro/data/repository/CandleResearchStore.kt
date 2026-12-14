@@ -11,7 +11,7 @@ import java.time.Instant
 /** Bounded local journal. No network, no execution, no adaptive modification of rules. */
 internal class CandleResearchStore(context:Context){
     data class Row(val id:String,val symbol:String,val minutes:Int,val detectedAtMs:Long,
-        val match:P.Match,val status:String="WATCH_TRIGGER",val enteredAtMs:Long?=null,
+        val match:P.Match,val referenceAtMs:Long=detectedAtMs,val status:String="WATCH_TRIGGER",val enteredAtMs:Long?=null,
         val lastBarAtMs:Long=0L,val exitPrice:Double?=null,val netPct:Double?=null)
     data class Stat(val pattern:String,val minutes:Int,val events:Int,val target:Int,val stop:Int,
         val unresolved:Int,val meanNetPct:Double?)
@@ -46,7 +46,7 @@ internal class CandleResearchStore(context:Context){
                 }
                 var r=old
                 val end=r.detectedAtMs+60*60_000L
-                val first=(r.detectedAtMs/step+1)*step
+                val first=((r.detectedAtMs+step-1)/step)*step
                 val next=if(r.lastBarAtMs>0)r.lastBarAtMs+step else first
                 for(bar in session.filter{it.ts>=next&&it.ts+step<=end}){
                     val expected=if(r.lastBarAtMs>0)r.lastBarAtMs+step else first
@@ -79,7 +79,7 @@ internal class CandleResearchStore(context:Context){
             for(m in P.detect(bars,minutes,asOf,atr,ltp)){
                 val id=""+symbol+"|"+minutes+"|"+m.barAtMs+"|"+m.pattern
                 if(id in rows)continue
-                val row=Row(id,symbol,minutes,asOf,m)
+                val row=Row(id,symbol,minutes,now,m,referenceAtMs=asOf)
                 rows[id]=row;fresh+=row
             }
         }
