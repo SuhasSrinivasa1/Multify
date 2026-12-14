@@ -125,6 +125,7 @@ class TraderViewModel @Inject constructor(
         }
     }
 
+    internal suspend fun candleResearchSnapshot()=withContext(Dispatchers.IO){repository.candleResearchSnapshot()}
     internal suspend fun intelligenceReport()=withContext(Dispatchers.IO){intelligencePreview.report()}
     suspend fun dailyTopFiveSnapshot()=withContext(Dispatchers.IO){dailyTopFive.view()}
     suspend fun liveNewsSnapshot()=withContext(Dispatchers.IO){liveNews.snapshot()}

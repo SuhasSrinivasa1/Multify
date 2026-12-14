@@ -1145,11 +1145,19 @@ class TradingEngineService : Service() {
                                         )
                                     }
                             }
+                            scope.launch(Dispatchers.IO) {
+                                runCatching {
+                                    repository.evaluateCandleResearchAfterScan(startedAt, startedAt + elapsed)
+                                    notifyCandleResearch()
+                                }.onFailure { auditLogger.logAsync("CANDLE_RESEARCH","SCAN_RESEARCH_FAILED",
+                                    mapOf("type" to it.javaClass.simpleName)) }
+                            }
                             // Optional 5m research is never awaited and never grants order authority.
                             // The existing sampler refuses pending official sweeps, critical trades,
                             // cooldowns and low headroom; after-close replay handles skipped samples.
                             if (newlyPublishedIds.isNotEmpty()) scope.launch(Dispatchers.IO) {
                                 repository.sampleFixedFiveMinuteShadow(nextFixedShadowScanOrdinal())
+                                notifyCandleResearch()
                             }
                             // Discretionary Forecast research is not launched immediately
                             // after Fixed: broker capacity is reserved for the next sweep.
@@ -1267,6 +1275,28 @@ class TradingEngineService : Service() {
                     delay(ERROR_BACKOFF_MS)
                 }
             }
+        }
+    }
+
+    private fun notifyCandleResearch() {
+        val rows=repository.drainCandleResearchAlerts()
+        if(rows.isEmpty())return
+        val manager=getSystemService(NotificationManager::class.java)
+        val channel="candle_research_v1"
+        manager.createNotificationChannel(NotificationChannel(channel,"Candle strategy research",NotificationManager.IMPORTANCE_DEFAULT))
+        if(!manager.areNotificationsEnabled())return
+        // One grouped notification per side, not a notification storm per overlapping pattern.
+        for((side,group) in rows.groupBy{it.match.side}){
+            val direction=if(side==1)"LONG" else "SHORT"
+            val symbols=group.map{it.symbol}.distinct()
+            val message=group.distinctBy{it.symbol}.take(6).joinToString("\n"){
+                it.symbol+" · "+it.minutes+"m · "+it.match.pattern
+            }+if(symbols.size>6)"\n+"+(symbols.size-6)+" more; see Research" else ""
+            manager.notify(69000+side,NotificationCompat.Builder(this,channel)
+                .setSmallIcon(R.drawable.ic_stat_trader).setContentTitle("Candle research "+direction+" · "+symbols.joinToString().take(100))
+                .setContentText("Conditional trigger · research only · no order")
+                .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+                .setAutoCancel(true).build())
         }
     }
 

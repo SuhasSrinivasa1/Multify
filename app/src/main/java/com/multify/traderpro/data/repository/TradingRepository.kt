@@ -484,6 +484,20 @@ class TradingRepository @Inject constructor(
     private val fixedHistoricalDataMutex = Mutex()
     private val fixedFiveMinuteShadowMutex = Mutex()
     private val fixedFiveMinuteShadowJournal = FixedFiveMinuteShadowJournal(appContext)
+    private val candleResearchStore = CandleResearchStore(appContext)
+    internal fun candleResearchSnapshot() = candleResearchStore.snapshot()
+    internal fun drainCandleResearchAlerts() = candleResearchStore.drainAlerts(System.currentTimeMillis())
+    fun evaluateCandleResearchAfterScan(scanStartMs:Long,scanReadyMs:Long) {
+        val inputs=fixedShadowReferences.entries.mapNotNull { (symbol,ref) ->
+            if(ref.quoteCapturedAtMs !in scanStartMs..scanReadyMs) null else
+                CandleResearchStore.Input(symbol,15,ref.evaluation.features.candles,ref.quoteCapturedAtMs,
+                    ref.evaluation.features.atr14,ref.quote.lastPrice)
+        }
+        candleResearchStore.evaluate(inputs,System.currentTimeMillis())
+        auditLogger.logAsync("CANDLE_RESEARCH","SCAN_REUSED_COMPLETED_BARS",mapOf(
+            "detailed_symbols" to inputs.size,"interval_minutes" to 15,
+            "full_universe_ohlc_claim" to false,"extra_wire_requests" to 0,"can_authorize_trading" to false))
+    }
     private data class FixedShadowReference(
         val quote: QuotePayload,
         val evaluation: FixedStrategyEvaluation,
@@ -5952,6 +5966,12 @@ class TradingRepository @Inject constructor(
                     reference.quote, history, 5, asOfMs = reference.quoteCapturedAtMs),
                 includeEventPrior = false
             )
+            // Reuse the already requested 5m shadow history; no extra broker call.
+            if (!afterClose) runCatching {
+                candleResearchStore.evaluate(listOf(CandleResearchStore.Input(symbol,5,
+                    five.features.candles,reference.quoteCapturedAtMs,five.features.atr14,reference.quote.lastPrice)),
+                    System.currentTimeMillis())
+            }.onFailure { auditLogger.logAsync("CANDLE_RESEARCH","5M_REUSE_FAILED",mapOf("type" to it.javaClass.simpleName)) }
             val fifteen = reference.evaluation
             val targetPct = FixedForecastQualityPolicy.adaptiveTargetPct(
                 fixedSnapshotMultifyMfeAverage(ensureFixedEngineSnapshot()), emptyList()
@@ -14698,6 +14718,7 @@ class TradingRepository @Inject constructor(
                     ))
                 addText("fixed_market_pulse_research.json", fixedMarketPulseResearchStore.archive())
                 addText("fixed_fast_candidates.json", fixedFastCandidatePriceStore.archive())
+                add("candle_research_v1.json", candleResearchStore.snapshot())
                 add("fixed_5m_shadow_pairs.json", fixedFiveMinuteShadowJournal.all())
                 add("fixed_5m_shadow_comparison_summary.json", mapOf(
                     "source" to "READ_ONLY_SAME_ENTRY_SAMPLED_LTP",
