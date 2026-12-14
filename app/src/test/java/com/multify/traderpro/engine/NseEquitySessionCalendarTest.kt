@@ -12,14 +12,14 @@ class NseEquitySessionCalendarTest {
     private fun ist(date: String, time: String) =
         LocalDate.parse(date).atTime(LocalTime.parse(time)).atZone(india)
 
-    @Test fun startClockRunsNineAmOnWeekdaysButNotOtherSundays() {
-        val friday = ist("2026-11-06", "08:59")
+    @Test fun startClockRunsAt0845OnWeekdaysButNotOtherSundays() {
+        val friday = ist("2026-11-06", "08:44")
         assertTrue(NseEquitySessionCalendar.nextStartupAfter(friday) ==
-            ist("2026-11-06", "09:00"))
-        assertTrue(NseEquitySessionCalendar.nextStartupAfter(ist("2026-11-06", "09:00")) ==
+            ist("2026-11-06", "08:45"))
+        assertTrue(NseEquitySessionCalendar.nextStartupAfter(ist("2026-11-06", "08:45")) ==
             ist("2026-11-08", "14:00"))
         assertTrue(NseEquitySessionCalendar.nextStartupAfter(ist("2026-11-08", "14:00")) ==
-            ist("2026-11-09", "09:00"))
+            ist("2026-11-09", "08:45"))
         assertTrue(NseEquitySessionCalendar.startupAt(LocalDate.parse("2026-11-15")) == null)
         assertTrue(NseEquitySessionCalendar.startupAt(LocalDate.parse("2026-11-07")) == null)
         assertTrue(NseEquitySessionCalendar.startupAt(LocalDate.parse("2026-11-08")) ==
@@ -65,6 +65,16 @@ class NseEquitySessionCalendarTest {
         assertFalse(NseEquitySessionCalendar.isOpen(ist("2026-11-15", "14:20")))
         assertFalse(NseEquitySessionCalendar.isFixedScanWindow(ist("2026-11-15", "14:20")))
         assertFalse(NseEquitySessionCalendar.isOpen(ist("2026-11-07", "09:15")))
+    }
+
+    @Test fun readinessDoesNotOpenMarketOrWarmupEarlier() {
+        val early = ist("2026-12-15", "08:45")
+        assertTrue(NseEquitySessionCalendar.isPremarketReadinessWindow(early))
+        assertFalse(NseEquitySessionCalendar.isWarmupWindow(early))
+        assertFalse(NseEquitySessionCalendar.isFixedScanWindow(early))
+        assertFalse(NseEquitySessionCalendar.isFixedNewEntryWindow(early))
+        assertFalse(NseEquitySessionCalendar.isPremarketReadinessWindow(ist("2026-12-15", "08:44")))
+        assertFalse(NseEquitySessionCalendar.isPremarketReadinessWindow(ist("2026-12-19", "08:45")))
     }
 
     @Test fun originalWeekdayWindowIsPreserved() {

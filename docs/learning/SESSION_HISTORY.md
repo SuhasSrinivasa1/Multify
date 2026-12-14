@@ -1,0 +1,11 @@
+# Append-only session learning index
+Every uploaded export should receive a dated, deduplicated session note with source hash, version/commit, time coverage, evidence level, counts, matched horizons, API, protection, decisions, unresolved fields and references. Never publish raw private diagnostic exports, credentials, order identifiers, holdings or account details in this public repo. Keep private raw source separate. Distinguish prior analysis from independently reprocessed raw logs.
+| Date/scope | Evidence | Learning | Reference |
+|---|---|---|---|
+| Oct 30 v7.9.17 | Historical summary | Target-ever not first-touch; preserve source contract | BENCHMARKS.md |
+| Nov 20 v9.0.21–23 | Historical replay summary | Actual realized loss distinct from sampled returns | BENCHMARKS.md |
+| Nov 23 v9.0.39 | Historical source/log review | Single-permit Beta serialization worsened scan latency | HISTORICAL_ENGINEERING_LEARNINGS.md |
+| Nov 24–26 | Historical summaries | NSE 403 cooldown; database loss after reinstall; redundant polling; reset-aware repeat provenance | NO_REPEAT_REGISTER.md |
+| Dec 11 v9.0.69 | Archived replay | 172 scans; 3 rate limits; provisional WR challengers; no trades | benchmarks/v9.0.69-2026-12-11.json |
+| Dec 14 v9.0.78 | Owner supplied report, raw ZIP unavailable here | 109 scans, 10 rate limits; database populated; WR variants did not generalize | benchmarks/v9.0.78-2026-12-14-reported.md |
+See MASTER_LEARNINGS.md, SOURCE_INVENTORY.md and source-notes/ for earlier history. Index is not a claim all raw logs are available.

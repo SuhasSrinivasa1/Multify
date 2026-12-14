@@ -48,3 +48,6 @@ Actual v9.0.71 source is the exact archived reference. Three discrepancies need 
 3. Forecast: TradingRepository.kt forecastLiveUnlocked() returns true (line 3701), and execution code checks forecastAutoBuyEnabled/safety gates. Frozen does not mean disabled. Previous notes stating Forecast AutoBuy disabled are not proof of runtime settings. Keep the existing safety posture; explicit user review required before changing these routes.
 
 This is not a broker execution audit or certification. Existing P0–P3 acceptance and benchmark rules remain in force; source identity cannot prove real fills, runtime data quality or returns.
+
+## 2026-12-14 explicit TEST revision
+The original source manifest and v9.0.78 overlay remain pinned. For the owner-authorized v9.0.79 research TEST, verify.py additionally checks exact runtime source at a9ec5472e95d408721192d346d40c1cb89b173f1, against the five explicitly changed files (version identity, readiness-only calendar/worker, bounded event-specific shadow capture and independent chronology export in repository/service). No change to canonical Fixed locked region, 40 factors, entry/exit thresholds, or Beta read-only. Prior immutable baseline remains unchanged. New revision does not authorize live production promotion; build/device/broker and matched evidence gates remain mandatory.
