@@ -5776,7 +5776,7 @@ class TradingRepository @Inject constructor(
         // Passive copy of an already completed full-NSE sweep. Zero additional HTTP calls.
         // This does not change Fixed discovery rankings, publications, or execution.
         runCatching { equityEodResearch.captureFixedLivePulse(
-            current,sessionOpen,baselineReady
+            current,sessionOpen,baselineReady,sweep.completedAtMs
         ) }.onFailure { auditLogger.logAsync("LARGE_CAP_SHADOW","PULSE_CAPTURE_SKIPPED",mapOf(
             "type" to it.javaClass.simpleName, "fixed_selection_changed" to false
         )) }

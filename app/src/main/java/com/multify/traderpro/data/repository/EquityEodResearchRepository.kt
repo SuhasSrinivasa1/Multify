@@ -2,6 +2,11 @@ package com.multify.traderpro.data.repository
 
 import android.content.ContentValues
 import android.content.Context
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import com.multify.traderpro.R
 import android.net.Uri
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
@@ -12,6 +17,7 @@ import com.multify.traderpro.engine.AdaptiveLowCandidate
 import com.multify.traderpro.engine.LargeCapEquityObservation
 import com.multify.traderpro.engine.LargeCapEquityResearchPolicy
 import com.multify.traderpro.engine.NseEquitySessionCalendar
+import com.multify.traderpro.engine.SwingPullbackResearchPolicy
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
@@ -118,6 +124,7 @@ data class EquityResearchSnapshot(
     val lowDiscoveryReady6: Boolean = false,
     val entryEodCloses: Map<String, Double> = emptyMap(),
     val entryPulsePrices: Map<String, Double> = emptyMap(),
+    val swingEntryStates: Map<String,String> = emptyMap(),
     val sessionBars: Map<String,Map<String,com.multify.traderpro.engine.SectionDailyOutcomePolicy.Bar>> = emptyMap(),
     val sectionResults: List<com.multify.traderpro.engine.SectionDailyOutcomePolicy.Result> = emptyList()
 )
@@ -248,7 +255,10 @@ class EquityEodResearchRepository @Inject constructor(
         // Additive optional research table: old portable schema-v2 backups remain compatible.
         override fun onOpen(db: SQLiteDatabase) {
             super.onOpen(db)
-            if(!db.isReadOnly) SectionWatchJournal.create(db)
+            if(!db.isReadOnly) {
+                SectionWatchJournal.create(db)
+                SwingEntryAlertJournal.create(db)
+            }
         }
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
             // Preserve all existing 3M/6M history, membership and broker-independent
@@ -324,7 +334,7 @@ class EquityEodResearchRepository @Inject constructor(
     private val lock = Any()
     private val refreshMutex = Mutex()
 
-    private data class Pulse(val at:ZonedDateTime,val current:Map<String,Double>,val open:Map<String,Double>)
+    private data class Pulse(val at:ZonedDateTime,val current:Map<String,Double>,val open:Map<String,Double>,val completedAtMs:Long)
     // Bounded and non-blocking: no research database lock or preference serialization
     // may delay the Fixed discovery/Working Range evaluation path.
     private val pulseQueue=Channel<Pulse>(capacity=2)
@@ -1306,16 +1316,17 @@ class EquityEodResearchRepository @Inject constructor(
     fun captureFixedLivePulse(
         current: Map<String,Double>,
         open: Map<String,Double>,
-        completedSweep: Boolean
+        completedSweep: Boolean,
+        completedAtMs:Long = System.currentTimeMillis()
     ) {
-        val at = ZonedDateTime.now(INDIA)
+        val at = java.time.Instant.ofEpochMilli(completedAtMs).atZone(INDIA)
         if (!NseEquitySessionCalendar.isFixedScanWindow(at)) return
         if(!completedSweep) {
             if(com.multify.traderpro.engine.InstitutionalHistoryPolicy.slot(at)!=null)
                 audit.logAsync("INSTITUTIONAL_RESEARCH","HOURLY_SWEEP_NOT_QUALIFIED",mapOf("hour_ist" to at.hour,"reason" to "INCOMPLETE_OR_BASELINE_NOT_READY"))
             return
         }
-        if(pulseQueue.trySend(Pulse(at,current.toMap(),open.toMap())).isFailure) {
+        if(pulseQueue.trySend(Pulse(at,current.toMap(),open.toMap(),completedAtMs)).isFailure) {
             audit.logAsync("LARGE_CAP_SHADOW","PULSE_QUEUE_FULL",mapOf("hour_ist" to at.hour,"groww_api_calls" to 0,"fixed_selection_changed" to false))
         }
     }
@@ -1324,6 +1335,9 @@ class EquityEodResearchRepository @Inject constructor(
         val at=pulse.at
         val current=pulse.current
         val open=pulse.open
+        runCatching { evaluateSwingEntryAlerts(pulse) }.onFailure { err ->
+            audit.logAsync("SWING_ENTRY_ALERT","EVALUATION_FAILED",mapOf("type" to err.javaClass.simpleName,"groww_requests_added" to 0))
+        }
         // Reuse the full Groww sweep BEFORE the Large-cap-only filter.
         // No new requests, no extra Alpha/Beta capacity, no execution authority.
         runCatching {
@@ -1335,7 +1349,7 @@ class EquityEodResearchRepository @Inject constructor(
                 audit.logAsync("INSTITUTIONAL_RESEARCH","HOURLY_NO_TRACKED_DISCLOSURES",mapOf("hour_ist" to at.hour,"groww_api_calls_added" to 0))
         }
         if(prefs.getString("pulse_date","")==at.toLocalDate().toString() &&
-            at.toInstant().toEpochMilli()-prefs.getLong("pulse_at_ms",0L) in 0L until 300_000L) return
+            at.toInstant().toEpochMilli()-prefs.getLong("pulse_at_ms",0L) in 0L until 75_000L) return
         val memberSet = members().keys + amfiMarketCapDataset.labels.keys
         val live = current.filter { (symbol,price) ->
             symbol in memberSet && price.isFinite() && price > 0.0
@@ -1348,6 +1362,80 @@ class EquityEodResearchRepository @Inject constructor(
             .putString("pulse_prices",live.entries.joinToString("|") { "${it.key}~${it.value}" })
             .putString("pulse_open",opens.entries.joinToString("|") { "${it.key}~${it.value}" })
             .putLong("pulse_at_ms",at.toInstant().toEpochMilli()).apply()
+    }
+
+    private fun evaluateSwingEntryAlerts(pulse:Pulse) {
+        val setupDay=prefs.getString("swing_entry_setup_day","").orEmpty()
+        if(setupDay.isBlank())return
+        val sessionDay=pulse.at.toLocalDate()
+        val setupDate=runCatching{LocalDate.parse(setupDay)}.getOrNull()?:return
+        if(setupDate.isAfter(sessionDay)||setupDate.isBefore(sessionDay.minusDays(4)))return
+        val now=System.currentTimeMillis()
+        val result=synchronized(lock) {
+            SwingEntryAlertJournal.evaluate(db.writableDatabase,setupDay,pulse.completedAtMs,now,true,pulse.current)
+        }
+        audit.logAsync("SWING_ENTRY_ALERT","COMPLETED_SWEEP_EVALUATED",mapOf(
+            "setup_day" to setupDay,"sweep_completed_at_ms" to pulse.completedAtMs,
+            "eligible_setups" to result.setupCount,"matched_quotes" to result.quotesSeen,
+            "missing_symbol_quotes" to result.missingQuotes,"zone_observations" to result.zoneObservations,
+            "new_zone_entries" to result.newZoneEntries,"invalidated_below_ema20" to result.invalidated,
+            "stale_sweep" to result.stale,"new_alert_candidates" to result.alerts.size,
+            "sample_time_basis" to "FIXED_SWEEP_COMPLETION_CLIENT_TIME",
+            "exchange_tick_age_verified" to false,"groww_requests_added" to 0,
+            "fixed_strategy_changed" to false,"execution_authority" to false))
+        if(result.alerts.isEmpty())return
+        val manager=context.getSystemService(NotificationManager::class.java)
+        val channelId="swing_entry_zone_v1"
+        if(Build.VERSION.SDK_INT>=26)manager.createNotificationChannel(
+            NotificationChannel(channelId,"Swing entry-zone alerts",NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description="Research-only alert when a monitored swing stock returns to its EOD EMA20 pullback zone."
+            })
+        val channelDisabled=Build.VERSION.SDK_INT>=26&&manager.getNotificationChannel(channelId)?.importance==NotificationManager.IMPORTANCE_NONE
+        if(!manager.areNotificationsEnabled()||channelDisabled){
+            val last=prefs.getLong("swing_alert_permission_audit_ms",0L)
+            if(now-last>=15*60_000L){
+                prefs.edit().putLong("swing_alert_permission_audit_ms",now).apply()
+                audit.logAsync("SWING_ENTRY_ALERT","NOTIFICATION_PERMISSION_BLOCKED",mapOf(
+                    "app_notifications_enabled" to manager.areNotificationsEnabled(),
+                    "channel_disabled" to channelDisabled,"pending_alerts" to result.alerts.size,
+                    "alerts_marked_delivered" to false))
+            }
+            return
+        }
+        for(alert in result.alerts){
+            val fmt={v:Double->String.format(Locale.US,"%,.2f",v)}
+            val detail=buildString{
+                append("${alert.symbol}: observed ₹${fmt(alert.price)} inside ₹${fmt(alert.lower)}–₹${fmt(alert.upper)}.")
+                append("\nPreferred EOD reference: ₹${fmt(alert.preferred)}.")
+                append("\nSetup EOD: ${alert.setupDay}; sampled sweep completion: ${java.time.Instant.ofEpochMilli(alert.observedAtMs).atZone(INDIA)}.")
+                if(alert.distantPullback)append("\nPrior EOD close was more than 5% above EMA20; revalidate trend and momentum carefully.")
+                append("\nResearch alert only. This is a client-received full-sweep LTP, not a verified exchange tick. No 5m stabilization confirmation, target, stop or order is implied.")
+            }
+            val id=720_000+((alert.symbol.hashCode()*31+alert.setupDay.hashCode()) and 0x7fff)
+            try{
+                manager.notify(id,NotificationCompat.Builder(context,channelId)
+                    .setSmallIcon(R.drawable.ic_stat_trader)
+                    .setContentTitle("Swing entry zone reached · ${alert.symbol}")
+                    .setContentText("₹${fmt(alert.price)} inside ₹${fmt(alert.lower)}–₹${fmt(alert.upper)}")
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(detail))
+                    .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+                    .setAutoCancel(true).setOnlyAlertOnce(true)
+                    .setPriority(NotificationCompat.PRIORITY_DEFAULT).build())
+                val postedAt=System.currentTimeMillis()
+                val marked=synchronized(lock){SwingEntryAlertJournal.markAlertPosted(db.writableDatabase,alert,postedAt)}
+                audit.logAsync("SWING_ENTRY_ALERT","ENTRY_ZONE_NOTIFICATION_POSTED",mapOf(
+                    "symbol" to alert.symbol,"setup_day" to alert.setupDay,
+                    "sampled_price" to alert.price,"zone_lower" to alert.lower,"zone_upper" to alert.upper,
+                    "preferred_reference" to alert.preferred,"sweep_completed_at_ms" to alert.observedAtMs,
+                    "notification_post_requested" to true,"journal_marked" to marked,
+                    "exchange_tick_age_verified" to false,"groww_requests_added" to 0,
+                    "execution_authority" to false))
+            }catch(err:Exception){
+                audit.logAsync("SWING_ENTRY_ALERT","NOTIFICATION_POST_FAILED",mapOf(
+                    "symbol" to alert.symbol,"type" to err.javaClass.simpleName,
+                    "journal_marked_delivered" to false))
+            }
+        }
     }
 
     private fun members(): Map<String,String> = synchronized(lock) {
@@ -1730,6 +1818,13 @@ class EquityEodResearchRepository @Inject constructor(
                 comparisonBasis=if(broad)if(original)"LARGE_CAP_PEER_PROXY" else "CAP_PEER_PROXY" else "SECTOR_PEERS")
         }.sortedWith(compareByDescending<LargeCapEquityObservation> { it.swingResearch }
             .thenByDescending { it.intradayResearch }.thenByDescending { it.relativeFiveDayPct ?: -999.0 })
+        val swingSetups=result.filter{it.swingResearch}.mapNotNull{row->
+            SwingPullbackResearchPolicy.evaluate(row.close,row.ema20,row.ema50)?.let{zone->
+                SwingEntryAlertJournal.Setup(row.symbol,latest,zone.lower,zone.upper,zone.preferred,zone.distantPullback)
+            }
+        }
+        SwingEntryAlertJournal.upsertSetups(db.writableDatabase,latest,swingSetups)
+        prefs.edit().putString("swing_entry_setup_day",latest).apply()
         // Stock, Nifty and sector features use only data that existed as of the
         // observation. Index and sector returns remain null when EOD source is missing.
         val indexHistories=largeWatchStore.indexHistories(latest.ifBlank{"0000-01-01"})
@@ -1930,6 +2025,7 @@ class EquityEodResearchRepository @Inject constructor(
             buildList{while(c.moveToNext())add(c.getString(0))}
         }
         val sessionBars=closedDays.associateWith{SectionWatchJournal.bars(sql,it)}
-        built.copy(sessionBars=sessionBars,sectionResults=SectionWatchJournal.refresh(db.writableDatabase,closedDays.firstOrNull().orEmpty()))
+        built.copy(sessionBars=sessionBars,sectionResults=SectionWatchJournal.refresh(db.writableDatabase,closedDays.firstOrNull().orEmpty()),
+            swingEntryStates=SwingEntryAlertJournal.states(sql,latest))
     }
 }
