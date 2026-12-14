@@ -52,6 +52,10 @@ CANDLE_TEST_APPROVED = set(["app/build.gradle.kts","app/src/main/java/com/multif
 CANDLE_NEWS_REVISION = "a02ae90ea38e2f4d0b899696b72b9376a00c0c34"
 CANDLE_NEWS_APPROVED = set(["app/build.gradle.kts","app/src/main/java/com/multify/traderpro/engine/CandleResearchPolicy.kt","app/src/main/java/com/multify/traderpro/data/repository/CandleResearchStore.kt","app/src/main/java/com/multify/traderpro/ui/screens/CandleResearchScreen.kt","app/src/main/java/com/multify/traderpro/data/repository/LiveNewsIntelligence.kt","app/src/main/java/com/multify/traderpro/data/repository/ForecastNewsMonitor.kt","app/src/main/java/com/multify/traderpro/service/TradingEngineService.kt"])
 
+# Owner-authorized isolated swing entry alert TEST; prior snapshots remain immutable.
+SWING_ALERT_TEST_REVISION = "ec9095aa3d8652cff8dbdb0f95924d889db75d19"
+SWING_ALERT_TEST_APPROVED = set(["app/build.gradle.kts","app/src/main/java/com/multify/traderpro/engine/SwingEntryAlertPolicy.kt","app/src/main/java/com/multify/traderpro/data/repository/SwingEntryAlertJournal.kt","app/src/main/java/com/multify/traderpro/data/repository/EquityEodResearchRepository.kt","app/src/main/java/com/multify/traderpro/data/repository/TradingRepository.kt","app/src/main/java/com/multify/traderpro/ui/screens/EquityResearchScreens.kt"])
+
 def main():
     m = json.loads(MANIFEST.read_text(encoding="utf-8"))
     if (m["schema"] != "phayra-strategy-source-lock-v1" or
@@ -74,7 +78,10 @@ def main():
     news = tree(CANDLE_NEWS_REVISION)
     if {p for p, _ in differences(candle, news)} != CANDLE_NEWS_APPROVED:
         raise SystemExit("STRATEGY_LOCK_FAIL: candle/news TEST exceeds explicit paths")
-    delta = differences(news, tree("HEAD"))
+    swing_alert = tree(SWING_ALERT_TEST_REVISION)
+    if {p for p, _ in differences(news, swing_alert)} != SWING_ALERT_TEST_APPROVED:
+        raise SystemExit("STRATEGY_LOCK_FAIL: swing alert TEST exceeds explicit paths")
+    delta = differences(swing_alert, tree("HEAD"))
     dirty = {p.decode("utf-8") for p in git("diff", "--name-only", "-z", "HEAD").split(b"\0") if p}
     dirty |= {p.decode("utf-8") for p in git("ls-files", "--others", "--exclude-standard", "-z").split(b"\0") if p}
     delta.extend((p, "WORKTREE") for p in sorted(dirty) if in_scope(p))
@@ -82,7 +89,7 @@ def main():
         for path, reason in delta:
             print(reason, path, file=sys.stderr)
         raise SystemExit("STRATEGY_LOCK_FAIL: explicit owner approval and a new reviewed source lock required")
-    print("STRATEGY_LOCK_PASS:", len(news), "files match approved candle/news TEST", CANDLE_NEWS_REVISION, "candle overlay", CANDLE_TEST_REVISION, "performance overlay", PERFORMANCE_TEST_REVISION, "previous overlay", REVISION, "original baseline", BASELINE)
+    print("STRATEGY_LOCK_PASS:", len(swing_alert), "files match approved swing entry alert TEST", SWING_ALERT_TEST_REVISION, "candle/news overlay", CANDLE_NEWS_REVISION, "candle overlay", CANDLE_TEST_REVISION, "performance overlay", PERFORMANCE_TEST_REVISION, "previous overlay", REVISION, "original baseline", BASELINE)
 
 if __name__ == "__main__":
     main()
