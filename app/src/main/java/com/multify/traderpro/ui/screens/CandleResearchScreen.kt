@@ -18,6 +18,7 @@ import kotlinx.coroutines.delay
     var data by remember { mutableStateOf<CandleResearchStore.Snapshot?>(null) }
     var filter by remember { mutableStateOf("All") }
     var catalog by remember { mutableStateOf(false) }
+    var period by remember { mutableStateOf("All retained") }
     LaunchedEffect(Unit){while(true){data=vm.candleResearchSnapshot();delay(15_000L)}}
     fun fmt(x:Double)=String.format(Locale.US,"%.2f",x)
     val s=data
@@ -50,7 +51,14 @@ import kotlinx.coroutines.delay
                 row.netPct?.let{Text("Sampled simulated net "+fmt(it)+"% (0.30% assumed costs)")}
             }}
         }
-        item{Text("Learning evidence by pattern",style=MaterialTheme.typography.titleMedium);Text("Unresolved/ambiguous events are not losses. No automatic rule promotion.")}
-        items(s?.stats.orEmpty()){v->Text(v.pattern+" · "+v.minutes+"m · "+v.events+" setups · "+v.target+" target / "+v.stop+" stop / "+v.unresolved+" other · net "+(v.meanNetPct?.let{fmt(it)+"%"}?:"unavailable"))}
+        item{
+            Text("Learning evidence by pattern",style=MaterialTheme.typography.titleMedium)
+            Text("Automatically recomputed from retained observations. Unresolved/ambiguous events are not losses. No automatic rule promotion.")
+            Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                listOf("Today","Week","All retained").forEach{f->FilterChip(selected=period==f,onClick={period=f},label={Text(f)})}
+            }
+        }
+        val stats=when(period){"Today"->s?.todayStats;"Week"->s?.weekStats;else->s?.stats}
+        items(stats.orEmpty()){v->Text(v.pattern+" · "+v.minutes+"m · "+v.independentSessions+" sessions · "+v.events+" setups · "+v.target+" target / "+v.stop+" stop / "+v.unresolved+" other · resolved net "+(v.meanNetPct?.let{fmt(it)+"%"}?:"unavailable"))}
     }
 }

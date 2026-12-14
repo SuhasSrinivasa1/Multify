@@ -74,7 +74,7 @@ object CandleResearchPolicy {
     }
     fun detect(raw:List<FixedCandle>,minutes:Int,asOf:Long,atrInput:Double?,ltp:Double?):List<Match>{
         val bars=sessionBars(raw,minutes,asOf)
-        if(bars.size<5)return emptyList()
+        if(bars.isEmpty())return emptyList()
         val step=minutes*60_000L
         val tail=bars.takeLast(5)
         if(tail.zipWithNext().any{(x,y)->y.ts-x.ts!=step})return emptyList()
@@ -88,9 +88,15 @@ object CandleResearchPolicy {
         val result=mutableListOf<Match>()
         for(side in listOf(1,-1)){
             fun b(x:FixedCandle)=if(side==1)B(x.open,x.high,x.low,x.close)else B(-x.open,-x.low,-x.high,-x.close)
-            val (a,p,q,r,s)=tail.map{b(it)}
-            val trendDown=p.c<a.c&&q.c<=p.c
-            val trendUp=p.c>a.c&&q.c>=p.c
+            val observed=tail.map{b(it)}
+            val count=observed.size
+            val s=observed.last()
+            val r=observed.getOrNull(count-2)?:s
+            val q=observed.getOrNull(count-3)?:s
+            val p=observed.getOrNull(count-4)?:s
+            val a=observed.getOrNull(count-5)?:s
+            val trendDown=count>=5&&p.c<a.c&&q.c<=p.c
+            val trendUp=count>=5&&p.c>a.c&&q.c>=p.c
             val near=if(side==1)support?.let{abs(last.low-it)<=atr*.6}==true
                      else resistance?.let{abs(last.high-it)<=atr*.6}==true
             val bodyWick=s.r>0&&s.body<=s.r*.35&&s.down>=2*s.body&&s.up<=s.r*.15
@@ -125,7 +131,8 @@ object CandleResearchPolicy {
             )
             // Three-line strike reverses the orientation of the final bar; report
             // as a continuation hypothesis, not a claim of textbook parity.
-            for(i in flags.indices)if(flags[i]){
+            val needed=listOf(5,5,5,1,5,2,2,2,2,5,2,2,3,3,3,3,3,5,3,2,3,3,5,4,2)
+            for(i in flags.indices)if(count>=needed[i]&&flags[i]){
                 val pattern=if(side==1)catalog[i].bull else catalog[i].bear
                 val buffer=maxOf(atr*.05,last.close*.0002)
                 val entry=if(side==1)last.high+buffer else last.low-buffer

@@ -21,3 +21,5 @@ WR-5M-20261211,Timeframe,one_5m_15m_pair,1,1,0,0,0,1,,0.30,INSUFFICIENT_DATA,no 
 INT-PREVIEW-20261211,Intelligence,one_position_sampled_portfolio_and_correlated_evidence,0,0,0,0,0,0,,0.30,SHADOW_ONLY,preview pending independent data,No new market observations or production change
 FIXED_POST_SELECTION_5M_V1,Timeframe,event_matched_5m_after_selection,0,0,0,0,0,0,,0.30,SHADOW_ONLY,nonblocking test only,Existing sampling governor retained; missing data not failure
 CANDLE_RESEARCH_V1,CandleResearch,50_directional_geometric_hypotheses,0,0,0,0,0,0,,0.30,SHADOW_ONLY,no automatic promotion,Existing detailed 15m and sampled 5m only
+CANDLE_RESEARCH_V1_OPENING,Timeframe,actual_required_completed_bar_count,0,0,0,0,0,0,,0.30,SHADOW_ONLY,opening and weekly scorecards pending live evidence,no change to Fixed
+NEWS_DELIVERY_V9081,News,feed_and_delivery_diagnostics,0,0,0,0,0,0,,0.30,SHADOW_ONLY,diagnose not assume cause,no extra Groww traffic or trading authority

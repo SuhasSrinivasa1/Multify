@@ -15,6 +15,12 @@ class CandleResearchPolicyTest {
         assertEquals(4,CandleResearchPolicy.sessionBars(rows,5,start+1499999).size)
         assertTrue(CandleResearchPolicy.detect(rows.filterIndexed{i,_->i!=2},5,start+1500000,2.0,101.0).isEmpty())
     }
+    @Test fun earlyTwoBarSetupDoesNotWaitForFiveBars(){
+        val rows=listOf(bar(0,100.0,101.0,98.0,99.0),bar(1,98.5,102.0,98.0,101.5))
+        val found=CandleResearchPolicy.detect(rows,5,start+600000,2.0,101.5)
+        assertTrue(found.any{it.pattern=="Bullish engulfing"})
+        assertTrue(found.none{it.pattern=="Rising three methods"||it.pattern=="Three white soldiers"})
+    }
     @Test fun detectsBullishEngulfingWithProspectiveTrigger(){
         val rows=listOf(bar(0,103.0,104.0,101.0,102.0),bar(1,102.0,103.0,100.0,101.0),
             bar(2,101.0,102.0,99.0,100.0),bar(3,100.0,101.0,98.0,99.0),bar(4,98.5,102.0,98.0,101.5))

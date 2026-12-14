@@ -321,8 +321,11 @@ class TradingEngineService : Service() {
             while(isActive) {
                 try { liveNews.cycle() } catch(e:CancellationException) { throw e }
                 catch(e:Exception) { auditLogger.logAsync("LIVE_NEWS","CYCLE_FAILED",mapOf("type" to e.javaClass.simpleName)) }
-                val open=com.multify.traderpro.engine.NseEquitySessionCalendar.isOpen(ZonedDateTime.now(ZoneId.of("Asia/Kolkata")))
-                delay(if(open)60_000L else 15*60_000L)
+                val now=ZonedDateTime.now(ZoneId.of("Asia/Kolkata"))
+                val calendar=com.multify.traderpro.engine.NseEquitySessionCalendar
+                val nearOpen=calendar.isPremarketReadinessWindow(now)||calendar.isWarmupWindow(now)
+                val open=calendar.isOpen(now)
+                delay(if(open||nearOpen)60_000L else 15*60_000L)
             }
         }
     }

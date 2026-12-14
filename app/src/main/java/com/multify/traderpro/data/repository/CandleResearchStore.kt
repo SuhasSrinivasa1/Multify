@@ -14,9 +14,9 @@ internal class CandleResearchStore(context:Context){
         val match:P.Match,val referenceAtMs:Long=detectedAtMs,val status:String="WATCH_TRIGGER",val enteredAtMs:Long?=null,
         val lastBarAtMs:Long=0L,val exitPrice:Double?=null,val netPct:Double?=null)
     data class Stat(val pattern:String,val minutes:Int,val events:Int,val target:Int,val stop:Int,
-        val unresolved:Int,val meanNetPct:Double?)
+        val unresolved:Int,val meanNetPct:Double?,val independentSessions:Int)
     data class Snapshot(val rows:List<Row>,val stats:List<Stat>,val evaluatedSymbols:Int,
-        val lastEvaluatedAtMs:Long,val catalog:List<P.Spec>)
+        val lastEvaluatedAtMs:Long,val catalog:List<P.Spec>,val todayStats:List<Stat>,val weekStats:List<Stat>)
     private data class State(val rows:List<Row> = emptyList(),val evaluatedSymbols:Int=0,val lastEvaluatedAtMs:Long=0L)
     private val file=AtomicFile(File(context.filesDir,"candle_research_v1.json"))
     private val gson=Gson()
@@ -95,11 +95,15 @@ internal class CandleResearchStore(context:Context){
     }
     @Synchronized fun snapshot():Snapshot{
         val s=load()
-        val stats=s.rows.groupBy{it.match.pattern to it.minutes}.map{(key,v)->
+        fun day(row:Row)=Instant.ofEpochMilli(row.detectedAtMs).atZone(P.india).toLocalDate()
+        fun stats(rows:List<Row>)=rows.groupBy{it.match.pattern to it.minutes}.map{(key,v)->
             val closed=v.mapNotNull{it.netPct}
             Stat(key.first,key.second,v.size,v.count{it.status=="TARGET_FIRST"},v.count{it.status=="STOP_FIRST"},
-                v.count{it.netPct==null},closed.takeIf{it.isNotEmpty()}?.average())
+                v.count{it.netPct==null},closed.takeIf{it.isNotEmpty()}?.average(),v.map{day(it)}.distinct().size)
         }.sortedByDescending{it.events}
-        return Snapshot(s.rows,s.stats,s.evaluatedSymbols,s.lastEvaluatedAtMs,P.catalog)
+        val today=java.time.LocalDate.now(P.india)
+        val weekStart=today.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))
+        return Snapshot(s.rows,stats(s.rows),s.evaluatedSymbols,s.lastEvaluatedAtMs,P.catalog,
+            stats(s.rows.filter{day(it)==today}),stats(s.rows.filter{day(it) in weekStart..today}))
     }
 }

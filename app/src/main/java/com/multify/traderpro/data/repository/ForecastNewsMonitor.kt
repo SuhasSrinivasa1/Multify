@@ -57,6 +57,9 @@ class ForecastNewsMonitor @Inject constructor(
         }
         val recentBySymbol=journal.recent(5000).filter{it.symbol.isNotBlank()&&now-it.firstSeenAtMs in 0L..24*60*60_000L}
             .groupBy{it.symbol}.mapValues{it.value.toMutableList()}.toMutableMap()
+        var cooldownSkipped=0
+        var successfulFeeds=0
+        var emptyFeeds=0
         var deferred=0
         var examined = 0
         var newlyStored = 0
@@ -73,10 +76,12 @@ class ForecastNewsMonitor @Inject constructor(
         var oldestPublishedAtMs = Long.MAX_VALUE
         for (feed in RSS_FEEDS) {
             val until = prefs.getLong("feed_until_" + feed.first, 0L)
-            if (now < until) { statuses = statuses + (feed.first to "COOLDOWN"); continue }
+            if (now < until) { cooldownSkipped++; statuses = statuses + (feed.first to "COOLDOWN"); continue }
             try {
                 val entries = fetchRss(feed.second)
-                statuses = statuses + (feed.first to (if (entries.isEmpty()) "EMPTY_OR_UNAVAILABLE" else entries.size.toString() + " items"))
+                successfulFeeds++
+                if(entries.isEmpty())emptyFeeds++
+                statuses = statuses + (feed.first to (if (entries.isEmpty()) "HTTP OK / NO PARSED ITEMS" else entries.size.toString() + " items"))
                 examined += entries.size
                 val processingStart=android.os.SystemClock.elapsedRealtime()
                 var newInFeed=0
@@ -180,6 +185,8 @@ class ForecastNewsMonitor @Inject constructor(
         }
         audit.logAsync("FORECAST_NEWS", "POLL_PROFILE", mapOf("items_examined" to examined,
             "new_events" to newlyStored, "source_failures" to failures,
+            "sources_successful" to successfulFeeds,"sources_empty_parsed" to emptyFeeds,
+            "sources_cooldown_skipped" to cooldownSkipped,"feed_statuses" to statuses,
             "bounded_feed_passes_deferred" to deferred, "indexed_catalog" to true,
             "catalog_size" to companyByName.size, "poll_started_at_ms" to now,
             "symbol_resolution_policy" to "ANCHORED_UNAMBIGUOUS_CORPORATE_NAME",
