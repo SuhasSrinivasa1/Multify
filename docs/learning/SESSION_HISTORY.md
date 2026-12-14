@@ -15,3 +15,5 @@ Dec 14 news observation: user received no directional notifications; raw news te
 Dec 14 v9.0.82 swing entry-zone alert: implemented a once-per-EOD-setup alert on first qualified completed Fixed-sweep LTP inside existing EMA20 pullback range; no extra Groww requests; below EMA20 invalidates; notification permission and duplicates audited. Existing EOD swing ledger is not an actual alert-price outcome. No baseline hit rate established; see benchmarks/swing-entry-alert-v1.md.
 
 v9.0.82 CI follow-up: permanent learning gate required the eight standard change-note sections; swing entry alert note was expanded to match. Initial Android run is validating regression tests; final branch head includes subsequent journal concurrency and cache-cadence hardening.
+
+v9.0.82 Android CI completed successfully on source-equivalent runtime commit d926d9a: 705 Android unit tests passed, package identity/version and APK signature verification passed, artifact 16782029374 uploaded. Later branch-head changes were documentation/governance-only; source lock remained pinned to runtime overlay ac16b2a. Device notification delivery and real-session behavior remain unverified.
