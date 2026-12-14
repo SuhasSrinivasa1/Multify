@@ -9,3 +9,5 @@ Every uploaded export should receive a dated, deduplicated session note with sou
 | Dec 11 v9.0.69 | Archived replay | 172 scans; 3 rate limits; provisional WR challengers; no trades | benchmarks/v9.0.69-2026-12-11.json |
 | Dec 14 v9.0.78 | Owner supplied report, raw ZIP unavailable here | 109 scans, 10 rate limits; database populated; WR variants did not generalize | benchmarks/v9.0.78-2026-12-14-reported.md |
 See MASTER_LEARNINGS.md, SOURCE_INVENTORY.md and source-notes/ for earlier history. Index is not a claim all raw logs are available.
+
+Dec 14 news observation: user received no directional notifications; raw news telemetry unavailable. See benchmarks/v9.0.81-candle-news.md. v9.0.80 build failed; v9.0.81 fixes compile and adds opening and news diagnostics. No new live evidence.
