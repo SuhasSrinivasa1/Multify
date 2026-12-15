@@ -3,7 +3,6 @@ package com.multify.traderpro.data.repository
 import android.content.Context
 import android.util.AtomicFile
 import com.google.gson.Gson
-import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.io.File
 import java.security.MessageDigest
