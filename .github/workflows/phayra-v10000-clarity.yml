@@ -1,0 +1,101 @@
+name: Phayra v10.0.0 Clarity TEST
+on:
+  push:
+    branches: [v10000-clarity-independent-intelligence-20261215]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify reviewed UI delta and untouched Settings
+        run: |
+          python - <<'PY'
+          import pathlib, subprocess
+          base="cd41c45af48376cc0a36984f24f15cb481b72d73"
+          prefix="app/src/main/java/com/multify/traderpro/ui/screens/"
+          expected={"app/build.gradle.kts"} | {prefix+x for x in ("FixedLiteApp.kt","InstitutionalResearchScreen.kt","PortfolioIntelligenceScreen.kt","CandleResearchScreen.kt","EquityResearchScreens.kt","DailyTopFiveScreen.kt")}
+          actual=set(subprocess.check_output(["git","diff","--name-only",base,"HEAD","--","app/src/main","app/build.gradle.kts","backend/app","tools"],text=True).splitlines())
+          assert actual==expected,(actual-expected,expected-actual)
+          p=prefix+"FixedLiteApp.kt"
+          before=subprocess.check_output(["git","show",base+":"+p]).split(b"internal fun LiteSettingsScreen(",1)[1]
+          after=pathlib.Path(p).read_bytes().split(b"internal fun LiteSettingsScreen(",1)[1]
+          assert before==after, "Settings source changed"
+          institutional=pathlib.Path(prefix+"InstitutionalResearchScreen.kt").read_text()
+          assert "limit=10" in institutional and "rows.take(5)" in institutional
+          fixed=pathlib.Path(p).read_text()
+          assert "FixedBuyAvailabilityPolicy.canBuy" in fixed and "historyRecommendations" in fixed
+          print("UI-only overlay; Settings function and all engine/repository/policy sources unchanged")
+          PY
+      - name: Verify exact strategy source lock before build
+        run: python3 docs/learning/strategy-lock/verify.py
+      - name: Verify permanent governance before build
+        run: python3 -B docs/learning/governance/verify.py
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Android SDK and AMFI test asset
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          python -m pip install openpyxl==3.1.5
+          python tools/fetch_amfi_market_cap.py --output app/src/main/assets/amfi_market_cap_categories.csv --metadata build/amfi-market-cap-source.txt
+      - name: Android regression suite
+        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - name: Verify test results
+        run: |
+          python - <<'PY'
+          import glob,xml.etree.ElementTree as ET
+          rows=[ET.parse(p).getroot() for p in glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml")]
+          assert rows
+          assert sum(int(x.attrib.get("failures",0))+int(x.attrib.get("errors",0)) for x in rows)==0
+          for name in (
+            "DailyTopFivePolicyTest","WorkingRangeP3ShadowPolicyTest","WorkingRangeP3OutcomePolicyTest",
+            "IntelligencePreviewPolicyTest","NseEquitySessionCalendarTest","FixedSteppedTrailingReplayRegressionTest",
+            "CandleResearchPolicyTest","CandleMarketDiscoveryPolicyTest","CandleHistoryPolicyTest",
+            "WorkingRangeEvidenceGateTest","ManualMisTargetPolicyTest","ManualShortIntradayPolicyTest","MisIntradayLongPolicyTest","SwingEntryAlertPolicyTest",
+            "PublicationOutcomeEvidencePolicyTest","CandleOutcomeAccountingPolicyTest",
+            "ResearchLtpBatchJournalTest","NewsStructuredFilingTest"
+          ):
+              assert any(name in x.attrib.get("name","") for x in rows),name
+          print("Android tests passed",sum(int(x.attrib.get("tests",0)) for x in rows))
+          PY
+      - name: Verify APK identity and signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/daily-delivery
+          apk="app/build/outputs/apk/debug/app-debug.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk" > build/daily-delivery/signer.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" > build/daily-delivery/package.txt
+          grep -F "name='com.multify.traderpro.vivoy73final.v10000clarity'" build/daily-delivery/package.txt
+          grep -F "versionCode='10000'" build/daily-delivery/package.txt
+          grep -F "versionName='10.0.0-clarity-TEST-debug'" build/daily-delivery/package.txt
+          cp "$apk" build/daily-delivery/Phayra-v10.0.0-Clarity-TEST.apk
+          (cd build/daily-delivery && sha256sum Phayra-v10.0.0-Clarity-TEST.apk > SHA256.txt)
+          cp docs/learning/changes/2026-12-15-candle-history-benchmarks-v9086.md build/daily-delivery/
+          cp docs/learning/benchmarks/v9.0.86-history-benchmarks.md build/daily-delivery/
+          cp docs/learning/changes/CANDLE_STRATEGY_LEDGER.md build/daily-delivery/
+          cp docs/learning/changes/2026-12-15-manual-mis-target-060.md build/daily-delivery/
+          cp docs/learning/changes/2026-12-15-portfolio-display-clarity.md build/daily-delivery/
+          cp docs/learning/changes/2026-12-15-v9087-manual-trade-delivery.md build/daily-delivery/
+          cp docs/learning/changes/2026-12-15-v10000-clarity.md build/daily-delivery/
+          printf '%s\n' 'Separate TEST package. Back up existing data. Never run two authenticated trading engines. Keep AutoBuy OFF during acceptance. Manual trade can place real orders if explicitly authorized. The 0.60% target is app-managed, not a resting broker OCO or guaranteed net profit. Verify existing positions and SL-M orders in Groww before switching packages. Candle research remains non-executing. Device and broker acceptance remain open.' > build/daily-delivery/INSTALLATION-WARNING.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Phayra-v10.0.0-Clarity-TEST
+          path: build/daily-delivery/
+          if-no-files-found: error
+          retention-days: 14
