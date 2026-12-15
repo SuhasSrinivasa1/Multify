@@ -227,3 +227,6 @@ The version-by-version details are consolidated in HISTORICAL_ENGINEERING_LEARNI
 
 ## Dec 15 evidence correction and v9.0.83
 Raw v9.0.81 morning archive reprocessed against actual publication provenance; 0 full-target post-publication observations in 8 events, one +0.50/+0.55, 7 with samples, zero 60m matched. Legacy scan-start anchor was invalid for publication outcomes. See [partial-session benchmark](benchmarks/v9.0.81-2026-12-15-partial.md) and [no-repeat register](NO_REPEAT_REGISTER.md). No strategy threshold promoted. Preserve v9.0.82 swing alerts and add candle after-cost/censoring accounting and restore. Actual device, broker and latency evidence remain required.
+
+## Dec15 Working Range timing and alert eligibility
+See benchmarks/working-range-2026-12-14-15-review.md. TAC no offer at confirmation, EPIGRAL tracker missed sampled stop. Both used same completed 15m bar twice. Preserve P3 path and matched independent-day validation; notification research-only, no execution change. Fixed notification dispatch itself was sub-second after order path; earlier research detection is not proven actionable lead.

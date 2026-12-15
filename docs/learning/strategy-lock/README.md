@@ -63,3 +63,6 @@ User-authorized, isolated research feature: exact EOD-derived EMA20 zone and fre
 
 ## v9.0.83 evidence reliability TEST
 Exact runtime revision 5216980bc016612969785e590ff9f9e0cdf78f45, v9.0.82 parent. All earlier locks retained; canonical Fixed source region byte-identical. Diagnostic publication-time, candle net accounting and recovery warnings; existing swing alert preserved. No new strategy or order authority.
+
+## v9.0.84 range alert TEST
+Pinned runtime ad4c32e2ead8077a0c89bb6fae3aee90dfd7c5f1; all prior locks retained. Research-only alert, evidence/UI diagnostics; no Fixed or Working Range selection, confirmation, order or exit change.

@@ -27,3 +27,4 @@ version,session_or_scope,metric,denominator,value,unit,evidence_level,reference
 9.0.81,2026-12-15 partial,postpublication_target_observed,8,0,events,sampled_partial_not_mature,../benchmarks/v9.0.81-2026-12-15-partial.md
 9.0.81,2026-12-15 partial,candle_resolved,18,0,events,observed,../benchmarks/v9.0.81-2026-12-15-partial.md
 9.0.83,2026-12-15,live_accuracy,,,pct,not_established,../changes/2026-12-15-evidence-reliability.md
+9.0.84,2026-12-15,range_alert_live_accuracy,,,pct,not_established,../changes/2026-12-15-range-alert-research.md
