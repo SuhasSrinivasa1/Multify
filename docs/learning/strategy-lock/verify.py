@@ -64,6 +64,19 @@ EVIDENCE_TEST_APPROVED = set(["app/build.gradle.kts","app/src/main/java/com/mult
 RELIABILITY_TEST_REVISION = "71bcfe5f1ddbdcb78d69606a52c8695700dea22c"
 RELIABILITY_TEST_APPROVED = set(["app/build.gradle.kts","app/src/main/java/com/multify/traderpro/data/network/ResearchLtpBatchJournal.kt","app/src/main/java/com/multify/traderpro/data/network/GrowwHotDataCacheInterceptor.kt","app/src/main/java/com/multify/traderpro/data/repository/TradingRepository.kt","app/src/main/java/com/multify/traderpro/data/repository/CandleResearchStore.kt","app/src/main/java/com/multify/traderpro/service/TradingEngineService.kt","app/src/main/java/com/multify/traderpro/data/repository/EquityEodResearchRepository.kt","app/src/main/java/com/multify/traderpro/data/repository/ForecastNewsSymbolResolutionPolicy.kt","app/src/main/java/com/multify/traderpro/data/repository/ForecastNewsMonitor.kt","app/src/main/java/com/multify/traderpro/data/network/BrokerWireAuditInterceptor.kt"])
 
+# Explicit owner-authorized v9.0.85 independent Candle Intelligence TEST.
+CANDLE_INDEPENDENCE_REVISION = "cf0935adaabd7289c7472fcf8f5fa6fca7db6d29"
+CANDLE_INDEPENDENCE_APPROVED = set([
+    "app/build.gradle.kts",
+    "app/src/main/java/com/multify/traderpro/engine/CandleMarketDiscoveryPolicy.kt",
+    "app/src/main/java/com/multify/traderpro/data/repository/CandleMarketDiscoveryStore.kt",
+    "app/src/main/java/com/multify/traderpro/engine/CandleResearchPolicy.kt",
+    "app/src/main/java/com/multify/traderpro/data/repository/CandleResearchStore.kt",
+    "app/src/main/java/com/multify/traderpro/data/repository/TradingRepository.kt",
+    "app/src/main/java/com/multify/traderpro/service/TradingEngineService.kt",
+    "app/src/main/java/com/multify/traderpro/ui/screens/CandleResearchScreen.kt"
+])
+
 def main():
     m = json.loads(MANIFEST.read_text(encoding="utf-8"))
     if (m["schema"] != "phayra-strategy-source-lock-v1" or
