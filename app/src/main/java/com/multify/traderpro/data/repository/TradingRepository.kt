@@ -501,6 +501,32 @@ class TradingRepository @Inject constructor(
     private val candleResearchStore = CandleResearchStore(appContext)
     private val candleMarketDiscoveryStore = CandleMarketDiscoveryStore(appContext)
     private val candleHistoryCache = CandleHistoryCache(appContext)
+    private var independentRangeLastSweep = 0L
+    // Independent read-only research on already-paid snapshots and local candles.
+    private fun observeIndependentRangeShadow(marketAt:Long,prices:Map<String,Double>,opens:Map<String,Double>,universe:Set<String>){
+        if(marketAt<=independentRangeLastSweep)return
+        independentRangeLastSweep=marketAt
+        val policy=com.multify.traderpro.engine.IndependentRangeShadowPolicy
+        val ranked=policy.rank(prices,opens,universe)
+        val cached=candleHistoryCache.cachedSymbols()
+        val selected=(ranked.take(policy.MAX_CANDIDATES)+
+            ranked.filter{it.symbol in cached}.take(policy.MAX_CANDIDATES)).distinctBy{it.symbol}
+        for(candidate in selected){
+            val row=policy.evaluate(candidate,candleHistoryCache.read(candidate.symbol),marketAt)
+            auditLogger.logAsync("WORKING_RANGE_INDEPENDENT_SHADOW","CANDIDATE_EVALUATED",mapOf(
+                "policy" to policy.VERSION,"symbol" to candidate.symbol,"price" to candidate.price,
+                "open_move_pct" to candidate.movePct,"sweep_at_ms" to marketAt,"bars" to row.bars,
+                "state" to row.reason,"reasons" to row.decision?.reasons,
+                "target_requirement_atr" to row.decision?.targetRequirementAtr,
+                "vwap_extension_atr" to row.decision?.vwapExtensionAtr,
+                "fixed_rank_used" to false,"order_authority" to false,"extra_groww_calls" to 0))
+        }
+        auditLogger.logAsync("WORKING_RANGE_INDEPENDENT_SHADOW","SWEEP_COHORT",mapOf(
+            "policy" to policy.VERSION,"sweep_at_ms" to marketAt,"universe" to universe.size,
+            "positive_ranked" to ranked.size,"cache_symbols" to cached.size,
+            "ranked_with_cache" to ranked.count{it.symbol in cached},"sampled" to selected.size,
+            "selection" to "TOP_8_OPEN_MOVE_PLUS_TOP_8_CACHE_AVAILABLE","execution_authority" to false))
+    }
     internal fun candleResearchSnapshot() = candleResearchStore.snapshot().copy(
         cachedSymbols=candleHistoryCache.coveredSymbols(),universeSymbols=nseSymbols.symbols().distinct().size)
     internal fun drainCandleResearchAlerts() = candleResearchStore.drainAlerts(System.currentTimeMillis())
@@ -544,6 +570,7 @@ class TradingRepository @Inject constructor(
                 "fixed_due_in_ms" to millisUntilNextFixedScan(),"managed_holdings" to MarketDataPriorityAdmissionPolicy.hasManagedHoldings))
             return false
         }
+        observeIndependentRangeShadow(market.updatedAtMs,market.previousLtps,market.sessionOpenLtps,nseSymbols.symbols().toSet())
         val selection=candleMarketDiscoveryStore.select(today,market.previousLtps,
             market.sessionOpenLtps,market.updatedAtMs,nseSymbols.symbols().toSet())?:return false
         val candidate=selection.candidate
@@ -14522,6 +14549,13 @@ class TradingRepository @Inject constructor(
             ).filterValues { it != null }.mapValues { it.value!! },
             entries["research_backup_manifest.json"]
         )
+        restoreStage = "Portable historical Daily Top Five"
+        val restoredDailyTopFive=entries["daily_top_five_portable_v1.json"]?.let{
+            DailyTopFivePortableBackup.restore(appContext,it)
+        }?:0
+        auditLogger.logAsync("MIGRATION","DAILY_TOP_FIVE_HISTORY_RESTORED",mapOf(
+            "files" to restoredDailyTopFive,"archive_present" to entries.containsKey("daily_top_five_portable_v1.json"),
+            "active_capture_restored" to false,"broker_state_restored" to false))
         val restoredWorkingRangeStats = entries["working_range_recommendations_v9021.json"]?.let {
             workingRangeRecommendationStore.restorePortableStatsFromExport(it)
         } ?: 0
@@ -15141,6 +15175,7 @@ class TradingRepository @Inject constructor(
                     "latest_decisions" to shadowPrefs.getString("latest_decisions",""),
                     "restoring_this_file_does_not_activate_trading" to true))
                 if (includeResearchBackup) {
+                    addText("daily_top_five_portable_v1.json",DailyTopFivePortableBackup.export(appContext))
                     val portableResearchBackup = equityEodResearch.exportPortableResearchBackup()
                     portableResearchBackup.databaseEntries.forEach { (name, bytes) ->
                         addBytes("research_db/" + name, bytes)
@@ -15980,6 +16015,7 @@ class TradingRepository @Inject constructor(
             "forecast_univest_same_day.jsonl",
             "research_outcome_chronology.jsonl",
             "candle_research_v1.json",
+            "daily_top_five_portable_v1.json",
             "decision_evidence.jsonl",
             "system_audit.jsonl",
             "research_backup_manifest.json",
