@@ -41,8 +41,13 @@ internal object IndependentRangeShadowPolicy {
             return values.drop(1).fold(values.first()){e,v->alpha*v+(1-alpha)*e}
         }
         fun macd(values:List<Double>):Double {
-            val series=(26..values.size).map{n->ema(values.take(n),12)-ema(values.take(n),26)}
-            return series.last()-ema(series,9)
+            var fast=values.first();var slow=fast;var signal=0.0;var diff=0.0
+            for(i in values.indices){
+                if(i>0){fast+=(values[i]-fast)*2/13;slow+=(values[i]-slow)*2/27}
+                diff=fast-slow
+                if(i==25)signal=diff else if(i>25)signal+=(diff-signal)*2/10
+            }
+            return diff-signal
         }
         val atr=bars.zipWithNext().takeLast(14).map{(p,b)->
             maxOf(b.high-b.low,abs(b.high-p.close),abs(b.low-p.close))}.average()
