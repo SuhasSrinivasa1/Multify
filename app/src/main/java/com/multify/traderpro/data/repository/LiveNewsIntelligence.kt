@@ -39,6 +39,7 @@ class LiveNewsIntelligence @Inject constructor(
             val now=ZonedDateTime.now(india)
             if(NseEquitySessionCalendar.isOpen(now)){
                 observeSweep(now)
+                observeDirectBatches(now)
                 alertFresh(now)
             }
         }
@@ -58,6 +59,9 @@ class LiveNewsIntelligence @Inject constructor(
             "positive" to recent.count{it.liveNews?.sentiment=="POSITIVE"},
             "negative" to recent.count{it.liveNews?.sentiment=="NEGATIVE"},
             "unresolved_symbol" to recent.count{it.symbol.isBlank()},
+            "bse_code_only" to recent.count{it.symbol.startsWith("BSE:")},
+            "direct_baseline" to recent.count{it.liveNews?.directBaseline!=null},
+            "direct_60m_matured" to recent.count{it.liveNews?.directOutcome60Pct!=null},
             "already_posted" to recent.count{it.liveNews?.alertedAtMs!=null},
             "directional_unposted_publication_too_old" to recent.count{
                 it.liveNews?.sentiment in setOf("POSITIVE","NEGATIVE")&&it.liveNews?.alertedAtMs==null&&lastPollMs-it.publishedAtMs>15*60_000L},
@@ -80,6 +84,44 @@ class LiveNewsIntelligence @Inject constructor(
             if(samples.isEmpty())null else Pattern(key,samples.size,items.map{day(it)}.distinct().size,samples.count{it>0})
         }.sortedByDescending{it.samples}
         return Snapshot(rows.sortedByDescending{it.publishedAtMs}.take(100),patterns,lastPollMs,monitor.liveFeedStatus())
+    }
+    // No extra network calls. A sweep-completion clock alone cannot prove the
+    // quote request was made after the filing became known.
+    private fun observeDirectBatches(now:ZonedDateTime) {
+        val end=System.currentTimeMillis()
+        val rows=journal.recent(3000).filter{r->
+            r.symbol.isNotBlank()&&!r.symbol.startsWith("BSE:")&&r.liveNews?.sentiment in setOf("POSITIVE","NEGATIVE")&&
+            r.dailyTopFiveKnownAtMs!=null&&end-maxOf(r.firstSeenAtMs,r.publishedAtMs,r.dailyTopFiveKnownAtMs?:0L) in 0L..75*60_000L
+        }
+        val samples=com.multify.traderpro.data.network.ResearchLtpBatchJournal.samplesFor(
+            rows.map{it.symbol}.toSet(),end-10*60_000L,end)
+        for(row in rows){
+            val m=row.liveNews?:continue
+            val known=maxOf(row.firstSeenAtMs,row.publishedAtMs,row.dailyTopFiveKnownAtMs?:continue)
+            val eligible=samples[row.symbol].orEmpty().filter{it.started>=known&&
+                Instant.ofEpochMilli(it.receipt).atZone(india).toLocalDate()==now.toLocalDate()}.sortedBy{it.receipt}
+            // A materially changed issuer or sentiment gets a new knowledge anchor.
+            var next=if(m.directKnowledgeAtMs==known)m else m.copy(directKnowledgeAtMs=known,
+                directBaseline=null,directBaselineAtMs=null,directOutcome5Pct=null,directOutcome15Pct=null,
+                directOutcome30Pct=null,directOutcome60Pct=null,directOutcome60AtMs=null)
+            for(s in eligible){
+                if(next.directBaseline==null){
+                    if(s.receipt-known in 0L..5*60_000L)next=next.copy(directBaseline=s.price,directBaselineAtMs=s.receipt)
+                    continue
+                }
+                val anchor=next.directBaselineAtMs?:continue
+                if(s.started<=anchor)continue
+                val elapsed=s.receipt-anchor
+                val change=(s.price/(next.directBaseline?:continue)-1)*100
+                fun within(minutes:Int)=elapsed in minutes*60_000L..(minutes+5)*60_000L
+                next=next.copy(directOutcome5Pct=next.directOutcome5Pct?:change.takeIf{within(5)},
+                    directOutcome15Pct=next.directOutcome15Pct?:change.takeIf{within(15)},
+                    directOutcome30Pct=next.directOutcome30Pct?:change.takeIf{within(30)},
+                    directOutcome60Pct=next.directOutcome60Pct?:change.takeIf{within(60)},
+                    directOutcome60AtMs=next.directOutcome60AtMs?:s.receipt.takeIf{within(60)})
+            }
+            if(next!=m)journal.update(row.copy(liveNews=next))
+        }
     }
     private fun observeSweep(now:ZonedDateTime) {
         val day=now.toLocalDate().toString()
