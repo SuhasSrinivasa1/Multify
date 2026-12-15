@@ -116,3 +116,8 @@ This register prevents repeating a previously tested change without explaining w
 ## Dec 15 manual MIS target
 - Never calculate a manual profit target from pre-order LTP or Fixed's canonical MFE target. Use verified average entry fill and +0.60% gross movement in the correct direction, independent of scanner state. Keep older open positions unchanged unless explicitly migrated.
 - Never post a standalone full-quantity target order while an independent full-quantity stop is live; both might execute and reverse exposure. Persist exit prepare before cancelling the stop, verify exact remaining broker quantity, and reconcile by durable reference after uncertain submission. Broker-native OCO requires its own acceptance gate. Do not claim app-managed target as broker-held or guaranteed net profit. Preserve real broker rate limits even for manual execution.
+
+## Dec 15 v10.0.0 presentation-only audit
+- Do not equate a five-row disclosure display with improved rank accuracy; preserve the ten-row benchmark and all research evidence. Research WATCH is not executable BUY.
+- Do not mistake separate UI filters or independent qualification for independent candidate discovery; Working Range still consumes Fixed detail evaluations. Study an independent candidate cohort in shadow before changing live inputs.
+- Do not reimplement v9.0.84–86 reliability/Candle changes from old evidence; validate current runtime first. Keep Settings and all runtime policies unchanged for UI-only test.
