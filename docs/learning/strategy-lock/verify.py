@@ -99,6 +99,15 @@ PORTFOLIO_DISPLAY_APPROVED = set([
     "app/src/main/java/com/multify/traderpro/ui/screens/FixedLiteApp.kt"
 ])
 
+# Owner-authorized manual MIS fill-based target only; automated strategies remain frozen.
+MANUAL_MIS_TARGET_REVISION = "a53aa26e856c1ee6aed727fc1290b6a8148c23a9"
+MANUAL_MIS_TARGET_APPROVED = set([
+    "app/src/main/java/com/multify/traderpro/data/repository/TradingRepository.kt",
+    "app/src/main/java/com/multify/traderpro/engine/ManualShortIntradayPolicy.kt",
+    "app/src/main/java/com/multify/traderpro/engine/ManualMisTargetPolicy.kt",
+    "app/src/main/java/com/multify/traderpro/ui/screens/FixedLiteApp.kt"
+])
+
 def main():
     m = json.loads(MANIFEST.read_text(encoding="utf-8"))
     if (m["schema"] != "phayra-strategy-source-lock-v1" or
@@ -139,7 +148,10 @@ def main():
     portfolio_display = tree(PORTFOLIO_DISPLAY_REVISION)
     if {p for p, _ in differences(candle_history, portfolio_display)} != PORTFOLIO_DISPLAY_APPROVED:
         raise SystemExit("STRATEGY_LOCK_FAIL: Portfolio display exceeds reviewed paths")
-    delta = differences(portfolio_display, tree("HEAD"))
+    manual_mis_target = tree(MANUAL_MIS_TARGET_REVISION)
+    if {p for p, _ in differences(portfolio_display, manual_mis_target)} != MANUAL_MIS_TARGET_APPROVED:
+        raise SystemExit("STRATEGY_LOCK_FAIL: Manual MIS target exceeds reviewed paths")
+    delta = differences(manual_mis_target, tree("HEAD"))
     dirty = {p.decode("utf-8") for p in git("diff", "--name-only", "-z", "HEAD").split(b"\0") if p}
     dirty |= {p.decode("utf-8") for p in git("ls-files", "--others", "--exclude-standard", "-z").split(b"\0") if p}
     delta.extend((p, "WORKTREE") for p in sorted(dirty) if in_scope(p))
@@ -147,7 +159,7 @@ def main():
         for path, reason in delta:
             print(reason, path, file=sys.stderr)
         raise SystemExit("STRATEGY_LOCK_FAIL: explicit owner approval and a new reviewed source lock required")
-    print("STRATEGY_LOCK_PASS:", len(portfolio_display), "files match approved portfolio display overlay", PORTFOLIO_DISPLAY_REVISION, "history overlay", CANDLE_HISTORY_REVISION, "independence overlay", CANDLE_INDEPENDENCE_REVISION, "reliability overlay", RELIABILITY_TEST_REVISION, "evidence overlay", EVIDENCE_TEST_REVISION, "swing overlay", SWING_ALERT_TEST_REVISION, "candle/news overlay", CANDLE_NEWS_REVISION, "candle overlay", CANDLE_TEST_REVISION, "performance overlay", PERFORMANCE_TEST_REVISION, "previous overlay", REVISION, "original baseline", BASELINE)
+    print("STRATEGY_LOCK_PASS:", len(manual_mis_target), "files match approved manual MIS target overlay", MANUAL_MIS_TARGET_REVISION, "portfolio display overlay", PORTFOLIO_DISPLAY_REVISION, "history overlay", CANDLE_HISTORY_REVISION, "independence overlay", CANDLE_INDEPENDENCE_REVISION, "reliability overlay", RELIABILITY_TEST_REVISION, "evidence overlay", EVIDENCE_TEST_REVISION, "swing overlay", SWING_ALERT_TEST_REVISION, "candle/news overlay", CANDLE_NEWS_REVISION, "candle overlay", CANDLE_TEST_REVISION, "performance overlay", PERFORMANCE_TEST_REVISION, "previous overlay", REVISION, "original baseline", BASELINE)
 
 if __name__ == "__main__":
     main()

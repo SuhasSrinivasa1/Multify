@@ -112,3 +112,7 @@ This register prevents repeating a previously tested change without explaining w
 
 ## Dec 15 portfolio display clarification
 - Never label actual Alpha broker inventory or managed positions as paper trades. Distinguish actual holdings, current execution eligibility, and hypothetical averaging/protection levels. Removing a blanket UI label must not enable execution, misrepresent simulated quantities as fills, or hide research-only boundaries.
+
+## Dec 15 manual MIS target
+- Never calculate a manual profit target from pre-order LTP or Fixed's canonical MFE target. Use verified average entry fill and +0.60% gross movement in the correct direction, independent of scanner state. Keep older open positions unchanged unless explicitly migrated.
+- Never post a standalone full-quantity target order while an independent full-quantity stop is live; both might execute and reverse exposure. Persist exit prepare before cancelling the stop, verify exact remaining broker quantity, and reconcile by durable reference after uncertain submission. Broker-native OCO requires its own acceptance gate. Do not claim app-managed target as broker-held or guaranteed net profit. Preserve real broker rate limits even for manual execution.

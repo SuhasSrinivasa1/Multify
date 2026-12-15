@@ -1,0 +1,12 @@
+# Manual MIS Trade — +0.60% gross target from actual fill
+
+Owner request 15 December 2026. Base 73eefd241893ee30527193c539b5656f94fa5de7. Runtime a53aa26e856c1ee6aed727fc1290b6a8148c23a9.
+
+- New operator-selected manual NSE CASH MIS LONG: actual verified average BUY fill × 1.006; persist target alongside position in MANUAL_MIS_LONG_060 regime. No use of indicative LTP when the actual fill is unavailable.
+- New manual MIS SHORT: actual verified average SELL fill × 0.994; persist target in short intent ledger after fill, including recovered entry acknowledgement. Null on older settled ledger entries. No migration of existing open targets.
+- Existing independent protection monitors compare a fresh Alpha protection-priority quote to stored target (long >=, short <=); target hit is a sampled observation, not realized profit. Use existing market exit path: durably reserve intent, cancel and verify existing broker SL-M, re-read exact MIS position, then one SELL or BUY-to-cover, reconcile ambiguity and broker-flat status. Short cover now persists COVER_PREPARE before cancellation and recovers that state without another order POST; COVER_PENDING always reconciles by reference.
+- Keep current initial stop, trail, cutoff and square-off logic, capital checks, static IP/authentication, instrument validation, fresh execution quote, pending-order and broker quantity checks. No Fixed/Working Range/Forecast/Candle signals, scan staleness or scanner cooldown decide manual target. Continue respecting actual Groww transport limits/recovery and HTTP 429; no blind retries. Alpha only.
+- IMPORTANT: target is immediately stored locally following verified fill, not a resting broker LIMIT or OCO. Existing broker SL-M remains independently active. App connectivity, sampled quotes, order fill and slippage are not guaranteed. Gross target excludes fees/taxes. Groww documents CASH MIS OCO, but safe migration of existing standalone SL-M lifecycle to broker-native OCO requires separate full end-to-end acceptance; no parallel independent exit order.
+- Tests: ManualMisTargetPolicyTest covers both sides, non-round fill, trigger bounds, invalid input, scope. Existing Fixed canonical source and execution thresholds remain unchanged. No APK requested; Android compilation and live broker verification remain open.
+
+Documentation: https://groww.in/trade-api/docs/curl/smart-orders and https://groww.in/trade-api/docs/curl (rate limits).
