@@ -30,17 +30,17 @@ android {
         applicationId = "com.multify.traderpro.vivoy73final"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9087
-        versionName = "9.0.87-manual-trade-portfolio"
+        versionCode = 10000
+        versionName = "10.0.0-clarity"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }
 
     buildTypes {
         debug {
-            // Side-by-side Monday TEST: never overwrite the existing trading package
+            // Side-by-side clarity TEST: never overwrite the existing trading package
             // when CI uses an ephemeral debug signing identity.
-            applicationIdSuffix = ".v9087manualtradeportfolio"
+            applicationIdSuffix = ".v10000clarity"
             if (stableSigningReady) signingConfig = signingConfigs.getByName("stableDebug")
             versionNameSuffix = "-TEST-debug"
             isMinifyEnabled = false
