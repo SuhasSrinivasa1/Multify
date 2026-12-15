@@ -44,7 +44,7 @@ class DailyTopFiveRepository @Inject constructor(
     private val mutex=Mutex()
     private var lastCapture=0L
     private var lastEvaluate=0L
-    private val fileLock=Any()
+    private val fileLock=DailyTopFivePortableBackup.lock
     private fun now()=ZonedDateTime.now(P.india)
     private fun file(name:String)=File(dir,name)
     private fun <T> read(name:String,clazz:Class<T>):T?=synchronized(fileLock){
