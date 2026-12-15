@@ -60,9 +60,12 @@ internal fun DailyTopFiveScreen(vm:TraderViewModel){
             val result=v?.outcomes?.get(pick.symbol)
             Card(Modifier.fillMaxWidth()){
                 Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
-                    Text(pick.symbol+" · "+if(pick.side==1)"BUY / LONG IDEA" else "BEARISH / SHORT WATCH",fontWeight=FontWeight.Bold)
-                    Text("Previous close reference ₹"+String.format(Locale.US,"%.2f",pick.reference)+" · score "+pct(kotlin.math.abs(pick.score)*100))
-                    for(e in pick.evidence)Text(e.family+": "+e.detail,style=MaterialTheme.typography.bodySmall)
+                    Text(pick.symbol+" · "+if(pick.side==1)"LONG WATCH" else "BEARISH WATCH",fontWeight=FontWeight.Bold)
+                    Text("Previous close ₹"+String.format(Locale.US,"%.2f",pick.reference))
+                    DisclosureSection("Selection evidence",initiallyExpanded=false) {
+                        Text("Heuristic score "+pct(kotlin.math.abs(pick.score)*100))
+                        for(e in pick.evidence)Text(e.family+": "+e.detail,style=MaterialTheme.typography.bodySmall)
+                    }
                     HorizontalDivider()
                     Text(if(result==null)"Outcome: awaiting verified session OHLC" else
                         "Outcome: "+result.state+" · "+pct(result.directionalPct)+" directional · "+pct(result.netStressPct)+" after assumed cost")
@@ -71,9 +74,10 @@ internal fun DailyTopFiveScreen(vm:TraderViewModel){
             }
         }
         if(day!=null)item {
-            Text("Input coverage",fontWeight=FontWeight.Bold)
-            for((k,s)in day.sources)Text(k+": "+s,style=MaterialTheme.typography.bodySmall)
-            Text("Score is not a calibrated probability. Missing sources are not assumed positive or negative.")
+            DisclosureSection("Input coverage",initiallyExpanded=false) {
+                for((k,s)in day.sources)Text(k+": "+s,style=MaterialTheme.typography.bodySmall)
+                Text("Score is not a calibrated probability. Missing sources are not assumed positive or negative.")
+            }
         }
     }
 }

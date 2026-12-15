@@ -112,6 +112,18 @@ MANUAL_MIS_TARGET_APPROVED = set([
 MANUAL_TRADE_DELIVERY_REVISION = "f4e38e65d5ce6bf7368768a33b60192764ef4c58"
 MANUAL_TRADE_DELIVERY_APPROVED = {"app/build.gradle.kts"}
 
+# Owner-authorized v10.0.0 presentation TEST; all older exact snapshots remain mandatory.
+CLARITY_REVISION = "c80c874eb1de803e8f969e7f48b32b7f15f3a46b"
+CLARITY_APPROVED = set([
+    "app/build.gradle.kts",
+    "app/src/main/java/com/multify/traderpro/ui/screens/CandleResearchScreen.kt",
+    "app/src/main/java/com/multify/traderpro/ui/screens/DailyTopFiveScreen.kt",
+    "app/src/main/java/com/multify/traderpro/ui/screens/EquityResearchScreens.kt",
+    "app/src/main/java/com/multify/traderpro/ui/screens/FixedLiteApp.kt",
+    "app/src/main/java/com/multify/traderpro/ui/screens/InstitutionalResearchScreen.kt",
+    "app/src/main/java/com/multify/traderpro/ui/screens/PortfolioIntelligenceScreen.kt"
+])
+
 def main():
     m = json.loads(MANIFEST.read_text(encoding="utf-8"))
     if (m["schema"] != "phayra-strategy-source-lock-v1" or
@@ -158,7 +170,10 @@ def main():
     delivery = tree(MANUAL_TRADE_DELIVERY_REVISION)
     if {p for p, _ in differences(manual_mis_target, delivery)} != MANUAL_TRADE_DELIVERY_APPROVED:
         raise SystemExit("STRATEGY_LOCK_FAIL: delivery identity exceeds reviewed paths")
-    delta = differences(delivery, tree("HEAD"))
+    clarity = tree(CLARITY_REVISION)
+    if {p for p, _ in differences(delivery, clarity)} != CLARITY_APPROVED:
+        raise SystemExit("STRATEGY_LOCK_FAIL: Clarity TEST exceeds reviewed UI-only paths")
+    delta = differences(clarity, tree("HEAD"))
     dirty = {p.decode("utf-8") for p in git("diff", "--name-only", "-z", "HEAD").split(b"\0") if p}
     dirty |= {p.decode("utf-8") for p in git("ls-files", "--others", "--exclude-standard", "-z").split(b"\0") if p}
     delta.extend((p, "WORKTREE") for p in sorted(dirty) if in_scope(p))
@@ -166,7 +181,7 @@ def main():
         for path, reason in delta:
             print(reason, path, file=sys.stderr)
         raise SystemExit("STRATEGY_LOCK_FAIL: explicit owner approval and a new reviewed source lock required")
-    print("STRATEGY_LOCK_PASS:", len(delivery), "files match approved manual trade delivery", MANUAL_TRADE_DELIVERY_REVISION, "manual MIS target overlay", MANUAL_MIS_TARGET_REVISION, "portfolio display overlay", PORTFOLIO_DISPLAY_REVISION, "history overlay", CANDLE_HISTORY_REVISION, "independence overlay", CANDLE_INDEPENDENCE_REVISION, "reliability overlay", RELIABILITY_TEST_REVISION, "evidence overlay", EVIDENCE_TEST_REVISION, "swing overlay", SWING_ALERT_TEST_REVISION, "candle/news overlay", CANDLE_NEWS_REVISION, "candle overlay", CANDLE_TEST_REVISION, "performance overlay", PERFORMANCE_TEST_REVISION, "previous overlay", REVISION, "original baseline", BASELINE)
+    print("STRATEGY_LOCK_PASS:", len(clarity), "files match approved clarity overlay", CLARITY_REVISION, "manual trade delivery", MANUAL_TRADE_DELIVERY_REVISION, "manual MIS target overlay", MANUAL_MIS_TARGET_REVISION, "portfolio display overlay", PORTFOLIO_DISPLAY_REVISION, "history overlay", CANDLE_HISTORY_REVISION, "independence overlay", CANDLE_INDEPENDENCE_REVISION, "reliability overlay", RELIABILITY_TEST_REVISION, "evidence overlay", EVIDENCE_TEST_REVISION, "swing overlay", SWING_ALERT_TEST_REVISION, "candle/news overlay", CANDLE_NEWS_REVISION, "candle overlay", CANDLE_TEST_REVISION, "performance overlay", PERFORMANCE_TEST_REVISION, "previous overlay", REVISION, "original baseline", BASELINE)
 
 if __name__ == "__main__":
     main()
