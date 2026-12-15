@@ -85,3 +85,13 @@ This register prevents repeating a previously tested change without explaining w
 - Per-symbol BUY coordination and synchronized cash reservations may improve distinct-stock concurrency, but no parallel-order change is safe without immediate broker-verified GTT, concurrency-safe critical-operation tracking and failure-path tests.
 - Do not defer protection to a later monitor or treat local protection intent as broker GTT.
 - Univest is learning-only; re-entry and duplicate notification are not a new executable BUY. Old five-recommendation setting was a maximum, not quota.
+
+## Dec 15 v9.0.81 raw partial-session recurrence
+- Never infer publication as scan-start +90 seconds. The ALUFLUOR target sample was 34s before publication. Require actual per-event publication anchor, distinguish per-request client start and sweep completion; unknown excluded. Legacy raw records retained. Regression test required.
+- Never equate target touch with after-cost win. Candle setup counts, trigger, ambiguous, censored, target/stop and net win/loss are separate. Missing bars must not be losses. Restore by event identity without replaying alerts.
+- Never assume empty broker inventory from zero app-owned rows or zero active GTTs. Log verified-empty reason, snapshot ages and external inventory counts; preserve protection polling.
+- Never call a nominal 90-second scheduler a completed 90-second scan. Discovery median 226.5s; 12 completed scans median 260.6s. Zero Beta in this session; no account capacity conclusion.
+- Do not assume cache TTL is sole cause; sampled 16 never seen, 3 expired. Instrument misses, preserve same-account candle provenance and execution cache bypass.
+- Daily token expiry is 06:00; notify on disconnected recovery before premarket, never auto-submit credentials. A remote GTT cannot be asserted verified without authenticated broker evidence.
+- Aggregate repeated news duplicate log messages while retaining feed counts; do not weaken symbol/sentiment eligibility or fabricate alerts.
+- Do not rebuild an existing swing notification engine because an older installed build lacks it. Confirm package/version and retain v9.0.82 implementation.

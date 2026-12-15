@@ -60,3 +60,6 @@ Exact revision a02ae90ea38e2f4d0b899696b72b9376a00c0c34; prior v9.0.80 and v9.0.
 
 ## v9.0.82 Swing Entry Alert TEST
 User-authorized, isolated research feature: exact EOD-derived EMA20 zone and fresh completed Fixed-sweep LTP touch notification, persistent one-per-setup journal and diagnostics. Fixed scoring, publication, order and protection code unchanged. The source-lock overlay pins exact approved files; older version branches remain historical checkpoints.
+
+## v9.0.83 evidence reliability TEST
+Exact runtime revision 5216980bc016612969785e590ff9f9e0cdf78f45, v9.0.82 parent. All earlier locks retained; canonical Fixed source region byte-identical. Diagnostic publication-time, candle net accounting and recovery warnings; existing swing alert preserved. No new strategy or order authority.

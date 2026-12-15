@@ -24,3 +24,5 @@ CANDLE_RESEARCH_V1,CandleResearch,50_directional_geometric_hypotheses,0,0,0,0,0,
 CANDLE_RESEARCH_V1_OPENING,Timeframe,actual_required_completed_bar_count,0,0,0,0,0,0,,0.30,SHADOW_ONLY,opening and weekly scorecards pending live evidence,no change to Fixed
 NEWS_DELIVERY_V9081,News,feed_and_delivery_diagnostics,0,0,0,0,0,0,,0.30,SHADOW_ONLY,diagnose not assume cause,no extra Groww traffic or trading authority
 SWING_ENTRY_ALERT_V1,SwingResearch,full_fixed_sweep_zone_touch_ema20,0,0,0,0,0,0,,0.30,SHADOW_ONLY,no profitability claim; benchmark actual first sampled alert LTP; >=100 matured events and >=20 independent days required before freeze,No extra Groww calls; 180s sweep freshness; below EMA20 invalidates
+FIXED_PUBLICATION_V9083,OutcomeEvidence,actual_publication_and_matched_horizon,1,8,0,0,0,0,,0.30,SHADOW_ONLY,correct clock; no mature 60m,no broker fills
+CANDLE_NET_V9083,CandleResearch,cost_adjusted_win_loss_and_censor,1,18,0,0,0,18,,0.30,SHADOW_ONLY,zero resolved; no rate,existing 15m and sampled 5m only

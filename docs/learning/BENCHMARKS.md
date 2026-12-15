@@ -51,3 +51,6 @@ A new strategy or timing challenger must:
 - A validated 14:30 or 14:45 cutoff: NOT ESTABLISHED.
 - A two-account Alpha/Beta capacity verdict: NOT ESTABLISHED (latest export Beta had zero wire calls).
 - Verified live GTT success rate: NOT ESTABLISHED (latest export had zero tracked holdings during GTT verification).
+
+## 7. December 15 partial-session baseline and corrected clock
+[v9.0.81 Dec15 raw partial benchmark](benchmarks/v9.0.81-2026-12-15-partial.md). 12 completed scans median 260.6s; 2824 Alpha wire requests, 4 429s; 8 Fixed events, 0 full targets after actual publication in available receipt samples; 18 candle setups, no resolved net outcomes. Legacy scan-start cohort superseded for publication-clock interpretation only; do not combine incomparable windows or infer profitability.

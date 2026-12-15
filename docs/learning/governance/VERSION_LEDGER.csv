@@ -22,3 +22,8 @@ version,session_or_scope,metric,denominator,value,unit,evidence_level,reference
 9.0.82,2026-12-14,apk_signature,1,verified,status,CI_verified,https://github.com/SuhasSrinivasa1/Multify/actions/runs/49339639218
 9.0.82,2026-12-14,apk_artifact,1,16783396578,artifact_id,CI_verified,https://github.com/SuhasSrinivasa1/Multify/actions/runs/49339639218
 9.0.82,2026-12-14,ci_dependency_retry,1,429,http_status,observed_retry_then_success,https://github.com/SuhasSrinivasa1/Multify/actions/runs/49339639218
+9.0.81,2026-12-15 partial,scan_median,12,260.6,seconds,observed,../benchmarks/v9.0.81-2026-12-15-partial.md
+9.0.81,2026-12-15 partial,http429,2824,4,requests,observed,../benchmarks/v9.0.81-2026-12-15-partial.md
+9.0.81,2026-12-15 partial,postpublication_target_observed,8,0,events,sampled_partial_not_mature,../benchmarks/v9.0.81-2026-12-15-partial.md
+9.0.81,2026-12-15 partial,candle_resolved,18,0,events,observed,../benchmarks/v9.0.81-2026-12-15-partial.md
+9.0.83,2026-12-15,live_accuracy,,,pct,not_established,../changes/2026-12-15-evidence-reliability.md
