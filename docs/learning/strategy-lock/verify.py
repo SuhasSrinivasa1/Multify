@@ -150,7 +150,7 @@ MORNING_AUTH_APPROVED = set(["app/build.gradle.kts","app/src/main/java/com/multi
 
 # Owner-requested portfolio decluttering; only the filter presentation and test/package metadata changed.
 PORTFOLIO_CLARITY_REVISION = "e743ea5914d6580063156834087e3c5fe57614e8"
-PORTFOLIO_CLARITY_APPROVED = set(["app/src/main/java/com/multify/traderpro/ui/screens/PortfolioIntelligenceScreen.kt","app/src/androidTest/java/com/multify/traderpro/ui/screens/ResearchContinuityDeviceTest.kt","app/build.gradle.kts"])
+PORTFOLIO_CLARITY_APPROVED = set(["app/src/main/java/com/multify/traderpro/ui/screens/PortfolioIntelligenceScreen.kt","app/build.gradle.kts"])
 
 def main():
     m = json.loads(MANIFEST.read_text(encoding="utf-8"))
