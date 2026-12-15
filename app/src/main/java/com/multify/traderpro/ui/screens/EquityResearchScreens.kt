@@ -46,6 +46,7 @@ private fun atIst(ms: Long): String =
 internal fun LargeCapResearchScreen(state: TraderUiState, onRefresh: () -> Unit) {
     val r=state.equityResearch
     var capFilter by rememberSaveable { mutableStateOf("LARGE_CAP") }
+    var view by rememberSaveable { mutableStateOf("INTRADAY") }
     val selected=r.largeCaps.filter{capFilter=="ALL" || (r.researchMarketCaps[it.symbol]?:"UNCLASSIFIED")==capFilter}
     val intraday=selected.filter { it.intradayResearch }
     val swing=selected.filter { it.swingResearch }
@@ -55,7 +56,11 @@ internal fun LargeCapResearchScreen(state: TraderUiState, onRefresh: () -> Unit)
         verticalArrangement=Arrangement.spacedBy(10.dp)
     ) {
         item {
-            ResearchNotice("LARGE · ALL MARKET-CAP RESEARCH", "Research only · cash shares · Fixed is unchanged")
+            ResearchNotice("Equity watch", "Research only · cash shares")
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected=view=="INTRADAY",onClick={view="INTRADAY"},label={Text("Intraday")})
+                FilterChip(selected=view=="SWING",onClick={view="SWING"},label={Text("Swing")})
+            }
             FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
                 FilterChip(selected=capFilter=="ALL",onClick={capFilter="ALL"},label={Text("All")})
                 FilterChip(selected=capFilter=="LARGE_CAP",onClick={capFilter="LARGE_CAP"},label={Text("Large")})
@@ -68,8 +73,7 @@ internal fun LargeCapResearchScreen(state: TraderUiState, onRefresh: () -> Unit)
             Text("AMFI ${r.marketCapClassificationPeriod.ifBlank{"unavailable"}} · ${selected.size} usable histories in selected cohort · last local calculation ${atIst(r.researchSnapshotAtMs)}",style=MaterialTheme.typography.labelSmall)
             Text("Mid/small cap results are an unvalidated extension of the existing research rule, not live orders.",style=MaterialTheme.typography.labelSmall)
             Spacer(Modifier.height(8.dp))
-            Text("Intraday momentum + multi-day swing opportunities",style=MaterialTheme.typography.titleMedium)
-            Text("Swing: EOD trend watch for the next session. Intraday: fresh Fixed-sweep strength during the session. Nonqualifying stocks are monitored internally but hidden.",style=MaterialTheme.typography.bodySmall)
+            if(view=="SWING" && r.completedDays<60) Text("Swing history incomplete · awaiting EOD archive",style=MaterialTheme.typography.bodySmall)
             Text("EOD ${r.latestDay.ifBlank{"not loaded"}} · ${r.completedDays} sessions",style=MaterialTheme.typography.bodySmall)
             if(r.lastError.isNotBlank())Text("Archive: "+r.lastError,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error)
             DisclosureSection("market context and archive details",initiallyExpanded=false) {
@@ -97,6 +101,7 @@ internal fun LargeCapResearchScreen(state: TraderUiState, onRefresh: () -> Unit)
             Text("No extra Groww requests. Intraday observations reuse Fixed's existing NSE-wide LTP sweep; the EOD history updates after-hours.",
                 style=MaterialTheme.typography.labelSmall)
         }
+        if(view=="INTRADAY") {
         item {
             Text("Intraday watch · ${intraday.size}",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
             if(intraday.isEmpty()) Text(
@@ -108,6 +113,8 @@ internal fun LargeCapResearchScreen(state: TraderUiState, onRefresh: () -> Unit)
         items(intraday, key={ "intraday_${it.symbol}" }) { row ->
             LargeCapRow(row,"INTRADAY SHADOW",r.latestDay,r.largeWatchEvidence[row.symbol],r.researchMarketCaps[row.symbol]?:"UNCLASSIFIED",r)
         }
+        }
+        if(view=="SWING") {
         item {
             Text("Swing watch · ${swing.size}",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
             if(swing.isEmpty()) Text(
@@ -118,6 +125,7 @@ internal fun LargeCapResearchScreen(state: TraderUiState, onRefresh: () -> Unit)
         }
         items(swing,key={"swing_${it.symbol}"}) { row ->
             LargeCapRow(row,"SWING SHADOW",r.latestDay,r.largeWatchEvidence[row.symbol],r.researchMarketCaps[row.symbol]?:"UNCLASSIFIED",r)
+        }
         }
         item {
             Text("Daily shadow-learning ledger",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
