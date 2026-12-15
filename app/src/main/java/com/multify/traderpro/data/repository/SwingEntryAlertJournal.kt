@@ -100,6 +100,17 @@ internal object SwingEntryAlertJournal {
             put("state","ALERTED");put("alerted_ms",postedAtMs);put("alerted_price",a.price)
         },"symbol=? AND setup_day=? AND alerted_ms IS NULL AND state='ZONE_REACHED'",arrayOf(a.symbol,a.setupDay))==1
 
+    fun forwardWatches(db:SQLiteDatabase,earliest:String):List<com.multify.traderpro.engine.SectionDailyOutcomePolicy.Watch>{
+        val p=com.multify.traderpro.engine.SectionDailyOutcomePolicy
+        return db.rawQuery("SELECT symbol,first_touch_ms,first_touch_price FROM swing_entry_alert_v1 WHERE setup_day>=? AND first_touch_ms IS NOT NULL AND first_touch_price>0",arrayOf(earliest)).use{c->
+            buildList{while(c.moveToNext()){
+                val symbol=c.getString(0);val at=c.getLong(1);val price=c.getDouble(2)
+                val day=p.signalDay(at)?:continue
+                if(!p.positive(price))continue
+                for(h in listOf(3,5,10,20))add(p.Watch("Swing observed zone · "+h+" sessions",symbol,at,day,"SWING_OBSERVED_"+h,price))
+            }}
+        }
+    }
     fun states(db:SQLiteDatabase,day:String):Map<String,String>{
         if(day.isBlank())return emptyMap()
         return db.rawQuery("SELECT symbol,state FROM swing_entry_alert_v1 WHERE setup_day=?",arrayOf(day)).use{c->
