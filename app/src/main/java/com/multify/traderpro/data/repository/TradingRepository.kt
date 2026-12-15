@@ -57,6 +57,7 @@ import com.multify.traderpro.data.network.OrderCreateRequest
 import com.multify.traderpro.data.network.OrderModifyRequest
 import com.multify.traderpro.engine.ManualShortPosition
 import com.multify.traderpro.engine.ManualShortIntradayPolicy
+import com.multify.traderpro.engine.ManualMisTargetPolicy
 import com.multify.traderpro.data.network.OrderPayload
 import com.multify.traderpro.data.network.GrowwOrderBookRow
 import com.multify.traderpro.data.network.PositionDto
@@ -9391,6 +9392,18 @@ class TradingRepository @Inject constructor(
                     ).requirePayload("Fresh MIS long trailing Alpha quote")
                     val ltp = quote.lastPrice?.takeIf { it.isFinite() && it > 0.0 }
                         ?: error("MIS long cannot trail on missing Alpha quote")
+                    // The new manual target is independent of scanner state, rank and research.
+                    // Keep the existing broker stop until the durable single-exit procedure begins.
+                    if (ManualMisTargetPolicy.ownsLong(row.engine, row.product, row.side, row.regime) &&
+                        ManualMisTargetPolicy.reached("LONG", row.targetPrice, ltp)) {
+                        auditLogger.log("MIS_LONG", "MANUAL_TARGET_OBSERVED", mapOf(
+                            "symbol" to row.symbol, "entry_fill" to row.entryPrice,
+                            "target" to row.targetPrice, "fresh_alpha_ltp" to ltp,
+                            "target_pct" to ManualMisTargetPolicy.TARGET_PCT,
+                            "target_is_app_managed" to true, "realized_profit_verified" to false))
+                        squareOffMisLongLocked(token, row, ManualMisTargetPolicy.EXIT_REASON)
+                        return@withLock
+                    }
                     val high = max(row.maxFavourablePrice, ltp)
                     val isWR = com.multify.traderpro.engine.WorkingRangeExitPolicy.owns(
                         row.openReferenceId, row.regime
@@ -9678,9 +9691,13 @@ class TradingRepository @Inject constructor(
             state = "ENTRY_FILLED_UNPROTECTED", quantity = qty, entryPrice = fill,
             lowestPrice = fill,
             stopTrigger = roundSmartOrderPrice(ManualShortIntradayPolicy.stopForLowWater(fill, fill)),
-            entryOrderId = filled.growwOrderId
+            entryOrderId = filled.growwOrderId,
+            targetPrice = ManualMisTargetPolicy.target(fill, "SHORT")
         )
         saveManualShort(opened)
+        auditLogger.log("MANUAL_SHORT", "MANUAL_TARGET_SET_FROM_FILL", mapOf(
+            "symbol" to symbol, "entry_fill" to fill, "target" to opened.targetPrice,
+            "target_pct" to ManualMisTargetPolicy.TARGET_PCT, "target_is_app_managed" to true))
         val secured = runCatching { protectManualShort(token, opened) }
             .onFailure {
                 preferences.setSafetyHalt(true)
@@ -9694,7 +9711,7 @@ class TradingRepository @Inject constructor(
         if (secured == null) {
             return@withLock "MIS SHORT $symbol filled but BUY stop NOT VERIFIED. SAFETY HALT; inspect Groww positions/orders NOW."
         }
-        "Manual SELL $symbol · Alpha MIS SHORT $qty shares at ₹${fmt(fill)} · broker BUY SL-M stop ₹${fmt(secured.stopTrigger)} VERIFIED"
+        "Manual SELL $symbol · Alpha MIS SHORT $qty shares at ₹${fmt(fill)} · app BUY-cover target ₹${fmt(secured.targetPrice ?: 0.0)} · broker BUY SL-M stop ₹${fmt(secured.stopTrigger)} VERIFIED"
         }
     }
 
@@ -9736,7 +9753,8 @@ class TradingRepository @Inject constructor(
                 row = row.copy(
                     state = "ENTRY_FILLED_UNPROTECTED", entryOrderId = ack.growwOrderId,
                     quantity = qty, entryPrice = fill, lowestPrice = fill,
-                    stopTrigger = roundSmartOrderPrice(ManualShortIntradayPolicy.stopForLowWater(fill, fill))
+                    stopTrigger = roundSmartOrderPrice(ManualShortIntradayPolicy.stopForLowWater(fill, fill)),
+                    targetPrice = ManualMisTargetPolicy.target(fill, "SHORT")
                 )
                 saveManualShort(row)
             }
@@ -9750,6 +9768,10 @@ class TradingRepository @Inject constructor(
                     saveManualShort(row)
                 }
                 row = protectManualShort(token, row)
+            }
+            if (row.state == "COVER_PREPARE") {
+                coverManualShortLocked(token, row, row.note)
+                return@withLock if (manualShortState()?.unresolved() == true) 1 else 0
             }
             if (row.state == "COVER_PENDING") {
                 val close = manualShortOrderByReference(token, row.coverReference)
@@ -9805,6 +9827,14 @@ class TradingRepository @Inject constructor(
             ).requirePayload("Manual MIS short trailing Alpha quote")
             val ltp = quote.lastPrice?.takeIf { it.isFinite() && it > 0.0 }
                 ?: error("Missing fresh Alpha quote for MIS short")
+            if (ManualMisTargetPolicy.reached("SHORT", row.targetPrice, ltp)) {
+                auditLogger.log("MANUAL_SHORT", "MANUAL_TARGET_OBSERVED", mapOf(
+                    "symbol" to row.symbol, "entry_fill" to row.entryPrice, "target" to row.targetPrice,
+                    "fresh_alpha_ltp" to ltp, "target_pct" to ManualMisTargetPolicy.TARGET_PCT,
+                    "target_is_app_managed" to true, "realized_profit_verified" to false))
+                coverManualShortLocked(token, row, ManualMisTargetPolicy.EXIT_REASON)
+                return@withLock if (manualShortState()?.unresolved() == true) 1 else 0
+            }
             val low = if (row.lowestPrice > 0.0) minOf(row.lowestPrice, ltp) else ltp
             val rawDesired = ManualShortIntradayPolicy.tighterStop(row.stopTrigger, row.entryPrice, low)
             // Use the same safe NSE tick rounding already applied to CNC GTT
@@ -9853,25 +9883,43 @@ class TradingRepository @Inject constructor(
 
     private suspend fun coverManualShortLocked(token: String, original: ManualShortPosition, reason: String) {
         var row = original
-        require(row.state == "PROTECTED") { "Cannot square off unresolved Manual MIS short" }
-        require(manualMisBrokerQty(token, row.symbol) == -row.quantity) {
-            "Cannot BUY to cover until exact negative MIS position is verified"
+        require(row.state in setOf("PROTECTED", "COVER_PREPARE")) {
+            "Cannot square off unresolved Manual MIS short"
         }
-        apiFactory.groww.cancelOrder(
-            bearer(token), OrderCancelRequest(growwOrderId = row.protectionOrderId)
-        ).requirePayload("Cancel pending MIS short stop before square off")
-        val cancelled = apiFactory.groww.orderStatus(bearer(token), row.protectionOrderId)
-            .requirePayload("Verify MIS stop cancelled before BUY cover")
-        require(cancelled.orderStatus.equals("CANCELLED", true)) {
-            "Cannot BUY to cover: stop cancellation unconfirmed"
+        require(Instant.ofEpochMilli(row.openedAtMs).atZone(INDIA).toLocalDate() ==
+            ZonedDateTime.now(INDIA).toLocalDate()) { "Prior-session short requires broker reconciliation" }
+        if (row.state == "PROTECTED") {
+            require(manualMisBrokerQty(token, row.symbol) == -row.quantity) {
+                "Cannot BUY to cover until exact negative MIS position is verified"
+            }
+            row = row.copy(state = "COVER_PREPARE",
+                coverReference = stableRef("MSC", row.reference + "|BUY_COVER"), note = reason)
+            saveManualShort(row) // durable BEFORE cancellation; restart can reconcile the existing stop
         }
-        if (manualMisBrokerQty(token, row.symbol) == 0) {
+        require(row.coverReference.isNotBlank() && row.protectionOrderId.isNotBlank())
+        var stop = apiFactory.groww.orderStatus(bearer(token), row.protectionOrderId)
+            .requirePayload("Check MIS short stop before cover")
+        if (manualShortPendingStop(stop.orderStatus)) {
+            apiFactory.groww.cancelOrder(
+                bearer(token), OrderCancelRequest(growwOrderId = row.protectionOrderId)
+            ).requirePayload("Cancel pending MIS short stop before square off")
+            stop = apiFactory.groww.orderStatus(bearer(token), row.protectionOrderId)
+                .requirePayload("Verify MIS stop cancelled before BUY cover")
+        }
+        val net = manualMisBrokerQty(token, row.symbol)
+        if (net == 0) {
+            require(stop.orderStatus.uppercase(Locale.US) in setOf("CANCELLED", "EXECUTED", "COMPLETED")) {
+                "Flat short but original protective order not verified terminal"
+            }
             saveManualShort(row.copy(state = "CLOSED", note = "BROKER_FLAT_AFTER_STOP_CANCEL"))
             return
         }
-        val coverRef = stableRef("MSC", row.reference + "|BUY_COVER")
-        row = row.copy(state = "COVER_PENDING", coverReference = coverRef, note = reason)
-        saveManualShort(row) // no blind duplicate BUY-to-cover
+        require(stop.orderStatus.equals("CANCELLED", true) && net == -row.quantity) {
+            "Cannot BUY to cover: stop cancellation or exact negative quantity unconfirmed"
+        }
+        val coverRef = row.coverReference
+        row = row.copy(state = "COVER_PENDING")
+        saveManualShort(row) // durable before the one allowed BUY-to-cover POST
         val cover = submitMarketOrder(token, row.symbol, "BUY", row.quantity, "MIS", coverRef)
         if (manualMisBrokerQty(token, row.symbol) == 0) {
             saveManualShort(row.copy(state = "CLOSED", coverOrderId = cover.growwOrderId,
@@ -9931,17 +9979,22 @@ class TradingRepository @Inject constructor(
         )
         val filled = order.filledQuantity?.takeIf { it > 0 }
             ?: error("Manual broker fill unverified: reconcile $symbol before any further BUY")
-        val actualFill = order.averageFillPrice?.takeIf { it.isFinite() && it > 0.0 } ?: ltp
-        val targetPct = com.multify.traderpro.engine.FixedFinalContract.CANONICAL_MULTIFY_MFE_AVG_PCT
+        val actualFill = order.averageFillPrice?.takeIf { it.isFinite() && it > 0.0 }
+            ?: run {
+                preferences.setSafetyHalt(true)
+                error("Manual MIS BUY fill price unknown; reconcile Alpha, never calculate target from LTP")
+            }
+        val target = ManualMisTargetPolicy.target(actualFill, "LONG")
+            ?: error("Manual MIS BUY target invalid")
         val nowMs = System.currentTimeMillis()
         registerBoughtPositionAndProtect(
             ManagedPositionEntity(
                 engine = ENGINE_MANUAL_HOLDING, symbol = symbol, product = "MIS",
                 side = "LONG", quantity = filled, entryPrice = actualFill,
                 stopPrice = HardStopLossPolicy.stopPrice(actualFill),
-                targetPrice = actualFill * (1.0 + targetPct / 100.0),
-                strategy = "MANUAL NSE operator entry · Fixed long trailing policy · MIS broker SELL SL-M · live Alpha quote ₹${fmt(ltp)} · hard -1% floor · +0.55% arm → +0.50% protected and +0.10% steps",
-                regime = "MANUAL_FIXED_LONG", confidence = 1.0,
+                targetPrice = target,
+                strategy = "MANUAL NSE operator entry · app-managed +0.60% gross target · MIS broker SELL SL-M · existing stop and trailing policy",
+                regime = ManualMisTargetPolicy.LONG_REGIME, confidence = 1.0,
                 sourceEventId = null, openOrderId = order.growwOrderId,
                 openReferenceId = reference, openedAtMs = nowMs,
                 lastPrice = actualFill, maxFavourablePrice = actualFill,
@@ -9964,11 +10017,12 @@ class TradingRepository @Inject constructor(
             "symbol" to symbol, "reference" to reference,
             "order_id" to order.growwOrderId, "quantity" to filled,
             "fill_price" to actualFill, "alpha_budget_rupees" to settings.holdingBudgetRupees,
-            "gtt_verified" to verified, "beta_orders" to 0,
+            "target" to target, "target_pct" to ManualMisTargetPolicy.TARGET_PCT,
+            "target_is_app_managed" to true, "broker_sl_m_verified" to verified, "beta_orders" to 0,
             "fixed_selection_modified" to false
         ))
         return if (verified)
-            "Manual $symbol · Alpha MIS LONG BUY $filled shares at ₹${fmt(actualFill)} · broker SELL SL-M verified"
+            "Manual $symbol · Alpha MIS LONG BUY $filled shares at ₹${fmt(actualFill)} · app SELL target ₹${fmt(target)} · broker SELL SL-M verified"
         else "Manual MIS BUY filled $filled shares · UNPROTECTED: verify Groww SELL SL-M NOW; further trading halted"
     }
 

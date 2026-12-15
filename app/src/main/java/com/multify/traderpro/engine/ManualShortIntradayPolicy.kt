@@ -65,7 +65,9 @@ data class ManualShortPosition(
     val coverReference: String = "",
     val coverOrderId: String = "",
     val lastObservedAtMs: Long = 0L,
-    val note: String = ""
+    val note: String = "",
+    // Null for old ledgers or entries without a verified fill; never infer an entry from LTP.
+    val targetPrice: Double? = null
 ) {
     fun unresolved(): Boolean = state != "CLOSED" && state != "CANCELLED_NO_FILL"
     fun brokerStopVerified(): Boolean = state == "PROTECTED" && protectionOrderId.isNotBlank()

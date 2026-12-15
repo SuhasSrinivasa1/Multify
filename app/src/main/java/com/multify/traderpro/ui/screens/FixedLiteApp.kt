@@ -759,6 +759,7 @@ internal fun LiteManualScreen(state: TraderUiState, viewModel: TraderViewModel) 
         item { LiteCard {
             SectionTitle("Manual", "Alpha · NSE CASH · operator-directed trades")
             Text("MIS only · BUY opens long, SELL opens short",style=MaterialTheme.typography.bodyMedium)
+            Text("New trades: automatic +0.60% gross target from actual average fill. App-managed exit; broker SL-M remains separate.",style=MaterialTheme.typography.bodySmall)
             DisclosureSection("trade mechanics",initiallyExpanded=false) {
             Text("All new trades use Alpha MIS intraday positions: BUY opens a long; SELL opens a short. Both use the same existing Alpha budget; no delivery holdings are created.",
                 style = MaterialTheme.typography.bodySmall)
@@ -830,7 +831,7 @@ internal fun LiteManualScreen(state: TraderUiState, viewModel: TraderViewModel) 
         if (shortState != null && shortState.unresolved()) { item {
             LiteCard {
                 SectionTitle("Alpha intraday short · " + shortState.symbol, shortState.state)
-                CompactTradePrices(shortState.entryPrice, null,
+                CompactTradePrices(shortState.entryPrice, shortState.targetPrice,
                     shortState.stopTrigger.takeIf { shortState.brokerStopVerified() })
                 SessionMoveLabel(state.equityResearch,shortState.symbol)
                 Text("Broker stop order " + shortState.protectionOrderId.ifBlank { "NOT VERIFIED" } +
@@ -852,12 +853,12 @@ internal fun LiteManualScreen(state: TraderUiState, viewModel: TraderViewModel) 
                     style = MaterialTheme.typography.bodySmall)
                 CompactTradePrices(null, null, null)
                 SessionMoveLabel(state.equityResearch,activeSelection.symbol)
-                Text("Entry and protection levels are known after a broker fill.", style = MaterialTheme.typography.labelSmall)
+                Text("Entry and +0.60% target are known after a broker fill. Long × 1.006; short × 0.994. Charges and exit slippage may reduce profit.", style = MaterialTheme.typography.labelSmall)
                 DisclosureSection("trade details", initiallyExpanded = false) {
                 Text(if (manualSide == "BUY")
-                    "Fixed exit thresholds unchanged: -1% initial broker SELL SL-M, trail arms at +0.55%, protects +0.50%, and ratchets +0.10%. All MIS positions exit intraday."
+                    "Manual long: +0.60% app-managed target; existing broker SELL SL-M and trailing logic remain. All MIS positions exit intraday."
                 else
-                    "Reversed Fixed exit: +1% initial broker BUY SL-M, arms after -0.55% share move, then locks +0.50% short gain and lowers the BUY stop in +0.10% steps. Intraday only; controlled square-off from 14:55 IST.",
+                    "Manual short: +0.60% gross target from a falling share price; existing +1% initial broker BUY SL-M and trailing logic remain. Intraday only; controlled square-off from 14:55 IST.",
                     style = MaterialTheme.typography.bodySmall)
                 Text(if (manualSide == "BUY")
                     "Real MIS BUY uses Alpha funds, position, pending SELL stop and intraday square-off checks."
@@ -933,7 +934,7 @@ internal fun LiteManualScreen(state: TraderUiState, viewModel: TraderViewModel) 
             title = { Text("Open REAL Alpha MIS SHORT?") },
             text = { Text("SELL " + symbol + " opens a NEW INTRADAY SHORT. " +
                 "It does not sell your CNC holdings. Your existing Alpha per-order budget applies. " +
-                "A broker BUY stop starts 1% above the fill and trails downward on favourable moves. " +
+                "A broker BUY stop starts 1% above the fill and trails downward on favourable moves. The app monitors a +0.60% gross profit target (BUY cover). " +
                 "The app attempts to BUY-to-cover by 14:55 IST; execution and stop fills are not guaranteed. " +
                 "If a protective order cannot be verified, new trades halt and you must inspect Groww immediately.") },
             confirmButton = {
