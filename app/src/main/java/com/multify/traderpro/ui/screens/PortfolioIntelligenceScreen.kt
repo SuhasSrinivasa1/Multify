@@ -35,7 +35,7 @@ internal fun LiveNewsScreen(viewModel:TraderViewModel, research: com.multify.tra
     val s=snapshot
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
         item{
-            Text("Live news intelligence",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+            Text("News",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
             Text("Exchange announcements · no automatic orders · market-hour alerts")
             Text("Last poll: "+stamp(s?.lastPollMs?.takeIf{it>0}),style=MaterialTheme.typography.labelSmall)
             Text("Coverage may be incomplete · prices are not forecasts",style=MaterialTheme.typography.labelMedium)
@@ -157,8 +157,6 @@ internal fun PortfolioIntelligenceScreen(viewModel:TraderViewModel,
             DisclosureSection("details",initiallyExpanded=false) {
                     Text("Actual shares "+h.quantity+" · free "+h.free+" · T1 "+h.t1)
                     Text("Observed price "+(h.price?.let{money(it)}?:"unavailable")+" · "+stamp(h.priceAtMs))
-                    if(h.average>0) h.price?.let{Text("Observed gross P&L "+String.format(Locale.US,"%+.2f%%",(it/h.average-1)*100))}
-                    Text(r.candidate.kind.replace("_RESEARCH"," · proposed averaging")+" · "+r.candidate.reason,style=MaterialTheme.typography.bodyMedium)
                     if(r.candidate.quantity>0)Text("Estimated addition "+r.candidate.quantity+" shares · no order placed")
                     r.trend?.let{Text("Daily bars "+it.count+" · EMA20 "+money(it.ema20)+" · EMA50 "+money(it.ema50)+" · ATR "+money(it.atr))}
                     if(s!=null){
@@ -169,7 +167,6 @@ internal fun PortfolioIntelligenceScreen(viewModel:TraderViewModel,
                         com.multify.traderpro.engine.PortfolioShadowPolicy.levels(s).forEachIndexed{i,v->
                             Text("Proposed protective level "+(i+1)+" · "+money(v)+if(i<s.stages)" · sampled touch" else " · waiting")
                         }
-                        if(s.changed)Text("Actual holding changed; reconciliation required. Prior estimates retained.",color=MaterialTheme.colorScheme.error)
                         for(ev in s.events.takeLast(5).reversed())Text(ev.kind.removePrefix("PAPER_").replace('_',' ')+" · "+ev.paperQuantity+" estimated shares · no fill · observed "+money(ev.observed)+" · "+stamp(ev.at),style=MaterialTheme.typography.labelSmall)
                     }
             }
