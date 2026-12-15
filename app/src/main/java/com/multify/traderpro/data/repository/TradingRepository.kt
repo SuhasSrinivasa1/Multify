@@ -14280,6 +14280,10 @@ class TradingRepository @Inject constructor(
             "CHRONOLOGY_RESTORED", mapOf("rows" to restoredResearchChronology,
                 "broker_order_state_changed" to false))
         auditLogger.log("MIGRATION", "FORECAST_UNIVEST_RESTORED", mapOf("records" to restoredUnivest))
+        restoreStage = "Candle research journal"
+        val restoredCandleRows=entries["candle_research_v1.json"]?.let{candleResearchStore.restore(it)}?:0
+        auditLogger.logAsync("MIGRATION","CANDLE_RESEARCH_RESTORED",mapOf(
+            "rows" to restoredCandleRows,"trading_state_restored" to false))
         restoreStage = "Decision evidence journal"
         val restoredDecisions = entries["decision_evidence.jsonl"]?.let {
             decisionEvidenceJournal.restoreArchived(it)
@@ -14516,7 +14520,7 @@ class TradingRepository @Inject constructor(
             fixedFactorSnapshots = restoredFixedFactors,
             eodResearchRows = portableResearch.eodRowsMerged,
             eodResearchSessions = portableResearch.eodSessionsMerged,
-            otherResearchRows = portableResearch.otherResearchRowsMerged,
+            otherResearchRows = portableResearch.otherResearchRowsMerged + restoredCandleRows,
             workingRangeStats = restoredWorkingRangeStats
         )
         } catch (error: Exception) {
@@ -15631,6 +15635,7 @@ class TradingRepository @Inject constructor(
             "forecast_news_events.jsonl",
             "forecast_univest_same_day.jsonl",
             "research_outcome_chronology.jsonl",
+            "candle_research_v1.json",
             "decision_evidence.jsonl",
             "system_audit.jsonl",
             "research_backup_manifest.json",

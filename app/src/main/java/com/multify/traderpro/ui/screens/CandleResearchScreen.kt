@@ -48,7 +48,7 @@ import kotlinx.coroutines.delay
                 Text("Observed "+Instant.ofEpochMilli(row.detectedAtMs).atZone(ZoneId.of("Asia/Kolkata")).format(DateTimeFormatter.ofPattern("dd MMM HH:mm:ss"))+" IST")
                 Text("Quote reference "+Instant.ofEpochMilli(row.referenceAtMs).atZone(ZoneId.of("Asia/Kolkata")).format(DateTimeFormatter.ofPattern("HH:mm:ss"))+" IST · not a fresh execution quote")
                 Text("Research R:R 1.5:1 · not tick-rounded executable prices")
-                row.netPct?.let{Text("Sampled simulated net "+fmt(it)+"% (0.30% assumed costs)")}
+                row.netPct?.let{Text((if(it>0)"SIMULATED WIN " else if(it<0)"SIMULATED LOSS " else "BREAKEVEN ")+fmt(it)+"% net (0.30% assumed costs)")}
             }}
         }
         item{
@@ -59,6 +59,22 @@ import kotlinx.coroutines.delay
             }
         }
         val stats=when(period){"Today"->s?.todayStats;"Week"->s?.weekStats;else->s?.stats}
-        items(stats.orEmpty()){v->Text(v.pattern+" · "+v.minutes+"m · "+v.independentSessions+" sessions · "+v.events+" setups · "+v.target+" target / "+v.stop+" stop / "+v.unresolved+" other · resolved net "+(v.meanNetPct?.let{fmt(it)+"%"}?:"unavailable"))}
+        val total=when(period){"Today"->s?.todayOverall;"Week"->s?.weekOverall;else->s?.overall}
+        if(total!=null)item{
+            Card(Modifier.fillMaxWidth()){Column(Modifier.padding(12.dp)){
+                Text("Simulated outcomes · "+total.events+" setups",style=MaterialTheme.typography.titleMedium)
+                Text("Wins "+total.wins+" / losses "+total.losses+" / breakeven "+total.breakeven+
+                    " · win rate "+(total.resolvedWinRatePct?.let{fmt(it)+"%"}?:"not established"))
+                Text("Target-first "+total.target+" / stop-first "+total.stop+" · pending "+total.pending)
+                Text("No entry observed "+total.noEntry+" · ambiguous "+total.ambiguous+" · censored "+total.censored)
+                Text("Winning returns +"+fmt(total.winningReturnSumPct)+" pp · losing returns "+fmt(total.losingReturnSumPct)+" pp")
+                Text("Sum of event returns, not portfolio P&L. 0.30% assumed costs per resolved event.")
+            }}
+        }
+        items(stats.orEmpty()){v->Text(v.pattern+" · "+v.minutes+"m · "+v.independentSessions+" sessions · "+v.events+
+            " setups · "+v.wins+" wins / "+v.losses+" losses · "+v.target+" target / "+v.stop+" stop · "+
+            "pending "+v.pending+" / no entry "+v.noEntry+" / ambiguous "+v.ambiguous+" / censored "+v.censored+
+            " · win rate "+(v.resolvedWinRatePct?.let{fmt(it)+"%"}?:"N/A")+" · mean resolved net "+
+            (v.meanNetPct?.let{fmt(it)+"%"}?:"unavailable"))}
     }
 }

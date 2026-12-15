@@ -14,9 +14,11 @@ internal class CandleResearchStore(context:Context){
         val match:P.Match,val referenceAtMs:Long=detectedAtMs,val status:String="WATCH_TRIGGER",val enteredAtMs:Long?=null,
         val lastBarAtMs:Long=0L,val exitPrice:Double?=null,val netPct:Double?=null)
     data class Stat(val pattern:String,val minutes:Int,val events:Int,val target:Int,val stop:Int,
-        val unresolved:Int,val meanNetPct:Double?,val independentSessions:Int)
+        val unresolved:Int,val meanNetPct:Double?,val independentSessions:Int,
+        val wins:Int,val losses:Int,val breakeven:Int,val noEntry:Int,val ambiguous:Int,val censored:Int,val pending:Int,
+        val winningReturnSumPct:Double,val losingReturnSumPct:Double,val resolvedWinRatePct:Double?)
     data class Snapshot(val rows:List<Row>,val stats:List<Stat>,val evaluatedSymbols:Int,
-        val lastEvaluatedAtMs:Long,val catalog:List<P.Spec>,val todayStats:List<Stat>,val weekStats:List<Stat>)
+        val lastEvaluatedAtMs:Long,val catalog:List<P.Spec>,val todayStats:List<Stat>,val weekStats:List<Stat>,val overall:Stat,val todayOverall:Stat,val weekOverall:Stat)
     private data class State(val rows:List<Row> = emptyList(),val evaluatedSymbols:Int=0,val lastEvaluatedAtMs:Long=0L)
     private val file=AtomicFile(File(context.filesDir,"candle_research_v1.json"))
     private val gson=Gson()
@@ -31,7 +33,6 @@ internal class CandleResearchStore(context:Context){
     }
     data class Input(val symbol:String,val minutes:Int,val bars:List<FixedCandle>,val asOf:Long,val atr:Double?,val ltp:Double?)
     @Synchronized fun evaluate(inputs:List<Input>,now:Long){
-        if(inputs.isEmpty())return
         val prior=load()
         val rows=prior.rows.associateBy{it.id}.toMutableMap()
         val fresh=mutableListOf<Row>()
@@ -68,11 +69,11 @@ internal class CandleResearchStore(context:Context){
                     if(stop||target){
                         val price=if(stop) { if(m.side==1)minOf(m.stop,bar.open)else maxOf(m.stop,bar.open) } else m.target
                         r=r.copy(status=if(stop)"STOP_FIRST" else "TARGET_FIRST",exitPrice=price,
-                            netPct=m.side*(price/m.entry-1)*100-.30);break
+                            netPct=com.multify.traderpro.engine.CandleOutcomeAccountingPolicy.net(m.side,m.entry,price));break
                     }
                 }
                 if(r.status in setOf("WATCH_TRIGGER","TRIGGERED")&&asOf>=end)
-                    r=r.copy(status="CENSORED_HORIZON")
+                    r=expire(r,asOf)
                 rows[r.id]=r
             }
             if(now-asOf !in 0..120_000L)continue
@@ -83,27 +84,69 @@ internal class CandleResearchStore(context:Context){
                 rows[id]=row;fresh+=row
             }
         }
-        val kept=rows.values.sortedByDescending{it.detectedAtMs}.take(5000)
-        save(State(kept,inputs.map{it.symbol}.distinct().size,now))
+        val kept=rows.values.map{expire(it,now)}.sortedByDescending{it.detectedAtMs}.take(5000)
+        // Avoid rewriting the complete journal if no setup or outcome changed.
+        val next=if(inputs.isEmpty())prior.copy(rows=kept) else State(kept,inputs.map{it.symbol}.distinct().size,now)
+        if(next.rows!=prior.rows)save(next) else state=next
         fresh.forEach{pending[it.id]=it}
         while(pending.size>200)pending.remove(pending.keys.first())
     }
+    private fun expire(row:Row,now:Long):Row{
+        if(row.status !in setOf("WATCH_TRIGGER","TRIGGERED"))return row
+        val status=com.multify.traderpro.engine.CandleOutcomeAccountingPolicy.expiry(
+            row.detectedAtMs,row.minutes,row.lastBarAtMs,row.enteredAtMs!=null,now)?:return row
+        return row.copy(status=status)
+    }
+
+    // Import observations only; no historic notifications or orders are replayed.
+    @Synchronized fun restore(json:String):Int{
+        val parsed=runCatching{gson.fromJson(json,Snapshot::class.java)}.getOrNull()?:return 0
+        val prior=load()
+        val rows=prior.rows.associateBy{it.id}.toMutableMap()
+        var added=0
+        for(r in parsed.rows.orEmpty().take(5000)){
+            val valid=runCatching{
+                r.symbol.matches(Regex("[A-Z0-9&.\\-]{1,30}"))&&r.minutes in setOf(1,3,5,15)&&
+                    r.detectedAtMs>0&&r.referenceAtMs>0&&r.referenceAtMs<=r.detectedAtMs&&
+                    r.id=="${r.symbol}|${r.minutes}|${r.match.barAtMs}|${r.match.pattern}"&&
+                    r.match.side in setOf(-1,1)&&listOf(r.match.entry,r.match.target,r.match.stop).all{it.isFinite()&&it>0}&&
+                    (if(r.match.side==1)r.match.stop<r.match.entry&&r.match.entry<r.match.target else r.match.target<r.match.entry&&r.match.entry<r.match.stop)&&
+                    (r.netPct==null||r.netPct.isFinite())&&
+                    (r.status in setOf("TARGET_FIRST","STOP_FIRST"))==(r.netPct!=null)&&
+                    (r.netPct==null||r.exitPrice?.let{price->
+                        com.multify.traderpro.engine.CandleOutcomeAccountingPolicy.net(r.match.side,r.match.entry,price)?.let{net->kotlin.math.abs(net-r.netPct)<1e-6}
+                    }==true)
+            }.getOrDefault(false)
+            if(valid&&r.id !in rows){rows[r.id]=r;added++}
+        }
+        if(added>0)save(prior.copy(rows=rows.values.sortedByDescending{it.detectedAtMs}.take(5000)))
+        return added
+    }
+
     @Synchronized fun drainAlerts(now:Long):List<Row>{
         val result=pending.values.filter{now-it.detectedAtMs in 0..120_000L}
         pending.clear()
         return result
     }
     @Synchronized fun snapshot():Snapshot{
+        evaluate(emptyList(),System.currentTimeMillis())
         val s=load()
         fun day(row:Row)=Instant.ofEpochMilli(row.detectedAtMs).atZone(P.india).toLocalDate()
-        fun stats(rows:List<Row>)=rows.groupBy{it.match.pattern to it.minutes}.map{(key,v)->
-            val closed=v.mapNotNull{it.netPct}
-            Stat(key.first,key.second,v.size,v.count{it.status=="TARGET_FIRST"},v.count{it.status=="STOP_FIRST"},
-                v.count{it.netPct==null},closed.takeIf{it.isNotEmpty()}?.average(),v.map{day(it)}.distinct().size)
-        }.sortedByDescending{it.events}
+        fun stat(pattern:String,minutes:Int,v:List<Row>):Stat{
+            val closed=v.filter{it.status in setOf("TARGET_FIRST","STOP_FIRST")}.mapNotNull{it.netPct}
+            val wins=closed.count{it>0};val losses=closed.count{it<0}
+            return Stat(pattern,minutes,v.size,v.count{it.status=="TARGET_FIRST"},v.count{it.status=="STOP_FIRST"},
+                v.size-closed.size,closed.takeIf{it.isNotEmpty()}?.average(),v.map{day(it)}.distinct().size,
+                wins,losses,closed.count{it==0.0},v.count{it.status=="NO_ENTRY_OBSERVED"},
+                v.count{it.status.startsWith("AMBIGUOUS")},v.count{it.status.startsWith("CENSORED")},
+                v.count{it.status in setOf("WATCH_TRIGGER","TRIGGERED")},closed.filter{it>0}.sum(),
+                closed.filter{it<0}.sum(),if(closed.isEmpty())null else wins*100.0/closed.size)
+        }
+        fun stats(rows:List<Row>)=rows.groupBy{it.match.pattern to it.minutes}.map{(key,v)->stat(key.first,key.second,v)}.sortedByDescending{it.events}
         val today=java.time.LocalDate.now(P.india)
         val weekStart=today.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))
+        val todayRows=s.rows.filter{day(it)==today};val weekRows=s.rows.filter{day(it) in weekStart..today}
         return Snapshot(s.rows,stats(s.rows),s.evaluatedSymbols,s.lastEvaluatedAtMs,P.catalog,
-            stats(s.rows.filter{day(it)==today}),stats(s.rows.filter{day(it) in weekStart..today}))
+            stats(todayRows),stats(weekRows),stat("All",0,s.rows),stat("Today",0,todayRows),stat("Week",0,weekRows))
     }
 }
