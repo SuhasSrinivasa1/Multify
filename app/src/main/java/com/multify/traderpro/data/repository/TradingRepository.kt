@@ -10795,11 +10795,11 @@ class TradingRepository @Inject constructor(
         if (buyApiCooldownOrNull(GrowwApiUsageLedger.Category.LIVE_DATA) != null)
             return fixedRecommendationStore.recommendations(today).count { it.status == "ACTIVE" }
         lastFixedOutcomeMonitorAtMs = nowMs
-        val token = ensureToken() ?: return fixedRecommendationStore.recommendations(today).count { it.status == "ACTIVE" }
         val symbols = fixedRecommendationStore.recommendations(today)
             .filter{fixedResearchPublishedAt(it)!=null && nowMs-it.lastObservedAtMs>15_000L}
             .map { it.symbol.uppercase(Locale.US) }.distinct()
-        if (symbols.isEmpty()) return 0
+        if (symbols.isEmpty()) return fixedRecommendationStore.recommendations(today).count { it.status == "ACTIVE" }
+        val token = ensureToken() ?: return fixedRecommendationStore.recommendations(today).count { it.status == "ACTIVE" }
         // Groww accepts at most 50 NSE instruments in a single LTP call.
         // Every chunk goes through the existing Alpha Live Data governor.
         val fetched = linkedMapOf<String, Double>()
