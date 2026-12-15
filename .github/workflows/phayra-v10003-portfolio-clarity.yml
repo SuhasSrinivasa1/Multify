@@ -1,4 +1,4 @@
-name: Phayra v10.0.3 Portfolio Clarity TEST
+name: Phayra v10.0.3 Portfolio Clarity TEST — verified filter menu
 on:
   push:
     branches: [v10003-portfolio-clarity-20261215]
