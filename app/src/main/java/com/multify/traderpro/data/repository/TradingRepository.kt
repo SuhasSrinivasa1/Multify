@@ -1381,7 +1381,7 @@ class TradingRepository @Inject constructor(
         expectedStaticIp: String,
         packageFilter: String,
         holdingBudgetRupees: Long
-    ) {
+    ): Unit = morningAuthMutex.withLock {
         require(holdingBudgetRupees in MIN_BUDGET..MAX_BUDGET) { "Holding budget must be between ₹10,000 and ₹2,00,000" }
         require(expectedStaticIp.isBlank() || isValidIp(expectedStaticIp)) { "Enter a valid IPv4/IPv6 static IP" }
         preferences.updateBrokerSettings(expectedStaticIp, packageFilter, holdingBudgetRupees)
@@ -1389,6 +1389,8 @@ class TradingRepository @Inject constructor(
         if (totpSecret.isNotBlank()) secretStore.putTotpSecret(totpSecret)
         if (apiKeyOrToken.isNotBlank() || totpSecret.isNotBlank()) {
             secretStore.clearAccessToken()
+            armHotState=null
+            tradingRecoveryReady=false
             preferences.updateAuthState(authenticated = false)
         }
     }
@@ -1403,7 +1405,7 @@ class TradingRepository @Inject constructor(
         !betaSessionInvalid && !secretStore.getBetaAccessToken().isNullOrBlank()
 
     /** Beta is research-only. Credentials never enter Alpha's token, orders or inventory. */
-    suspend fun saveBetaResearchSettings(apiKey: String, totpSecret: String) {
+    suspend fun saveBetaResearchSettings(apiKey: String, totpSecret: String): Unit = morningAuthMutex.withLock {
         require(apiKey.isNotBlank() || totpSecret.isNotBlank()) { "Enter Beta credentials to save" }
         if (apiKey.isNotBlank()) {
             require(apiKey.trim() != secretStore.getApiKey()) { "Beta API key must differ from Alpha" }
@@ -1418,12 +1420,21 @@ class TradingRepository @Inject constructor(
         ))
     }
 
-    suspend fun authenticateBetaResearch(): String {
+    private val morningAuthMutex = Mutex()
+    private val morningAuthPrefs by lazy {
+        appContext.getSharedPreferences("morning_auth_v10002", Context.MODE_PRIVATE)
+    }
+
+    suspend fun authenticateBetaResearch(): String = morningAuthMutex.withLock {
+        authenticateBetaResearchLocked()
+    }
+
+    private suspend fun authenticateBetaResearchLocked(): String {
         require(secretStore.hasBetaCredentials()) { "Save Beta API key and TOTP secret first" }
         val key = secretStore.getBetaApiKey() ?: error("Beta key missing")
         val totp = secretStore.getBetaTotpSecret() ?: error("Beta TOTP secret missing")
         require(key != secretStore.getApiKey()) { "Alpha and Beta API keys must differ" }
-        // Authentication is explicitly initiated by the user; never auto-retry credentials.
+        // Manual and scheduled requests share the same serialized token path; no credential retries.
         val payload = try {
             apiFactory.betaGroww.createAccessToken(
                 "Bearer $key", TokenRequest(keyType = "totp", totp = TotpGenerator.generate(totp)))
@@ -1449,6 +1460,7 @@ class TradingRepository @Inject constructor(
         cachedBetaResearchToken = token
         betaSessionInvalid = false
         singleApiModePrefs.edit().putBoolean("beta_opt_in",true).apply()
+        morningAuthPrefs.edit().putLong("beta_authenticated_ms",System.currentTimeMillis()).commit()
         auditLogger.log("BETA_RESEARCH", "AUTHENTICATED_READ_ONLY", mapOf(
             "ucc_present" to true, "alpha_ip_unchanged" to true, "orders_permitted" to false
         ))
@@ -1456,7 +1468,7 @@ class TradingRepository @Inject constructor(
     }
 
     /** User selects Alpha-only; never mutate Alpha credentials or any order/GTT. */
-    suspend fun disableBetaResearch() {
+    suspend fun disableBetaResearch(): Unit = morningAuthMutex.withLock {
         singleApiModePrefs.edit().putBoolean("beta_opt_in",false).apply()
         betaSessionInvalid=true
         cachedBetaResearchToken=null
@@ -1467,9 +1479,9 @@ class TradingRepository @Inject constructor(
     }
 
     /**
-     * Beta is usable by Fixed only after explicit manual authentication of a
-     * separate Groww UCC. Missing, expired or same-account credentials mean
-     * Alpha-only Fixed; no automatic Beta login or Alpha order-token borrowing.
+     * Beta is usable by Fixed only after verified authentication of a separate
+     * Groww UCC. Missing, expired or same-account credentials mean Alpha-only
+     * Fixed; no automatic intraday retry or Alpha order-token borrowing.
      */
     private suspend fun fixedBetaMarketTokenOrNull(): String? {
         if (!betaRoutingConfigured() || betaSessionInvalid) return null
@@ -2118,7 +2130,76 @@ class TradingRepository @Inject constructor(
 
     fun hasBrokerCredentials(): Boolean = secretStore.hasApiKey() && secretStore.hasTotpSecret()
 
-    suspend fun authenticate(): AuthenticationResult {
+    /**
+     * User-authorized scheduled login, through the same Groww TOTP endpoint.
+     * Persist the attempt before any request; a crash cannot create a retry loop.
+     * Never bypass broker approval, account checks, cooldown or order permissions.
+     */
+    suspend fun authenticateMorningIfDue(): Unit = morningAuthMutex.withLock {
+        val policy=com.multify.traderpro.engine.MorningAuthenticationPolicy
+        val now=ZonedDateTime.now(INDIA)
+        if(!policy.inWindow(now)||marketCriticalTradeInFlight)return@withLock
+        val day=policy.day(now)
+        val settings=preferences.settings.first()
+        if(hasBrokerCredentials() && policy.due(now,morningAuthPrefs.getString("alpha_attempt_day",null),
+                settings.brokerAuthenticated&&!recoveryGate.requiresReconnect()&&!secretStore.getAccessToken().isNullOrBlank(),
+                settings.authenticatedAtMs)){
+            val admission=recoveryGate.status()
+            if(admission.authRemaining>0 &&
+                (admission.categoryCooldownUntilMs[GrowwApiUsageLedger.Category.AUTH]?:0L)<=System.currentTimeMillis() &&
+                morningAuthPrefs.edit().putString("alpha_attempt_day",day).commit()){
+                auditLogger.logAsync("AUTH","MORNING_TOTP_ATTEMPT",mapOf("account" to "ALPHA","date_ist" to day,"order_authority_changed" to false))
+                // Drop stale execution state before exchanging credentials. Existing
+                // broker-hosted orders/GTTs are untouched; monitor re-verifies recovery.
+                tradingRecoveryReady=false
+                armHotState=null
+                preferences.updateAuthState(authenticated=false)
+                secretStore.clearAccessToken()
+                try{
+                    val result=authenticateLocked(expectedUcc=settings.brokerUcc)
+                    auditLogger.logAsync("AUTH","MORNING_TOTP_SUCCESS",mapOf("account" to "ALPHA",
+                        "static_ip_matched" to result.staticIpMatched,"date_ist" to day))
+                }catch(cancelled:CancellationException){throw cancelled}
+                catch(error:Exception){
+                    armHotState=null
+                    secretStore.clearAccessToken()
+                    recoveryGate.onUnauthorized()
+                    preferences.updateAuthState(authenticated=false)
+                    auditLogger.logAsync("AUTH","MORNING_TOTP_MANUAL_REQUIRED",mapOf("account" to "ALPHA",
+                        "date_ist" to day,"error_type" to error.javaClass.simpleName,"automatic_retry" to false))
+                }
+            }
+        }
+        val alpha=preferences.settings.first()
+        val betaNow=ZonedDateTime.now(INDIA)
+        if(betaRoutingConfigured()&&alpha.brokerAuthenticated&&!recoveryGate.requiresReconnect()&&
+            alpha.brokerUcc.isNotBlank()&&!marketCriticalTradeInFlight&&
+            policy.due(betaNow,morningAuthPrefs.getString("beta_attempt_day",null),betaResearchAuthenticated(),
+                morningAuthPrefs.getLong("beta_authenticated_ms",0L)) &&
+            morningAuthPrefs.edit().putString("beta_attempt_day",policy.day(betaNow)).commit()){
+            betaSessionInvalid=true
+            cachedBetaResearchToken=null
+            secretStore.clearBetaAccessToken()
+            auditLogger.logAsync("AUTH","MORNING_TOTP_ATTEMPT",mapOf("account" to "BETA","read_only" to true))
+            try{
+                authenticateBetaResearchLocked()
+                auditLogger.logAsync("AUTH","MORNING_TOTP_SUCCESS",mapOf("account" to "BETA","read_only" to true))
+            }catch(cancelled:CancellationException){throw cancelled}
+            catch(error:Exception){
+                betaSessionInvalid=true
+                cachedBetaResearchToken=null
+                secretStore.clearBetaAccessToken()
+                auditLogger.logAsync("AUTH","MORNING_TOTP_MANUAL_REQUIRED",mapOf("account" to "BETA",
+                    "error_type" to error.javaClass.simpleName,"automatic_retry" to false,"alpha_unchanged" to true))
+            }
+        }
+    }
+
+    suspend fun authenticate(): AuthenticationResult = morningAuthMutex.withLock {
+        authenticateLocked()
+    }
+
+    private suspend fun authenticateLocked(expectedUcc:String=""): AuthenticationResult {
         recoveryGate.checkRequestAllowed(GrowwApiUsageLedger.Category.AUTH)
         auditLogger.log("AUTH", "AUTHENTICATION_ATTEMPT", mapOf("method" to "TOTP"))
         val settings = preferences.settings.first()
@@ -2137,8 +2218,8 @@ class TradingRepository @Inject constructor(
         }
         val token = tokenResponse.token?.takeIf { it.isNotBlank() }
             ?: error("Groww did not return an access token. Verify the TOTP token/secret and phone time.")
-        secretStore.putAccessToken(token)
         val profile = apiFactory.groww.userProfile(bearer(token)).requirePayload("Groww profile")
+        require(profile.ucc?.isNotBlank()==true && (expectedUcc.isBlank() || expectedUcc.equals(profile.ucc,true))) { "Groww Alpha account identity could not be verified" }
         if (profile.ucc?.isNotBlank() == true && profile.ucc.equals(secretStore.getBetaUcc(), true)) {
             secretStore.clearBetaAccessToken()
             cachedBetaResearchToken = null
@@ -2147,6 +2228,7 @@ class TradingRepository @Inject constructor(
         }
         val cashEnabled = profile.nseEnabled && profile.activeSegments.any { it.equals("CASH", true) }
         require(cashEnabled) { "Groww profile is not enabled for NSE CASH trading" }
+        secretStore.putAccessToken(token)
         // No wallet query during authentication. Account identity/DDPI remain verified.
         val expiry = tokenResponse.expiry.orEmpty()
         preferences.updateAuthState(
@@ -15452,8 +15534,8 @@ class TradingRepository @Inject constructor(
     }
 
     private suspend fun ensureToken(): String? {
-        // Never silently regenerate an expired Groww token. A manual Authenticate action is
-        // required after HTTP 401; this prevents background workers from consuming auth quota.
+        // No lazy token refresh or intraday retry. The separate bounded morning
+        // scheduler or an explicit manual Authenticate action may restore the session.
         if (recoveryGate.requiresReconnect()) return null
         val settings = preferences.settings.first()
         if (!settings.brokerAuthenticated) return null
