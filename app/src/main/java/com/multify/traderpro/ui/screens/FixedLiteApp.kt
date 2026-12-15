@@ -152,7 +152,7 @@ fun FixedLiteApp(viewModel: TraderViewModel = hiltViewModel()) {
                         IconButton(onClick = { page = LitePage.SETTINGS }) {
                             Icon(Icons.Default.Settings, contentDescription = "Open settings")
                         }
-                        IconButton(onClick = { if(page==LitePage.INSTITUTIONAL) viewModel.refreshInstitutionalResearch() else viewModel.refresh() }, enabled = !state.loading && (page!=LitePage.INSTITUTIONAL || !state.researchScanning)) {
+                        if (page != LitePage.INSTITUTIONAL) IconButton(onClick = { viewModel.refresh() }, enabled = !state.loading) {
                             Icon(Icons.Default.Refresh, contentDescription = "Refresh dashboard")
                         }
                     },
@@ -974,6 +974,8 @@ internal fun LiteRangeScreen(state: TraderUiState) {
     val rows = state.dashboard?.workingRangeRecommendations.orEmpty()
         .sortedWith(compareBy<WorkingRangeRecommendationDto> { it.state != "IN_RANGE" }.thenByDescending { it.confirmedAtMs })
     val confirmed = rows.count { it.state == "IN_RANGE" }
+    var showHistory by rememberSaveable { mutableStateOf(false) }
+    val visibleRows = if (showHistory) rows else rows.filter { it.state == "IN_RANGE" }
     LazyColumn(
         Modifier.fillMaxSize().testTag("working-range-screen"),
         contentPadding = PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 24.dp),
@@ -983,17 +985,17 @@ internal fun LiteRangeScreen(state: TraderUiState) {
             LiteCard {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text("WORKING RANGE", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
-                        Text("Independent strategy", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text("Working Range", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
-                    StatusPill("LIVE SCAN", LiteTone.INFO)
+                    StatusPill("PILOT", LiteTone.INFO)
                 }
-                Text("Reuses completed Fixed 15-minute evaluations and quotes.", style = MaterialTheme.typography.bodyMedium)
                 ChipGroup {
                     StatusPill("Two distinct scans", LiteTone.INFO)
                     StatusPill(if (state.settings.workingRangeEnabled) "Auto-Buy ON" else "Auto-Buy OFF", if (state.settings.workingRangeEnabled) LiteTone.WARNING else LiteTone.NEUTRAL)
                 }
-                Text("Pilot results are not a validated win rate. Missing inputs remain missing.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                DisclosureSection("Strategy evidence",initiallyExpanded=false) {
+                    Text("Separate qualification and exit rules; reuses completed Fixed 15-minute evaluations and quotes. Pilot outcomes are not a validated win rate.")
+                }
             }
         }
         item(key = "range-metrics") {
@@ -1003,9 +1005,12 @@ internal fun LiteRangeScreen(state: TraderUiState) {
             )
         }
         item(key = "range-title") {
-            SectionTitle("Working Range observations", "Entry quality and sampled outcomes")
+            SectionTitle("Current range candidates", "$confirmed confirmed · research status")
+            if (rows.size > confirmed) TextButton(onClick={showHistory=!showHistory}) {
+                Text(if(showHistory) "Hide previous observations" else "Previous observations (${rows.size-confirmed})")
+            }
         }
-        if (rows.isEmpty()) {
+        if (visibleRows.isEmpty()) {
             item(key = "range-empty") {
                 EmptyStateCard(
                     "No confirmed range candidates",
@@ -1013,7 +1018,7 @@ internal fun LiteRangeScreen(state: TraderUiState) {
                 ) { Icon(Icons.Default.Timeline, contentDescription = null) }
             }
         } else {
-            items(rows, key = { "range-" + it.symbol + "-" + it.scanStartedAtMs }) { row ->
+            items(visibleRows, key = { "range-" + it.symbol + "-" + it.scanStartedAtMs }) { row ->
                 WorkingRangeCard(row,state.equityResearch)
             }
         }
@@ -1031,17 +1036,19 @@ private fun WorkingRangeCard(row: WorkingRangeRecommendationDto,research: com.mu
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(row.symbol, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text("Age " + fmt(row.candidateAgeMinutes) + " min · " + row.autoBuyState, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(rupees(row.entryPrice), style = MaterialTheme.typography.bodyMedium)
             }
-            StatusPill(row.state, tone)
+            StatusPill(prettyState(row.state), tone)
         }
+        Text(prettyState(row.autoBuyState),style=MaterialTheme.typography.labelSmall)
+        DisclosureSection("details",initiallyExpanded=false) {
         CompactTradePrices(row.entryPrice, row.targetPrice,
             row.entryPrice.takeIf { it.isFinite() && it > 0.0 }?.let(com.multify.traderpro.engine.WorkingRangeExitPolicy::stopPrice))
         Text("Reference levels · actual stop based on fill", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         ReferenceOutcomeLabel(research,row.symbol,row.entryPrice,row.confirmedAtMs)
         SessionMoveLabel(research,row.symbol)
         Text(row.sampledOutcomeNote,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-        DisclosureSection("details",initiallyExpanded=false) {
+        Text("Age " + fmt(row.candidateAgeMinutes) + " min")
         Text("First qualified " + rupees(row.firstQualifiedPrice) + " · drift " + pct(row.driftFromFirstQualifiedPct) + " · recorded research stop -" + pct(row.researchStopPct), style = MaterialTheme.typography.labelSmall)
         Text(row.reason, style = MaterialTheme.typography.bodySmall)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
