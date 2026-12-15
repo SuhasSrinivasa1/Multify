@@ -77,6 +77,7 @@ private fun InstitutionalDisclosuresContent(state:TraderUiState,onRefresh:()->Un
                 else OutlinedButton(onClick={side="SELL"},modifier=Modifier.weight(1f).testTag("institutional-sells")){Text("Sells")}
             }
             Text("${filter.replace('_',' ')} · ${source.replace('_',' ')} · ${days} sessions · ${sector.ifBlank{"All sectors"}}",style=MaterialTheme.typography.labelMedium)
+            OutlinedButton(onClick=onRefresh,enabled=!state.researchScanning,modifier=Modifier.fillMaxWidth()){Text(if(state.researchScanning)"Refreshing…" else "Refresh disclosures")}
             DisclosureSection("investor, source and period filters",initiallyExpanded=false) {
             FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
                 FilterChip(selected=filter=="OWNERSHIP",onClick={filter="OWNERSHIP"},label={Text("All verified owners")})
@@ -115,7 +116,6 @@ private fun InstitutionalDisclosuresContent(state:TraderUiState,onRefresh:()->Un
             }
 
             }
-            OutlinedButton(onClick=onRefresh,enabled=!state.researchScanning,modifier=Modifier.fillMaxWidth()){Text(if(state.researchScanning)"Refreshing…" else "Refresh disclosures")}
             Text("Through ${ranked.through.ifBlank{"unavailable"}} · partial published disclosures, not live institutional flows",style=MaterialTheme.typography.bodySmall)
             if(report!=null && report.day!=state.equityResearch.latestDay) Text("Older cached disclosure",color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
             DisclosureSection("disclosure coverage and hourly data",initiallyExpanded=false) {
