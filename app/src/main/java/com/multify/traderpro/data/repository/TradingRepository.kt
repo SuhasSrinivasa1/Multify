@@ -2004,6 +2004,13 @@ class TradingRepository @Inject constructor(
     /** Read-only prior Working Range confirmations for Daily Top Five; no order API. */
     internal fun dailyTopFiveRangeEvidence() = workingRangeRecommendationStore.confirmedResearchRows()
 
+    // Read only. No queue flush, quote request or authorization. Service posts
+    // alerts after the existing order/protection path.
+    internal fun workingRangeResearchAlertsToday() =
+        workingRangeRecommendationStore.recent(LocalDate.now(INDIA).toString())
+            .filter { it.confirmedAtMs>0L }
+
+
     /** Explicit operator read only. Reuses the shared inventory mutex/cache; never enrolls holdings or invokes orders. */
     suspend fun refreshPortfolioInventoryReadOnly():String {
         val token=ensureToken() ?: return "Authenticate Alpha first."

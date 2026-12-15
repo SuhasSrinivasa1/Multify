@@ -95,3 +95,9 @@ This register prevents repeating a previously tested change without explaining w
 - Daily token expiry is 06:00; notify on disconnected recovery before premarket, never auto-submit credentials. A remote GTT cannot be asserted verified without authenticated broker evidence.
 - Aggregate repeated news duplicate log messages while retaining feed counts; do not weaken symbol/sentiment eligibility or fabricate alerts.
 - Do not rebuild an existing swing notification engine because an older installed build lacks it. Confirm package/version and retain v9.0.82 implementation.
+
+## Dec15 Working Range and cross-engine recurrence
+- Do not count IN_RANGE as total confirmed; terminal and weakening rows are also confirmations. Do not treat a technical match or absent offer as an actionable BUY (TAC). Keep alert eligibility distinct from trading. Unknown/zero spread is not proof of tight spread.
+- Do not rely on candidate re-evaluation alone to detect stops (APEX/SETL reported Dec14, EPIGRAL Dec15 raw). Retain independent P3 path and explicit tracker discrepancy. Do not overwrite order state from broad sweeps.
+- Do not promote Dec11 one-day champion or refit on Dec14/15 to manufacture 100%; preserve frozen benchmark and test independent holdout. No combined rate across mismatched horizons.
+- Do not equate pending WR or Candle detection with confirmed Fixed publication; measure comparable event and notification clocks. Fixed cycle-ready to post 119–330ms in Dec15 partial archive. No moving notifications before existing protection path.

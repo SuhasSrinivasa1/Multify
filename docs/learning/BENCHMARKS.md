@@ -54,3 +54,6 @@ A new strategy or timing challenger must:
 
 ## 7. December 15 partial-session baseline and corrected clock
 [v9.0.81 Dec15 raw partial benchmark](benchmarks/v9.0.81-2026-12-15-partial.md). 12 completed scans median 260.6s; 2824 Alpha wire requests, 4 429s; 8 Fixed events, 0 full targets after actual publication in available receipt samples; 18 candle setups, no resolved net outcomes. Legacy scan-start cohort superseded for publication-clock interpretation only; do not combine incomparable windows or infer profitability.
+
+## 8. Working Range December 14–15 follow-up
+[Review](benchmarks/working-range-2026-12-14-15-review.md): Dec14 prior report 5 target/6 stop from 11 remaining-session events; Dec15 raw two sampled stops (one tracker miss), no target, incomplete horizons. No validated 100% filter. Reuse P3 variants and add presentation-only alert coverage, suppression and timing metrics.

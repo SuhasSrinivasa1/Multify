@@ -1143,6 +1143,7 @@ class TradingEngineService : Service() {
                             // This never posts mid-scan or before SELL/GTT safeguards.
                             scope.launch {
                                 notifyNewFixedRecommendationsAfterOrderPath()
+                                notifyWorkingRangeResearchAfterOrderPath()
                             }
                             scope.launch(Dispatchers.IO) {
                                 runCatching { repository.prepareNextFixedDiscoverySweep() }
@@ -1286,6 +1287,57 @@ class TradingEngineService : Service() {
         }
     }
 
+    @Synchronized private fun notifyWorkingRangeResearchAfterOrderPath() {
+        val now=System.currentTimeMillis()
+        val clock=ZonedDateTime.now(INDIA)
+        if(!com.multify.traderpro.engine.NseEquitySessionCalendar.isFixedNewEntryWindow(clock))return
+        val rows=repository.workingRangeResearchAlertsToday()
+        val prefs=getSharedPreferences("working_range_research_notifications_v9084",Context.MODE_PRIVATE)
+        val day=clock.toLocalDate().toString()
+        val seen=if(prefs.getString("day","")==day)
+            prefs.getStringSet("posted",emptySet()).orEmpty().toMutableSet() else mutableSetOf()
+        val manager=getSystemService(NotificationManager::class.java)
+        val channel="working_range_entry_research_v1"
+        manager.createNotificationChannel(NotificationChannel(channel,"Working Range entry research",NotificationManager.IMPORTANCE_DEFAULT))
+        val enabled=manager.areNotificationsEnabled()&&manager.getNotificationChannel(channel)?.importance!=NotificationManager.IMPORTANCE_NONE
+        for(row in rows){
+            val key=row.symbol.uppercase(Locale.US)+"|"+row.confirmedAtMs
+            if(key in seen||now-row.confirmedAtMs !in 0L..120_000L)continue
+            val reason=com.multify.traderpro.engine.WorkingRangeResearchAlertPolicy.reason(
+                now,row.confirmedAtMs,row.lastObservedAtMs,row.state,row.autoBuyState,row.marketabilityState,
+                row.quoteClientReceiptAgeMs,row.entryPrice,row.targetPrice,row.researchStopPct,
+                row.firstQualifiedPrice,row.lastPrice,row.bestSellOffer,row.spreadBps)
+            auditLogger.logAsync("WORKING_RANGE_ALERT","ELIGIBILITY_V9084",mapOf(
+                "symbol" to row.symbol,"confirmed_at_ms" to row.confirmedAtMs,"evaluated_at_ms" to now,
+                "confirmation_to_evaluation_ms" to now-row.confirmedAtMs,"book_state" to row.marketabilityState,
+                "reason" to (reason?:if(enabled)"ELIGIBLE_RESEARCH_ALERT" else "NOTIFICATIONS_BLOCKED"),
+                "execution_authority" to false,"extra_groww_calls" to 0))
+            if(reason!=null||!enabled)continue
+            fun fmt(v:Double)=String.format(Locale.US,"%.2f",v)
+            val stop=row.entryPrice*(1-row.researchStopPct/100)
+            val msg="Reference entry ₹"+fmt(row.entryPrice)+" · target ₹"+fmt(row.targetPrice)+" · stop ₹"+fmt(stop)
+            try{
+                manager.notify(730000+(key.hashCode() and 0x7fff),NotificationCompat.Builder(this,channel)
+                    .setSmallIcon(R.drawable.ic_stat_trader)
+                    .setContentTitle("Working Range · "+row.symbol+" · entry watch")
+                    .setContentText(msg)
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(msg+
+                        "\nObserved offer ₹"+fmt(row.bestSellOffer!!)+
+                        " at confirmation/update. Research only; recheck live Alpha quote before any manual order. No fill or win guaranteed."))
+                    .setAutoCancel(true).setOnlyAlertOnce(true).build())
+                seen.add(key)
+                prefs.edit().putString("day",day).putStringSet("posted",seen.toSet()).apply()
+                auditLogger.logAsync("WORKING_RANGE_ALERT","POST_REQUESTED_V9084",mapOf(
+                    "symbol" to row.symbol,"confirmed_at_ms" to row.confirmedAtMs,
+                    "post_requested_at_ms" to System.currentTimeMillis(),"entry" to row.entryPrice,
+                    "target" to row.targetPrice,"research_stop" to stop,"not_device_delivery_proof" to true,
+                    "execution_authority" to false))
+            }catch(e:Exception){
+                auditLogger.logAsync("WORKING_RANGE_ALERT","POST_FAILED",mapOf("symbol" to row.symbol,"type" to e.javaClass.simpleName))
+            }
+        }
+    }
+
     private fun notifyCandleResearch() {
         val rows=repository.drainCandleResearchAlerts()
         if(rows.isEmpty())return
@@ -1300,6 +1352,10 @@ class TradingEngineService : Service() {
             val message=group.distinctBy{it.symbol}.take(6).joinToString("\n"){
                 it.symbol+" · "+it.minutes+"m · "+it.match.pattern
             }+if(symbols.size>6)"\n+"+(symbols.size-6)+" more; see Research" else ""
+            auditLogger.logAsync("CANDLE_RESEARCH","GROUP_ALERT_POST_REQUEST_V9084",mapOf(
+                "side" to direction,"events" to group.map{mapOf("symbol" to it.symbol,"id" to it.id,
+                    "detected_at_ms" to it.detectedAtMs,"reference_at_ms" to it.referenceAtMs)},
+                "post_request_at_ms" to System.currentTimeMillis(),"not_device_delivery_proof" to true))
             manager.notify(69000+side,NotificationCompat.Builder(this,channel)
                 .setSmallIcon(R.drawable.ic_stat_trader).setContentTitle("Candle research "+direction+" · "+symbols.joinToString().take(100))
                 .setContentText("Conditional trigger · research only · no order")
