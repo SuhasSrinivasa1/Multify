@@ -1381,7 +1381,7 @@ class TradingRepository @Inject constructor(
         expectedStaticIp: String,
         packageFilter: String,
         holdingBudgetRupees: Long
-    ) {
+    ) = morningAuthMutex.withLock {
         require(holdingBudgetRupees in MIN_BUDGET..MAX_BUDGET) { "Holding budget must be between ₹10,000 and ₹2,00,000" }
         require(expectedStaticIp.isBlank() || isValidIp(expectedStaticIp)) { "Enter a valid IPv4/IPv6 static IP" }
         preferences.updateBrokerSettings(expectedStaticIp, packageFilter, holdingBudgetRupees)
@@ -1389,6 +1389,8 @@ class TradingRepository @Inject constructor(
         if (totpSecret.isNotBlank()) secretStore.putTotpSecret(totpSecret)
         if (apiKeyOrToken.isNotBlank() || totpSecret.isNotBlank()) {
             secretStore.clearAccessToken()
+            armHotState=null
+            tradingRecoveryReady=false
             preferences.updateAuthState(authenticated = false)
         }
     }
@@ -1403,7 +1405,7 @@ class TradingRepository @Inject constructor(
         !betaSessionInvalid && !secretStore.getBetaAccessToken().isNullOrBlank()
 
     /** Beta is research-only. Credentials never enter Alpha's token, orders or inventory. */
-    suspend fun saveBetaResearchSettings(apiKey: String, totpSecret: String) {
+    suspend fun saveBetaResearchSettings(apiKey: String, totpSecret: String) = morningAuthMutex.withLock {
         require(apiKey.isNotBlank() || totpSecret.isNotBlank()) { "Enter Beta credentials to save" }
         if (apiKey.isNotBlank()) {
             require(apiKey.trim() != secretStore.getApiKey()) { "Beta API key must differ from Alpha" }
@@ -1466,7 +1468,7 @@ class TradingRepository @Inject constructor(
     }
 
     /** User selects Alpha-only; never mutate Alpha credentials or any order/GTT. */
-    suspend fun disableBetaResearch() {
+    suspend fun disableBetaResearch() = morningAuthMutex.withLock {
         singleApiModePrefs.edit().putBoolean("beta_opt_in",false).apply()
         betaSessionInvalid=true
         cachedBetaResearchToken=null
@@ -2154,7 +2156,7 @@ class TradingRepository @Inject constructor(
                 preferences.updateAuthState(authenticated=false)
                 secretStore.clearAccessToken()
                 try{
-                    val result=authenticateLocked()
+                    val result=authenticateLocked(expectedUcc=settings.brokerUcc)
                     auditLogger.logAsync("AUTH","MORNING_TOTP_SUCCESS",mapOf("account" to "ALPHA",
                         "static_ip_matched" to result.staticIpMatched,"date_ist" to day))
                 }catch(cancelled:CancellationException){throw cancelled}
@@ -2197,7 +2199,7 @@ class TradingRepository @Inject constructor(
         authenticateLocked()
     }
 
-    private suspend fun authenticateLocked(): AuthenticationResult {
+    private suspend fun authenticateLocked(expectedUcc:String=""): AuthenticationResult {
         recoveryGate.checkRequestAllowed(GrowwApiUsageLedger.Category.AUTH)
         auditLogger.log("AUTH", "AUTHENTICATION_ATTEMPT", mapOf("method" to "TOTP"))
         val settings = preferences.settings.first()
@@ -2216,8 +2218,8 @@ class TradingRepository @Inject constructor(
         }
         val token = tokenResponse.token?.takeIf { it.isNotBlank() }
             ?: error("Groww did not return an access token. Verify the TOTP token/secret and phone time.")
-        secretStore.putAccessToken(token)
         val profile = apiFactory.groww.userProfile(bearer(token)).requirePayload("Groww profile")
+        require(profile.ucc?.isNotBlank()==true && (expectedUcc.isBlank() || expectedUcc.equals(profile.ucc,true))) { "Groww Alpha account identity could not be verified" }
         if (profile.ucc?.isNotBlank() == true && profile.ucc.equals(secretStore.getBetaUcc(), true)) {
             secretStore.clearBetaAccessToken()
             cachedBetaResearchToken = null
@@ -2226,6 +2228,7 @@ class TradingRepository @Inject constructor(
         }
         val cashEnabled = profile.nseEnabled && profile.activeSegments.any { it.equals("CASH", true) }
         require(cashEnabled) { "Groww profile is not enabled for NSE CASH trading" }
+        secretStore.putAccessToken(token)
         // No wallet query during authentication. Account identity/DDPI remain verified.
         val expiry = tokenResponse.expiry.orEmpty()
         preferences.updateAuthState(
