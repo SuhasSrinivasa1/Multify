@@ -12,5 +12,8 @@ No Settings changes, no top or bottom navigation changes, no portfolio calculati
 ## Validation
 Exact source-lock overlay compares against v10.0.2 head b17d0ac14238deebd3648a8f214f282f37297d93. Only PortfolioIntelligenceScreen, the existing isolated Android smoke test file, and build version/package metadata are approved source paths. Existing 737 unit tests and all prior locks rerun. Emulator UI test remains subject to Android test dependency resolution; previous run failed before tests began due Maven Central HTTP 429 for Hamcrest and kotlinx-coroutines-test.
 
+## CI
+A pull-request validation workflow is also installed on the v10.0.2 base branch so this cumulative UI change is built and tested against the PR head, not an earlier branch snapshot.
+
 ## Release status
 v10.0.3 TEST APK only after CI build, test and signature checks. This is a focused visual decluttering improvement; not a new strategy or a production certification.
