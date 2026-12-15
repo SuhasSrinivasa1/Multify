@@ -30,3 +30,5 @@ version,session_or_scope,metric,denominator,value,unit,evidence_level,reference
 9.0.85,2026-12-15 CI,android_unit_tests,718,718,tests,CI_observed,https://github.com/SuhasSrinivasa1/Multify/actions/runs/49555522942
 9.0.86,synthetic warm request span,relative_lookback_reduction,7,85.714,pct,synthetic_proxy,../benchmarks/v9.0.86-history-benchmarks.md
 9.0.86,market acceptance,live_accuracy,,,pct,not_established,../benchmarks/v9.0.86-history-benchmarks.md
+9.0.86,2026-12-15 CI,android_unit_tests,724,724,tests,CI_observed,https://github.com/SuhasSrinivasa1/Multify/actions/runs/49565965911
+9.0.87,market acceptance,manual_target_net_accuracy,,,pct,not_established,../changes/2026-12-15-v9087-manual-trade-delivery.md
