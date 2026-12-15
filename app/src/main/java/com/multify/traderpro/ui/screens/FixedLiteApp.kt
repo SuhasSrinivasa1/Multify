@@ -601,7 +601,9 @@ internal fun LiteFixedScreen(
         item(key = "fixed-scan-performance") {
             LiteCard {
                 SectionTitle("Scan performance", "Last 30 completed · local logs only")
-            DisclosureSection("scan diagnostics",initiallyExpanded=false) {
+            Text("Latest completed scan: "+(recentScans.lastOrNull()?.let{fmt(it.elapsedMs/1000.0)+" s"}?:"—")+
+                " · "+recentScans.size+" completed samples · intended spacing 90 s",style=MaterialTheme.typography.bodyMedium)
+            DisclosureSection("scan diagnostics",initiallyExpanded=true) {
                 MetricPair(
                     { MetricTile("Median scan",
                         scanMedianMs?.let { fmt(it / 1000.0) + " s" } ?: "—",
@@ -688,7 +690,7 @@ private fun FixedRecommendationCard(
             }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 StatusPill(row.qualityTier, tierTone)
-                StatusPill(if (row.executionEligible) "ACTIONABLE" else "RESEARCH ONLY", if (row.executionEligible) LiteTone.POSITIVE else LiteTone.WARNING)
+                StatusPill(if (row.executionEligible) "ACTIONABLE" else if(row.qualityTier.equals("PRIMARY",true)) "ENTRY PAUSED" else "RESEARCH ONLY", if (row.executionEligible) LiteTone.POSITIVE else LiteTone.WARNING)
             }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -698,6 +700,7 @@ private fun FixedRecommendationCard(
         ReferenceOutcomeLabel(research,row.symbol,row.entryPrice,row.fixedActualPublishedAtMs)
         SessionMoveLabel(research,row.symbol)
         Text("Published " + timeLabel(row.fixedActualPublishedAtMs ?: 0L),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        if(!row.executionEligible)Text(row.reason,style=MaterialTheme.typography.bodySmall,maxLines=4,overflow=TextOverflow.Ellipsis)
         DisclosureSection("signal evidence",initiallyExpanded=false) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("Score " + fmt(row.score) + " · confidence " + fmt(row.confidence * 100.0) + "%", style = MaterialTheme.typography.labelSmall)
@@ -954,7 +957,10 @@ internal fun LiteManualScreen(state: TraderUiState, viewModel: TraderViewModel) 
 internal fun LiteRangeScreen(state: TraderUiState) {
     val rows = state.dashboard?.workingRangeRecommendations.orEmpty()
         .sortedWith(compareBy<WorkingRangeRecommendationDto> { it.state != "IN_RANGE" }.thenByDescending { it.confirmedAtMs })
-    val confirmed = rows.count { it.state == "IN_RANGE" }
+    val confirmed = rows.count { it.confirmedAtMs > 0L }
+    val inRange=rows.count{it.state=="IN_RANGE"}
+    val targetFirst=rows.count{it.state in setOf("TARGET_FIRST_SAMPLED","TARGET_HIT_SAMPLED")}
+    val stopFirst=rows.count{it.state=="STOP_FIRST_SAMPLED"}
     LazyColumn(
         Modifier.fillMaxSize().testTag("working-range-screen"),
         contentPadding = PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 24.dp),
@@ -980,8 +986,16 @@ internal fun LiteRangeScreen(state: TraderUiState) {
         item(key = "range-metrics") {
             MetricPair(
                 { MetricTile("Candidates", rows.size.toString(), "Retained observations") },
-                { MetricTile("Confirmed", confirmed.toString(), "IN_RANGE after distinct scans", tone = if (confirmed > 0) LiteTone.POSITIVE else LiteTone.NEUTRAL) }
+                { MetricTile("Confirmed", confirmed.toString(), inRange.toString()+" still IN_RANGE", tone = if (inRange > 0) LiteTone.POSITIVE else LiteTone.NEUTRAL) }
             )
+        }
+        item(key="range-outcomes"){
+            LiteCard {
+                Text("Tracker outcomes · sampled only",style=MaterialTheme.typography.titleMedium)
+                Text("Target first "+targetFirst+" · stop first "+stopFirst+" · unresolved "+(confirmed-targetFirst-stopFirst))
+                Text("Independent full-market replay may disagree. Export retains both; this is not a validated win rate or fill.",style=MaterialTheme.typography.bodySmall)
+                Text("Entry-watch notifications: confirmed, recent and observed sell offer; not automatic BUY.",style=MaterialTheme.typography.bodySmall)
+            }
         }
         item(key = "range-title") {
             SectionTitle("Working Range observations", "Entry quality and sampled outcomes")
@@ -1022,6 +1036,10 @@ private fun WorkingRangeCard(row: WorkingRangeRecommendationDto,research: com.mu
         ReferenceOutcomeLabel(research,row.symbol,row.entryPrice,row.confirmedAtMs)
         SessionMoveLabel(research,row.symbol)
         Text(row.sampledOutcomeNote,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        if(row.confirmedAtMs>0L){
+            Text("Confirmed "+timeLabel(row.confirmedAtMs)+" · last observation "+timeLabel(row.lastObservedAtMs),style=MaterialTheme.typography.bodySmall)
+            Text("Book at observation: "+prettyState(row.marketabilityState)+" · offer "+rupees(row.bestSellOffer),style=MaterialTheme.typography.bodySmall)
+        }
         DisclosureSection("details",initiallyExpanded=false) {
         Text("First qualified " + rupees(row.firstQualifiedPrice) + " · drift " + pct(row.driftFromFirstQualifiedPct) + " · recorded research stop -" + pct(row.researchStopPct), style = MaterialTheme.typography.labelSmall)
         Text(row.reason, style = MaterialTheme.typography.bodySmall)

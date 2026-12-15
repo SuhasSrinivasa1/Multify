@@ -364,19 +364,29 @@ class FixedMarketPathTelemetry @Inject constructor(
                 "maturity_requires_sample_within_3m_of_horizon" to true,
                 "rows" to rangeRows.map { row ->
                     val path = rangePaths[row.symbol.uppercase(Locale.US) to row.confirmedAtMs].orEmpty()
+                    val horizonRows=listOf(15,30,60).map { horizon ->
+                        com.multify.traderpro.engine.WorkingRangeP3OutcomePolicy.study(
+                            row.confirmedAtMs,row.entryPrice,row.targetPct,row.researchStopPct,path,horizon)
+                    }
+                    val independent=horizonRows.last()["first_touch_sampled"]
+                    val tracker=when(row.state){
+                        "TARGET_FIRST_SAMPLED","TARGET_HIT_SAMPLED"->"TARGET_FIRST"
+                        "STOP_FIRST_SAMPLED"->"STOP_FIRST"
+                        else->"UNRESOLVED"
+                    }
                     mapOf(
                         "symbol" to row.symbol,
                         "confirmed_at_ms" to row.confirmedAtMs,
+                        "independent_60m_sampled_first_touch" to independent,
+                        "tracker_first_touch" to tracker,
+                        "tracker_independent_disagreement" to (independent in setOf("TARGET_FIRST","STOP_FIRST")&&independent!=tracker),
+                        "independent_path_provisional_not_per_symbol_tick_time" to true,
                         "entry_price" to row.entryPrice,
                         "target_pct" to row.targetPct,
                         "stop_pct" to row.researchStopPct,
                         "original_tracker_state" to row.state,
                         "original_tracker_last_observed_at_ms" to row.lastObservedAtMs,
-                        "horizons" to listOf(15,30,60).map { horizon ->
-                            com.multify.traderpro.engine.WorkingRangeP3OutcomePolicy.study(
-                                row.confirmedAtMs, row.entryPrice, row.targetPct, row.researchStopPct,
-                                path, horizon)
-                        }
+                        "horizons" to horizonRows
                     )
                 }
             ),
