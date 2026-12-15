@@ -129,7 +129,7 @@ fun FixedLiteApp(viewModel: TraderViewModel = hiltViewModel()) {
                                     LitePage.FIXED -> "15-minute Fixed strategy"
                                     LitePage.WORKING_RANGE -> "Working Range pilot"
                                     LitePage.MANUAL -> "Intraday MIS BUY / SELL"
-                                    LitePage.LARGE_CAP -> "Large-cap research"
+                                    LitePage.LARGE_CAP -> "Equity research"
                                     LitePage.SIX_MONTH_LOW -> "3M / 6M lows"
                                     LitePage.INSTITUTIONAL -> "Institutional & news intelligence"
                                     LitePage.PORTFOLIO -> "Alpha holdings and portfolio analysis"
@@ -266,8 +266,8 @@ private fun ResearchHub(onNavigate:(LitePage)->Unit){
             Triple(LitePage.LARGE_CAP,"Equity watch","Intraday and swing research"),
             Triple(LitePage.SIX_MONTH_LOW,"Historical lows","3-month and 6-month support research"),
             Triple(LitePage.INSTITUTIONAL,"Market intelligence","Disclosures and live news"),
-            Triple(LitePage.AVERAGES,"Fixed performance","Sampled outcomes, not broker profit"),
-            Triple(LitePage.CANDLE_RESEARCH,"Candle strategy","50 directional patterns · conditional research levels"))
+            Triple(LitePage.AVERAGES,"Performance","Sampled outcomes, not broker profit"),
+            Triple(LitePage.CANDLE_RESEARCH,"Candle strategy","Independent candle research"))
         destinations.forEach{(dest,title,subtitle)->
             Card(onClick={onNavigate(dest)},modifier=Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)){
                 ListItem(headlineContent={Text(title)},supportingContent={Text(subtitle)},trailingContent={Text("›")})
@@ -454,8 +454,12 @@ internal fun LiteFixedScreen(
     val recommendations = dashboard?.fixedForecasts.orEmpty()
         .sortedWith(compareBy<ForecastDto> { it.rank }.thenByDescending { it.generatedAtMs })
     var showAllRecommendations by rememberSaveable { mutableStateOf(false) }
-    val visibleRecommendations = if (showAllRecommendations) recommendations else
-        recommendations.sortedByDescending { it.generatedAtMs }.take(20).sortedBy { it.rank }
+    val brokerReady = state.settings.brokerAuthenticated && !state.brokerReconnectRequired &&
+        state.settings.staticIpMatched && !state.settings.safetyHalt && dashboard?.halted != true
+    val activeRecommendations = recommendations.filter {
+        FixedBuyAvailabilityPolicy.canBuy(nowMs, brokerReady, it.status, it.executionEligible)
+    }
+    val historyRecommendations = recommendations.filterNot { it in activeRecommendations }
     val positions = dashboard?.positions.orEmpty().filter { it.quantity > 0 }
     val discoveryTone = when (health.discovery.uppercase(Locale.US)) {
         "READY", "HEALTHY", "COMPLETE" -> LiteTone.POSITIVE
@@ -480,8 +484,65 @@ internal fun LiteFixedScreen(
         contentPadding = PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        if (positions.isNotEmpty() || dashboard?.halted == true || state.settings.safetyHalt) {
+        item(key = "fixed-protection") {
+            LiteCard {
+                SectionTitle("Position protection", "Broker GTT status · independent of scanner")
+                StatusPill(
+                    if (dashboard?.halted == true || state.settings.safetyHalt) "SAFETY HALT · NEW BUYS BLOCKED" else "PROTECTION MONITOR INDEPENDENT",
+                    if (dashboard?.halted == true || state.settings.safetyHalt) LiteTone.NEGATIVE else LiteTone.POSITIVE
+                )
+                if (positions.isEmpty()) {
+                    Text("No app-owned open holdings in this installation.", style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    positions.forEachIndexed { index, position ->
+                        PositionRow(position,state.equityResearch)
+                        if (index != positions.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                }
+            }
+        }
+
+        }
+        item(key = "fixed-recommendations-title") {
+            SectionTitle("Buy opportunities", activeRecommendations.size.toString() + " available · " + recommendations.size + " published")
+
+        }
+        if (activeRecommendations.isEmpty()) {
+            item(key = "fixed-empty") {
+                EmptyStateCard(
+                    "No actionable BUY now",
+                    if (!state.settings.brokerAuthenticated || state.brokerReconnectRequired) "Connect Alpha and verify the registered static IP to enable market data."
+                    else "No current recommendation passes the existing entry-availability checks."
+                ) { Icon(Icons.Default.TrendingUp, contentDescription = null) }
+            }
+        } else {
+            items(activeRecommendations, key = { "fixed-" + it.symbol + "-" + it.generatedAtMs }) { row ->
+                FixedRecommendationCard(
+                    row, onBuy, nowMs, state.equityResearch,
+                    state.settings.brokerAuthenticated && !state.brokerReconnectRequired && state.settings.staticIpMatched &&
+                        !state.settings.safetyHalt && dashboard?.halted != true
+                )
+            }
+        }
+        if (historyRecommendations.isNotEmpty()) {
+            item(key = "fixed-history-title") {
+                TextButton(onClick = { showAllRecommendations = !showAllRecommendations }) {
+                    Text(if (showAllRecommendations) "Hide previous recommendations" else "Previous recommendations (" + historyRecommendations.size + ")")
+                }
+            }
+            if (showAllRecommendations) items(historyRecommendations, key = { "history-" + it.symbol + "-" + it.generatedAtMs }) { row ->
+                FixedRecommendationCard(row, onBuy, nowMs, state.equityResearch, brokerReady)
+            }
+        }
+
         item(key = "fixed-overview") {
             LiteCard {
+                ChipGroup {
+                    StatusPill(if (state.settings.fixedScannerEnabled) "Scanner ON" else "Scanner PAUSED", if (state.settings.fixedScannerEnabled) LiteTone.POSITIVE else LiteTone.WARNING)
+                    StatusPill(if (state.settings.fixedAutoBuyEnabled) "Auto-Buy ON" else "Auto-Buy OFF", if (state.settings.fixedAutoBuyEnabled) LiteTone.WARNING else LiteTone.NEUTRAL)
+                }
+                DisclosureSection("scan details",initiallyExpanded=false) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text("FIXED ENGINE", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
@@ -490,10 +551,6 @@ internal fun LiteFixedScreen(
                     StatusPill("v7.4.1", LiteTone.INFO)
                 }
                 Text("40-factor model · completed 15-minute candles", style = MaterialTheme.typography.bodyMedium)
-                ChipGroup {
-                    StatusPill(if (state.settings.fixedScannerEnabled) "Scanner ON" else "Scanner PAUSED", if (state.settings.fixedScannerEnabled) LiteTone.POSITIVE else LiteTone.WARNING)
-                    StatusPill(if (state.settings.fixedAutoBuyEnabled) "Auto-Buy ON" else "Auto-Buy OFF", if (state.settings.fixedAutoBuyEnabled) LiteTone.WARNING else LiteTone.NEUTRAL)
-                }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Market", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -547,23 +604,6 @@ internal fun LiteFixedScreen(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            }
-        }
-
-        item(key = "fixed-protection") {
-            LiteCard {
-                SectionTitle("Position protection", "Broker GTT status · independent of scanner")
-                StatusPill(
-                    if (dashboard?.halted == true || state.settings.safetyHalt) "SAFETY HALT · NEW BUYS BLOCKED" else "PROTECTION MONITOR INDEPENDENT",
-                    if (dashboard?.halted == true || state.settings.safetyHalt) LiteTone.NEGATIVE else LiteTone.POSITIVE
-                )
-                if (positions.isEmpty()) {
-                    Text("No app-owned open holdings in this installation.", style = MaterialTheme.typography.bodyMedium)
-                } else {
-                    positions.forEachIndexed { index, position ->
-                        PositionRow(position,state.equityResearch)
-                        if (index != positions.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    }
                 }
             }
         }
@@ -575,29 +615,6 @@ internal fun LiteFixedScreen(
             )
         }
 
-        item(key = "fixed-recommendations-title") {
-            SectionTitle("Fixed recommendations", recommendations.size.toString() + " published · daily totals retained")
-            if (recommendations.size > 20) TextButton(onClick = { showAllRecommendations = !showAllRecommendations }) {
-                Text(if (showAllRecommendations) "Show latest 20" else "Show all ${recommendations.size} recommendations")
-            }
-        }
-        if (recommendations.isEmpty()) {
-            item(key = "fixed-empty") {
-                EmptyStateCard(
-                    "No published recommendations",
-                    if (!state.settings.brokerAuthenticated || state.brokerReconnectRequired) "Connect Alpha and verify the registered static IP to enable market data."
-                    else "No qualifying PRIMARY has been published yet. WAITING is not a failed scan."
-                ) { Icon(Icons.Default.TrendingUp, contentDescription = null) }
-            }
-        } else {
-            items(visibleRecommendations, key = { "fixed-" + it.symbol + "-" + it.generatedAtMs }) { row ->
-                FixedRecommendationCard(
-                    row, onBuy, nowMs, state.equityResearch,
-                    state.settings.brokerAuthenticated && !state.brokerReconnectRequired && state.settings.staticIpMatched &&
-                        !state.settings.safetyHalt && dashboard?.halted != true
-                )
-            }
-        }
         item(key = "fixed-scan-performance") {
             LiteCard {
                 SectionTitle("Scan performance", "Last 30 completed · local logs only")
@@ -684,13 +701,14 @@ private fun FixedRecommendationCard(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(row.symbol, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text("Rank #" + row.rank + " · " + row.status, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(rupees(row.entryPrice), style = MaterialTheme.typography.bodyMedium)
             }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                StatusPill(row.qualityTier, tierTone)
-                StatusPill(if (row.executionEligible) "ACTIONABLE" else "NOT ENTRY-ELIGIBLE", if (row.executionEligible) LiteTone.POSITIVE else LiteTone.WARNING)
+                val available = FixedBuyAvailabilityPolicy.canBuy(nowMs, brokerReady, row.status, row.executionEligible)
+                StatusPill(if (available) "ENTRY AVAILABLE" else prettyState(row.status), if (available) LiteTone.POSITIVE else LiteTone.NEUTRAL)
             }
         }
+        DisclosureSection("signal evidence",initiallyExpanded=false) {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         CompactTradePrices(row.entryPrice, row.targetPrice,
             row.entryPrice.takeIf { it.isFinite() && it > 0.0 }?.let(HardStopLossPolicy::stopPrice))
@@ -698,7 +716,7 @@ private fun FixedRecommendationCard(
         ReferenceOutcomeLabel(research,row.symbol,row.entryPrice,row.fixedActualPublishedAtMs)
         SessionMoveLabel(research,row.symbol)
         Text("Published " + timeLabel(row.fixedActualPublishedAtMs ?: 0L),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-        DisclosureSection("signal evidence",initiallyExpanded=false) {
+        Text("Rank #" + row.rank + " · " + row.qualityTier, style = MaterialTheme.typography.labelSmall)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("Score " + fmt(row.score) + " · confidence " + fmt(row.confidence * 100.0) + "%", style = MaterialTheme.typography.labelSmall)
             Text("MFE " + pct(row.maxFavourablePct) + " · MAE " + pct(row.maxAdversePct), style = MaterialTheme.typography.labelSmall)
@@ -722,7 +740,7 @@ private fun FixedRecommendationCard(
                 onClick = { onBuy(row.symbol) },
                 enabled = allowedNow,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            ) { Text(if (allowedNow) "Manual BUY · Alpha" else "BUY unavailable · verify market / Alpha") }
+            ) { Text(if (allowedNow) "BUY · Alpha" else "BUY unavailable") }
         } else {
             Text("No manual order permission for this observation.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -758,7 +776,7 @@ internal fun LiteManualScreen(state: TraderUiState, viewModel: TraderViewModel) 
     ) {
         item { LiteCard {
             SectionTitle("Manual", "Alpha · NSE CASH · operator-directed trades")
-            Text("MIS only · BUY opens long, SELL opens short",style=MaterialTheme.typography.bodyMedium)
+            Text("MIS intraday · Buy or open short",style=MaterialTheme.typography.bodyMedium)
             Text("New trades: automatic +0.60% gross target from actual average fill. App-managed exit; broker SL-M remains separate.",style=MaterialTheme.typography.bodySmall)
             DisclosureSection("trade mechanics",initiallyExpanded=false) {
             Text("All new trades use Alpha MIS intraday positions: BUY opens a long; SELL opens a short. Both use the same existing Alpha budget; no delivery holdings are created.",
@@ -769,14 +787,14 @@ internal fun LiteManualScreen(state: TraderUiState, viewModel: TraderViewModel) 
                 OutlinedButton(
                     onClick = { actionsExpanded = true },
                     modifier = Modifier.fillMaxWidth().testTag("manual-action-dropdown")
-                ) { Text(if (manualSide == "BUY") "Manual BUY · MIS long ▾" else "Manual SELL · MIS short ▾") }
+                ) { Text(if (manualSide == "BUY") "Manual BUY · MIS long ▾" else "Open short · MIS ▾") }
                 DropdownMenu(expanded = actionsExpanded, onDismissRequest = { actionsExpanded = false }) {
                     DropdownMenuItem(
                         text = { Text("Manual BUY · MIS long position") },
                         onClick = { manualSide = "BUY"; selected = null; actionsExpanded = false }
                     )
                     DropdownMenuItem(
-                        text = { Text("Manual SELL · MIS short position") },
+                        text = { Text("Open short · MIS position") },
                         onClick = { manualSide = "SELL"; selected = null; actionsExpanded = false }
                     )
                 }
@@ -881,7 +899,7 @@ internal fun LiteManualScreen(state: TraderUiState, viewModel: TraderViewModel) 
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
                         .testTag(if (manualSide == "BUY") "manual-buy-alpha" else "manual-sell-alpha")
                 ) {
-                    Text((if (manualSide == "BUY") "BUY " else "SELL SHORT ") +
+                    Text((if (manualSide == "BUY") "BUY " else "OPEN SHORT ") +
                         activeSelection.symbol + " · Alpha")
                 }
                 if (!(if (manualSide == "BUY") marketOpen else shortWindow) || !authenticated) {
