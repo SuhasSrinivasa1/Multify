@@ -68,6 +68,7 @@ internal fun LiveNewsScreen(viewModel:TraderViewModel, research: com.multify.tra
                     if(m.reportedPercentages.isNotEmpty())Text("Reported percentages: "+m.reportedPercentages.joinToString{String.format(Locale.US,"%.2f%%",it)},style=MaterialTheme.typography.bodySmall)
                     Text("Catalysts 1h / 3h / 5h: "+m.cluster1h+" / "+m.cluster3h+" / "+m.cluster5h,style=MaterialTheme.typography.bodySmall)
                     Text("Sampled response 15/30/60m: "+listOf(m.outcome15Pct,m.outcome30Pct,m.outcome60Pct).joinToString(" / "){it?.let{String.format(Locale.US,"%+.2f%%",it)}?:"—"},style=MaterialTheme.typography.labelSmall)
+                    Text("Post-knowledge wire samples 5/15/30/60m: "+listOf(m.directOutcome5Pct,m.directOutcome15Pct,m.directOutcome30Pct,m.directOutcome60Pct).joinToString(" / "){it?.let{String.format(Locale.US,"%+.2f%%",it)}?:"—"}+" · sampled, not fills",style=MaterialTheme.typography.labelSmall)
                     Text(row.url,style=MaterialTheme.typography.labelSmall,maxLines=2)
             }
 

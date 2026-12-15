@@ -85,11 +85,11 @@ internal fun SectionResultsSummary(state:TraderUiState,viewModel:TraderViewModel
             if(status.isNotBlank())Text(status,style=MaterialTheme.typography.labelSmall)
             Text("First captured stock/section/day; repeated cohorts deduplicated per outcome date. Missing samples remain WAIT. Sections overlap; no combined unique-trade total.",style=MaterialTheme.typography.labelSmall)
             if(rows.isEmpty())Text("No benchmark cohort captured yet. Historical data must be imported and future observations must mature.",style=MaterialTheme.typography.bodyMedium)
-            for(mode in listOf("NEXT_SESSION","SIGNAL_CLOSE","SWING_TOUCH")){
+            for(mode in listOf("NEXT_SESSION","SIGNAL_CLOSE","SWING_TOUCH","SWING_OBSERVED_3","SWING_OBSERVED_5","SWING_OBSERVED_10","SWING_OBSERVED_20")){
                 val group=rows.filter{it.watch.mode==mode}.groupBy{it.watch.section}
                 if(group.isEmpty())continue
                 HorizontalDivider()
-                Text(when(mode){"NEXT_SESSION"->"Next saved session · open to close";"SIGNAL_CLOSE"->"Observed signal reference → same-day close";else->"Swing pullback · up to 3 saved sessions"},fontWeight=FontWeight.Bold)
+                Text(when(mode){"NEXT_SESSION"->"Next saved session · open to close";"SIGNAL_CLOSE"->"Observed signal reference → same-day close";"SWING_TOUCH"->"Swing pullback · up to 3 saved sessions";else->"Observed swing zone → "+P.forwardHorizon(mode)+" future session close (not a fill)"},fontWeight=FontWeight.Bold)
                 val tallies=group.map{(section,r)->
                     val known=r.filter{it.pct!=null}
                     Tally(section,known.count{it.pct!!>0},known.count{it.pct!!<0},known.count{it.pct==0.0},

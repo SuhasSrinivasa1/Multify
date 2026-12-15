@@ -54,5 +54,6 @@ internal class CandleHistoryCache(context:Context){
         return prefs.edit().putString("day",day).putInt("attempts",attempts+1)
             .putLong("last_attempt",now).putInt("cursor",Math.floorMod(prefs.getInt("cursor",0)+1,universe.size)).commit()
     }
-    @Synchronized fun coveredSymbols():Int=dir.listFiles().orEmpty().count{it.name.endsWith(".json.gz")}
+    @Synchronized fun cachedSymbols():Set<String> = dir.listFiles().orEmpty().filter{it.name.endsWith(".json.gz")}.map{it.name.removeSuffix(".json.gz")}.toSet()
+    @Synchronized fun coveredSymbols():Int=cachedSymbols().size
 }

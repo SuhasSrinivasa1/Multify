@@ -2053,9 +2053,20 @@ class EquityEodResearchRepository @Inject constructor(
                 for(side in listOf("BUY","SELL")){
                     val cohort=com.multify.traderpro.engine.InstitutionalHistoryPolicy.window(built.institutional,"COMBINED",side,category,5,null,10)
                     for(row in cohort.rows)watch(category+" "+side,row.symbol,side=if(side=="BUY")1 else -1)
+                    // Separate rank-band experiment; preserve the original top-ten benchmark.
+                    val ranked=com.multify.traderpro.engine.InstitutionalHistoryPolicy.window(built.institutional,"COMBINED",side,category,5,null,20)
+                    if(ranked.knownSessions==5&&ranked.reports==5){
+                        val prefix="Disclosure rank / "+category+" "+side+" / "
+                        val rows=ranked.rows.mapIndexed{index,row->
+                            val band=when(index){in 0..2->"01–03";in 3..4->"04–05";in 5..9->"06–10";else->"11–20"}
+                            com.multify.traderpro.engine.SectionDailyOutcomePolicy.Watch(prefix+band,row.symbol,nowMs,anchor,"NEXT_SESSION",null,if(side=="BUY")1 else -1)
+                        }
+                        SectionWatchJournal.captureFrozenRankCohort(db.writableDatabase,prefix,anchor,rows)
+                    }
                 }
             }
         }
+        watches+=SwingEntryAlertJournal.forwardWatches(sql,today.minusDays(45).toString())
         SectionWatchJournal.capture(db.writableDatabase,watches)
         val closedDays=sql.rawQuery("SELECT day FROM eod_days WHERE day<=? ORDER BY day DESC LIMIT 7",arrayOf(latestEligibleDate(ZonedDateTime.now(INDIA)).toString())).use{c->
             buildList{while(c.moveToNext())add(c.getString(0))}

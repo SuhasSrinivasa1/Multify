@@ -28,6 +28,8 @@ object SectionDailyOutcomePolicy {
         if(bar==null||signalDay(at)!=bar.day||at==null||(notBefore!=null&&at<notBefore))return null
         return move(reference,bar.close)
     }
+    fun forwardHorizon(mode:String):Int? = mode.removePrefix("SWING_OBSERVED_").toIntOrNull()
+        ?.takeIf{mode.startsWith("SWING_OBSERVED_")&&it in setOf(3,5,10,20)}
     fun resolve(w:Watch,bars:List<Bar>,sessions:List<String>):Result {
         val byDay=bars.associateBy{it.day}
         val days=sessions.distinct().sorted()
@@ -42,6 +44,15 @@ object SectionDailyOutcomePolicy {
         if(next.isEmpty())return pending()
         val gap=runCatching{java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(w.anchorDay),LocalDate.parse(next.first()))}.getOrDefault(99L)
         if(gap !in 1L..7L)return pending()
+        val horizon=forwardHorizon(w.mode)
+        if(horizon!=null){
+            if(signalDay(w.capturedAt)!=w.anchorDay||!positive(w.reference)||next.size<horizon)return pending()
+            // Do not silently skip a missing symbol day within the fixed horizon.
+            if(next.take(horizon).any{!positive(byDay[it]?.close)})return pending()
+            val day=next[horizon-1]
+            val pct=move(w.reference,byDay[day]?.close)?:return pending()
+            return Result(w,day,pct,"COMPLETE")
+        }
         if(w.mode=="SWING_TOUCH"){
             if(!positive(w.reference))return pending()
             for(d in next.take(3)){
