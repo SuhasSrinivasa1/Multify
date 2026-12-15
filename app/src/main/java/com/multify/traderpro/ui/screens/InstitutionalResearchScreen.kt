@@ -23,7 +23,7 @@ internal fun InstitutionalResearchScreen(state:TraderUiState,onRefresh:()->Unit,
     var showNews by rememberSaveable{mutableStateOf(false)}
     Column(Modifier.fillMaxSize()) {
         if(viewModel!=null)Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            FilterChip(selected=!showNews,onClick={showNews=false},label={Text("FII / DII")})
+            FilterChip(selected=!showNews,onClick={showNews=false},label={Text("Disclosures")})
             FilterChip(selected=showNews,onClick={showNews=true},label={Text("Live news")})
         }
         Box(Modifier.weight(1f)){
@@ -47,6 +47,8 @@ private fun InstitutionalDisclosuresContent(state:TraderUiState,onRefresh:()->Un
         InstitutionalHistoryPolicy.window(snapshot,source,side,filter,days,sector.takeIf{it.isNotBlank()},limit=10)
     }
     val rows=ranked.rows
+    var showAll by rememberSaveable(side,filter,source,days,sector) { mutableStateOf(false) }
+    val visibleRows=if(showAll) rows else rows.take(5)
     val hourly=snapshot.hourly
     val now=java.time.ZonedDateTime.now(java.time.ZoneId.of("Asia/Kolkata"))
     val today=now.toLocalDate().toString()
@@ -64,7 +66,7 @@ private fun InstitutionalDisclosuresContent(state:TraderUiState,onRefresh:()->Un
     ){
         item{
             Text("Ownership Intelligence",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
-            Text("Top 10 net disclosed purchases / sales · research only · no orders",style=MaterialTheme.typography.bodySmall)
+            Text("Disclosed transactions · research only",style=MaterialTheme.typography.bodySmall)
             val allRows=listOfNotNull(snapshot.bulk,snapshot.block).flatMap{it.deals}
             val verifiedRows=allRows.filter{it.category=="FII"||it.category=="DII"}
             Text("Latest cached bulk/block: "+verifiedRows.size+" verified / "+allRows.size+" raw rows · "+verifiedRows.map{it.symbol}.distinct().size+" verified stocks · overlaps possible. Unknown investors are not assumed institutional. Full FPI registry coverage pending.",style=MaterialTheme.typography.bodySmall)
@@ -146,16 +148,13 @@ private fun InstitutionalDisclosuresContent(state:TraderUiState,onRefresh:()->Un
             }else if(source!="COMBINED") Text("No dated, validated ${source.lowercase(Locale.US)} disclosure cached. Empty or unavailable reports do not imply zero institutional activity.",style=MaterialTheme.typography.bodySmall)
             if(snapshot.history.isEmpty() && snapshot.bulk==null && snapshot.block==null)
                 Text("No dated bulk/block disclosure cached. Completed Fixed sweeps can still be captured hourly; later reports may be compared with these actual earlier prices, never treated as live institutional flow.",style=MaterialTheme.typography.labelSmall)
-            Button(onClick=onRefresh,enabled=!state.researchScanning,modifier=Modifier.fillMaxWidth()){
-                Text(if(state.researchScanning)"Refreshing…" else "Refresh institutional research")
-            }
             Text("Promoter filing checks hourly during trading, bounded off-hours catch-up every 30 minutes. Bulk/block import after hours. Prices reuse completed Fixed sweeps; no additional Groww requests. Mutual fund coverage is named exchange transactions only; full monthly scheme holdings are not imported. Neither is live stock-wise institutional flow.",style=MaterialTheme.typography.labelSmall)
 
             }
-            Text("Top ${rows.size} of 10 · ${if(side=="BUY")"net buying" else "net selling"}",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+            Text("Top ${visibleRows.size} of ${rows.size} · ${if(side=="BUY")"net buying" else "net selling"}",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
             if(rows.isEmpty())Text("No net directional stocks match this selection. Balanced flows are excluded. If report coverage is incomplete, missing reports are not zero activity. Try All disclosures.",style=MaterialTheme.typography.bodySmall)
         }
-        itemsIndexed(rows,key={_,r->r.symbol}){index,row->
+        itemsIndexed(visibleRows,key={_,r->r.symbol}){index,row->
             Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)){
                 Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                     Text("${index+1}. ${row.symbol}",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
@@ -194,6 +193,9 @@ private fun InstitutionalDisclosuresContent(state:TraderUiState,onRefresh:()->Un
 
                 }
             }
+        }
+        if(rows.size>5)item{
+            TextButton(onClick={showAll=!showAll}){Text(if(showAll)"Show top 5" else "Show remaining ${rows.size-5}")}
         }
         item{
             var showSectorTotals by rememberSaveable{mutableStateOf(false)}
