@@ -56,6 +56,10 @@ CANDLE_NEWS_APPROVED = set(["app/build.gradle.kts","app/src/main/java/com/multif
 SWING_ALERT_TEST_REVISION = "ac16b2ac5937d6fb19b54aa04c8b6e09c34c9df2"
 SWING_ALERT_TEST_APPROVED = set(["app/build.gradle.kts","app/src/main/java/com/multify/traderpro/engine/SwingEntryAlertPolicy.kt","app/src/main/java/com/multify/traderpro/data/repository/SwingEntryAlertJournal.kt","app/src/main/java/com/multify/traderpro/data/repository/EquityEodResearchRepository.kt","app/src/main/java/com/multify/traderpro/data/repository/TradingRepository.kt","app/src/main/java/com/multify/traderpro/ui/screens/EquityResearchScreens.kt"])
 
+# Explicit user-authorized evidence/reliability TEST; all earlier snapshots remain immutable.
+EVIDENCE_TEST_REVISION = "5216980bc016612969785e590ff9f9e0cdf78f45"
+EVIDENCE_TEST_APPROVED = set(["app/build.gradle.kts","app/src/main/java/com/multify/traderpro/engine/PublicationOutcomeEvidencePolicy.kt","app/src/main/java/com/multify/traderpro/engine/FixedSampledOutcomeResearchPolicy.kt","app/src/main/java/com/multify/traderpro/engine/CandleOutcomeAccountingPolicy.kt","app/src/main/java/com/multify/traderpro/data/repository/TradingRepository.kt","app/src/main/java/com/multify/traderpro/data/logging/FixedMarketPathTelemetry.kt","app/src/main/java/com/multify/traderpro/service/TradingEngineService.kt","app/src/main/java/com/multify/traderpro/data/repository/CandleResearchStore.kt","app/src/main/java/com/multify/traderpro/ui/screens/CandleResearchScreen.kt","app/src/main/java/com/multify/traderpro/data/repository/ForecastNewsMonitor.kt","app/src/main/java/com/multify/traderpro/data/network/GrowwApiUsageLedger.kt","app/src/main/java/com/multify/traderpro/data/network/GrowwHotDataCacheInterceptor.kt"])
+
 def main():
     m = json.loads(MANIFEST.read_text(encoding="utf-8"))
     if (m["schema"] != "phayra-strategy-source-lock-v1" or
@@ -81,7 +85,10 @@ def main():
     swing_alert = tree(SWING_ALERT_TEST_REVISION)
     if {p for p, _ in differences(news, swing_alert)} != SWING_ALERT_TEST_APPROVED:
         raise SystemExit("STRATEGY_LOCK_FAIL: swing alert TEST exceeds explicit paths")
-    delta = differences(swing_alert, tree("HEAD"))
+    evidence = tree(EVIDENCE_TEST_REVISION)
+    if {p for p, _ in differences(swing_alert, evidence)} != EVIDENCE_TEST_APPROVED:
+        raise SystemExit("STRATEGY_LOCK_FAIL: evidence TEST exceeds explicit paths")
+    delta = differences(evidence, tree("HEAD"))
     dirty = {p.decode("utf-8") for p in git("diff", "--name-only", "-z", "HEAD").split(b"\0") if p}
     dirty |= {p.decode("utf-8") for p in git("ls-files", "--others", "--exclude-standard", "-z").split(b"\0") if p}
     delta.extend((p, "WORKTREE") for p in sorted(dirty) if in_scope(p))
@@ -89,7 +96,7 @@ def main():
         for path, reason in delta:
             print(reason, path, file=sys.stderr)
         raise SystemExit("STRATEGY_LOCK_FAIL: explicit owner approval and a new reviewed source lock required")
-    print("STRATEGY_LOCK_PASS:", len(swing_alert), "files match approved swing entry alert TEST", SWING_ALERT_TEST_REVISION, "candle/news overlay", CANDLE_NEWS_REVISION, "candle overlay", CANDLE_TEST_REVISION, "performance overlay", PERFORMANCE_TEST_REVISION, "previous overlay", REVISION, "original baseline", BASELINE)
+    print("STRATEGY_LOCK_PASS:", len(evidence), "files match approved evidence reliability TEST", EVIDENCE_TEST_REVISION, "swing overlay", SWING_ALERT_TEST_REVISION, "candle/news overlay", CANDLE_NEWS_REVISION, "candle overlay", CANDLE_TEST_REVISION, "performance overlay", PERFORMANCE_TEST_REVISION, "previous overlay", REVISION, "original baseline", BASELINE)
 
 if __name__ == "__main__":
     main()

@@ -613,9 +613,12 @@ class TradingEngineService : Service() {
                         ((now.hour == 8 && now.minute >= 30) || (now.hour == 9 && now.minute < 15))
                     val authRequired = recoveryGate.requiresReconnect() ||
                         !settings.brokerAuthenticated || !settings.staticIpMatched
-                    val sessionWarning = premarket ||
+                    // Token expiry is daily at 06:00 IST; do not defer visible recovery.
+                    val expiryWindow=now.hour>=6 && now.hour<9
+                    val recoveryWarning=recoveryGate.requiresReconnect()
+                    val sessionWarning = premarket || expiryWindow || recoveryWarning ||
                         com.multify.traderpro.engine.NseEquitySessionCalendar.isFixedScanWindow(now)
-                    if (sessionWarning && needsAlpha && authRequired) {
+                    if (sessionWarning && (needsAlpha || recoveryWarning || lastKnownManagedCount>0) && authRequired) {
                         val day = now.toLocalDate().toString()
                         if (reminderPrefs.getString("last_day", "") != day ||
                             com.multify.traderpro.engine.ReleaseEvidenceContinuityPolicy.reminderDue(
@@ -633,7 +636,7 @@ class TradingEngineService : Service() {
                                 manager.notify(ALPHA_AUTH_REMINDER_NOTIFICATION_ID,
                                     NotificationCompat.Builder(this@TradingEngineService, ALPHA_AUTH_CHANNEL_ID)
                                         .setSmallIcon(R.drawable.ic_stat_trader)
-                                        .setContentTitle("Alpha needs attention before NSE open")
+                                        .setContentTitle("Alpha authentication / protection verification required")
                                         .setContentText(message)
                                         .setStyle(NotificationCompat.BigTextStyle().bigText(message))
                                         .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -652,6 +655,8 @@ class TradingEngineService : Service() {
                             auditLogger.logAsync("AUTH", "PREMARKET_ALPHA_AUTH_REQUIRED", mapOf(
                                 "date_ist" to day,
                                 "premarket" to premarket,
+                                "daily_expiry_window" to expiryWindow,
+                                "broker_protection_unverified_while_disconnected" to true,
                                 "reconnect_required" to recoveryGate.requiresReconnect(),
                                 "broker_authenticated_setting" to settings.brokerAuthenticated,
                                 "static_ip_matched" to settings.staticIpMatched,

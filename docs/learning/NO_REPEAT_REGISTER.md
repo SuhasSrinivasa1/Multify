@@ -85,3 +85,20 @@ This register prevents repeating a previously tested change without explaining w
 - Per-symbol BUY coordination and synchronized cash reservations may improve distinct-stock concurrency, but no parallel-order change is safe without immediate broker-verified GTT, concurrency-safe critical-operation tracking and failure-path tests.
 - Do not defer protection to a later monitor or treat local protection intent as broker GTT.
 - Univest is learning-only; re-entry and duplicate notification are not a new executable BUY. Old five-recommendation setting was a maximum, not quota.
+
+## Dec 15 v9.0.81 raw partial-session recurrence
+- Never infer publication as scan-start +90 seconds. The ALUFLUOR target sample was 34s before publication. Require actual per-event publication anchor, distinguish per-request client start and sweep completion; unknown excluded. Legacy raw records retained. Regression test required.
+- Never equate target touch with after-cost win. Candle setup counts, trigger, ambiguous, censored, target/stop and net win/loss are separate. Missing bars must not be losses. Restore by event identity without replaying alerts.
+- Never assume empty broker inventory from zero app-owned rows or zero active GTTs. Log verified-empty reason, snapshot ages and external inventory counts; preserve protection polling.
+- Never call a nominal 90-second scheduler a completed 90-second scan. Discovery median 226.5s; 12 completed scans median 260.6s. Zero Beta in this session; no account capacity conclusion.
+- Do not assume cache TTL is sole cause; sampled 16 never seen, 3 expired. Instrument misses, preserve same-account candle provenance and execution cache bypass.
+- Daily token expiry is 06:00; notify on disconnected recovery before premarket, never auto-submit credentials. A remote GTT cannot be asserted verified without authenticated broker evidence.
+- Aggregate repeated news duplicate log messages while retaining feed counts; do not weaken symbol/sentiment eligibility or fabricate alerts.
+- Do not rebuild an existing swing notification engine because an older installed build lacks it. Confirm package/version and retain v9.0.82 implementation.
+
+## Dec15 v9.0.83 afternoon recurrence — evidence only
+- Do not fix contaminated publication outcomes by silently starving the tracker. Only 1 direct sample for 6 published events; retain per-batch request-start/receipt clocks from already-paid discovery sweeps, log every skip reason, separate provisional versus direct observations.
+- Do not equate a candle scorecard with complete outcome tracking. 20/56 missing-bar censored, 5 horizon-censored, 0 resolved. Revisit pending symbols in bounded research, preserve original horizon and ambiguity, require actual restore evidence across packages.
+- Never silently return when swing alert cache is not armed. Zero EOD sessions and no swing events in afternoon export; log setup readiness and explicit no-data state. Restore/rebuild eligible setup cache without relying on the UI. No extra full-market polling.
+- Never equate RSS transport success with useful news; 516/697 today rows unresolved; one positive unresolved/stale, no notification post. Keep aggregated duplicates and validate exchange-code mapping/parsed item coverage.
+- Do not claim a full-day or two-account benchmark from two partial Alpha-only intervals. 90s cadence still missed; five new 429 despite low observed category counts. Preserve safety.

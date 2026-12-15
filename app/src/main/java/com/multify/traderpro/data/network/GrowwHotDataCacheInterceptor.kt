@@ -52,6 +52,7 @@ internal class GrowwHotDataCacheInterceptor(
         val key = keyFor(request)
         val now = elapsedMs()
         var leader = false
+        var missReason="ABSENT_OR_EVICTED"
         val pendingRequest: InFlight
         synchronized(lock) {
             val cached = entries[key]
@@ -59,7 +60,10 @@ internal class GrowwHotDataCacheInterceptor(
                 if (recordAlphaStats) GrowwApiUsageLedger.recordCacheHit()
                 return replay(request, cached, "HIT")
             }
-            if (cached != null) entries.remove(key)
+            if (cached != null) {
+                missReason="EXPIRED"
+                entries.remove(key)
+            }
             val existing = pending[key]
             if (existing != null) pendingRequest = existing
             else {
@@ -92,7 +96,7 @@ internal class GrowwHotDataCacheInterceptor(
                 else "FIXED_INFLIGHT_READ_TIMEOUT_NO_DUPLICATE")
         }
 
-        if (recordAlphaStats) GrowwApiUsageLedger.recordCacheMiss()
+        if (recordAlphaStats) GrowwApiUsageLedger.recordCacheMiss(path+"|"+missReason)
         try {
             val response = chain.proceed(request)
             if (!response.isSuccessful) return response
