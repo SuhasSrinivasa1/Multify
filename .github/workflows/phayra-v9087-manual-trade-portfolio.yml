@@ -17,7 +17,7 @@ jobs:
         run: |
           python - <<'PY'
           import pathlib, subprocess
-          base="7acc93a1593109328dab685a8dc6c6fb7978f5"
+          base="72c27f0dd6b65ad58630e4e5d8459d6d77bd930a"
           expected=set(["app/build.gradle.kts","app/src/main/java/com/multify/traderpro/data/repository/TradingRepository.kt","app/src/main/java/com/multify/traderpro/engine/ManualShortIntradayPolicy.kt","app/src/main/java/com/multify/traderpro/engine/ManualMisTargetPolicy.kt","app/src/main/java/com/multify/traderpro/ui/screens/FixedLiteApp.kt","app/src/main/java/com/multify/traderpro/ui/screens/PortfolioIntelligenceScreen.kt"])
           actual=set(subprocess.check_output(["git","diff","--name-only",base,"HEAD","--","app/src/main","app/build.gradle.kts","backend/app","tools"],text=True).splitlines())
           assert actual==expected,(actual-expected,expected-actual)
