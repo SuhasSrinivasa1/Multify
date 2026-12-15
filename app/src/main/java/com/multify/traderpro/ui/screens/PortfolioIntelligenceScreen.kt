@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -23,6 +24,39 @@ import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
+
+private fun portfolioFilterTitle(value:String)=when(value){
+    "ALL"->"All holdings"
+    "PROFIT"->"Profit"
+    "LOSS"->"Loss"
+    "FLAT"->"Flat"
+    "UNKNOWN"->"Unknown"
+    "UP"->"Up setup"
+    "DOWN"->"Down setup"
+    "TRAIL"->"Trail armed"
+    "WAIT"->"Wait"
+    "BLOCKED"->"Blocked"
+    else->"All holdings"
+}
+
+@Composable
+internal fun PortfolioFilterMenu(selected:String,onSelected:(String)->Unit){
+    var expanded by rememberSaveable{mutableStateOf(false)}
+    val options=listOf("ALL","PROFIT","LOSS","FLAT","UNKNOWN","UP","DOWN","TRAIL","WAIT","BLOCKED")
+    Box {
+        OutlinedButton(onClick={expanded=true},modifier=Modifier.testTag("portfolio-filter")){
+            Text("Filter · "+portfolioFilterTitle(selected))
+        }
+        DropdownMenu(expanded=expanded,onDismissRequest={expanded=false}){
+            options.forEach{option->
+                DropdownMenuItem(
+                    text={Text(portfolioFilterTitle(option))},
+                    onClick={expanded=false;onSelected(option)}
+                )
+            }
+        }
+    }
+}
 
 private fun money(v:Double)=String.format(Locale.US,"₹%,.2f",v)
 private fun stamp(v:Long?)=v?.let{Instant.ofEpochMilli(it).atZone(ZoneId.of("Asia/Kolkata")).toLocalDateTime().toString().replace('T',' ').take(16)+" IST"}?:"Unavailable"
@@ -127,9 +161,7 @@ internal fun PortfolioIntelligenceScreen(viewModel:TraderViewModel,
             Text("Illustrative profit milestones +10% steps; 33% remaining. After observed +20%: peak minus 5/8/10 points, non-loosening. Adoption skips earlier milestones.")
 
             }
-            FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp)){
-                for(c in listOf("ALL","PROFIT","LOSS","FLAT","UNKNOWN","UP","DOWN","TRAIL","WAIT","BLOCKED"))FilterChip(selected=filter==c,onClick={filter=c},label={Text(c)})
-            }
+            PortfolioFilterMenu(selected=filter,onSelected={filter=it})
         }
         if (positions.isNotEmpty()) item {
             Text("App-managed positions · broker protection", style=MaterialTheme.typography.titleMedium, fontWeight=FontWeight.Bold)
