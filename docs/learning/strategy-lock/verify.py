@@ -148,6 +148,10 @@ RESEARCH_CONTINUITY_APPROVED = set([
 MORNING_AUTH_REVISION = "757a32eb60339290467fea09438c7cc2d67f8b68"
 MORNING_AUTH_APPROVED = set(["app/build.gradle.kts","app/src/main/java/com/multify/traderpro/engine/MorningAuthenticationPolicy.kt","app/src/main/java/com/multify/traderpro/data/repository/TradingRepository.kt","app/src/main/java/com/multify/traderpro/service/TradingEngineService.kt"])
 
+# Owner-approved portfolio research and display; previous runtime locks remain.
+PORTFOLIO_V2_REVISION = "e0dad59287238bbfb8f617402aa7939b048384e8"
+PORTFOLIO_V2_APPROVED = set(["app/build.gradle.kts","app/src/main/java/com/multify/traderpro/engine/PortfolioShadowPolicy.kt","app/src/main/java/com/multify/traderpro/data/repository/EquityEodResearchRepository.kt","app/src/main/java/com/multify/traderpro/data/repository/PortfolioShadowResearch.kt","app/src/main/java/com/multify/traderpro/ui/screens/PortfolioIntelligenceScreen.kt","app/src/main/java/com/multify/traderpro/ui/screens/TraderViewModel.kt"])
+
 def main():
     m = json.loads(MANIFEST.read_text(encoding="utf-8"))
     if (m["schema"] != "phayra-strategy-source-lock-v1" or
@@ -203,7 +207,10 @@ def main():
     morning_auth = tree(MORNING_AUTH_REVISION)
     if {p for p, _ in differences(continuity, morning_auth)} != MORNING_AUTH_APPROVED:
         raise SystemExit("STRATEGY_LOCK_FAIL: morning auth exceeds reviewed paths")
-    delta = differences(morning_auth, tree("HEAD"))
+    portfolio_v2 = tree(PORTFOLIO_V2_REVISION)
+    if {p for p, _ in differences(morning_auth, portfolio_v2)} != PORTFOLIO_V2_APPROVED:
+        raise SystemExit("STRATEGY_LOCK_FAIL: portfolio v2 exceeds reviewed paths")
+    delta = differences(portfolio_v2, tree("HEAD"))
     dirty = {p.decode("utf-8") for p in git("diff", "--name-only", "-z", "HEAD").split(b"\0") if p}
     dirty |= {p.decode("utf-8") for p in git("ls-files", "--others", "--exclude-standard", "-z").split(b"\0") if p}
     delta.extend((p, "WORKTREE") for p in sorted(dirty) if in_scope(p))
@@ -211,7 +218,7 @@ def main():
         for path, reason in delta:
             print(reason, path, file=sys.stderr)
         raise SystemExit("STRATEGY_LOCK_FAIL: explicit owner approval and a new reviewed source lock required")
-    print("STRATEGY_LOCK_PASS:", len(morning_auth), "files match approved morning auth overlay", MORNING_AUTH_REVISION, "research continuity overlay", RESEARCH_CONTINUITY_REVISION, "clarity overlay", CLARITY_REVISION, "manual trade delivery", MANUAL_TRADE_DELIVERY_REVISION, "manual MIS target overlay", MANUAL_MIS_TARGET_REVISION, "portfolio display overlay", PORTFOLIO_DISPLAY_REVISION, "history overlay", CANDLE_HISTORY_REVISION, "independence overlay", CANDLE_INDEPENDENCE_REVISION, "reliability overlay", RELIABILITY_TEST_REVISION, "evidence overlay", EVIDENCE_TEST_REVISION, "swing overlay", SWING_ALERT_TEST_REVISION, "candle/news overlay", CANDLE_NEWS_REVISION, "candle overlay", CANDLE_TEST_REVISION, "performance overlay", PERFORMANCE_TEST_REVISION, "previous overlay", REVISION, "original baseline", BASELINE)
+    print("STRATEGY_LOCK_PASS:", len(portfolio_v2), "files match approved portfolio v2 overlay", PORTFOLIO_V2_REVISION, "morning auth overlay", MORNING_AUTH_REVISION, "research continuity overlay", RESEARCH_CONTINUITY_REVISION, "clarity overlay", CLARITY_REVISION, "manual trade delivery", MANUAL_TRADE_DELIVERY_REVISION, "manual MIS target overlay", MANUAL_MIS_TARGET_REVISION, "portfolio display overlay", PORTFOLIO_DISPLAY_REVISION, "history overlay", CANDLE_HISTORY_REVISION, "independence overlay", CANDLE_INDEPENDENCE_REVISION, "reliability overlay", RELIABILITY_TEST_REVISION, "evidence overlay", EVIDENCE_TEST_REVISION, "swing overlay", SWING_ALERT_TEST_REVISION, "candle/news overlay", CANDLE_NEWS_REVISION, "candle overlay", CANDLE_TEST_REVISION, "performance overlay", PERFORMANCE_TEST_REVISION, "previous overlay", REVISION, "original baseline", BASELINE)
 
 if __name__ == "__main__":
     main()
