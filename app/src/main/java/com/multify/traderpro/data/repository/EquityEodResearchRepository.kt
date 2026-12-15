@@ -1653,6 +1653,14 @@ class EquityEodResearchRepository @Inject constructor(
         rows.reversed()
     }
 
+    /** Last valid stored close, even when OHLC history is incomplete. Display only. */
+    fun portfolioLastClose(symbol:String):Pair<String,Double>? = synchronized(lock) {
+        val latest=latestEligibleDate(ZonedDateTime.now(INDIA)).toString()
+        db.readableDatabase.rawQuery("SELECT day,close FROM eod WHERE symbol=? AND day<=? AND close>0 ORDER BY day DESC LIMIT 1",arrayOf(symbol,latest)).use { c ->
+            if(c.moveToFirst()) c.getDouble(1).takeIf{it.isFinite()&&it>0}?.let{c.getString(0) to it} else null
+        }
+    }
+
     /** Existing recorded signals only; independent of execution and never calls the broker. */
     fun recordSectionSignalWatches(watches:List<com.multify.traderpro.engine.SectionDailyOutcomePolicy.Watch>)=synchronized(lock){
         SectionWatchJournal.capture(db.writableDatabase,watches)
