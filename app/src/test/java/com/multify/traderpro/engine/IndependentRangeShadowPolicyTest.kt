@@ -13,7 +13,7 @@ class IndependentRangeShadowPolicyTest {
         assertEquals(listOf("B","A"),rows.map{it.symbol})
     }
     @Test fun missingOrFutureHistoryNeverQualifies(){
-        val candidate=p.Candidate("ABC",320.0,3.0)
+        val candidate=IndependentRangeShadowPolicy.Candidate("ABC",320.0,3.0)
         assertNull(p.evaluate(candidate,emptyList(),at).decision)
         val future=FixedCandle(at+300_000L,300.0,310.0,299.0,305.0,100.0)
         assertEquals("STALE_OR_MISSING_COMPLETED_15M",p.evaluate(candidate,listOf(future),at).reason)
@@ -22,7 +22,7 @@ class IndependentRangeShadowPolicyTest {
         val start=Instant.parse("2026-12-15T03:45:00Z").toEpochMilli()
         val bars=(0..8).map{FixedCandle(start+it*300_000L,300.0,310.0,299.0,305.0,100.0)}
         val asOf=start+45*60_000L
-        val row=p.evaluate(p.Candidate("ABC",320.0,3.0),bars,asOf)
+        val row=p.evaluate(IndependentRangeShadowPolicy.Candidate("ABC",320.0,3.0),bars,asOf)
         assertEquals("INSUFFICIENT_HISTORY",row.reason)
         assertNull(row.decision)
     }
