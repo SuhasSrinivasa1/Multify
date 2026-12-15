@@ -789,8 +789,10 @@ class TradingEngineService : Service() {
                 "min_interval_ms" to 720000,"execution_authority" to false))
             while(kotlinx.coroutines.currentCoroutineContext().isActive){
                 try{
-                    if(preferences.settings.first().fixedScannerEnabled&&
-                        repository.runIndependentCandleResearchCycle())notifyCandleResearch()
+                    if(preferences.settings.first().fixedScannerEnabled){
+                        if(repository.runIndependentCandleResearchCycle())notifyCandleResearch()
+                        if(lastKnownManagedCount==0&&lastManagedMonitorSucceeded)repository.warmCandleHistoryAfterHours()
+                    }
                 }catch(cancelled:CancellationException){throw cancelled}
                 catch(error:Throwable){
                     auditLogger.logAsync("CANDLE_RESEARCH","INDEPENDENT_WORKER_ERROR",mapOf(

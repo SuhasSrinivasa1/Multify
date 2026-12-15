@@ -499,7 +499,9 @@ class TradingRepository @Inject constructor(
     private val fixedFiveMinuteShadowJournal = FixedFiveMinuteShadowJournal(appContext)
     private val candleResearchStore = CandleResearchStore(appContext)
     private val candleMarketDiscoveryStore = CandleMarketDiscoveryStore(appContext)
-    internal fun candleResearchSnapshot() = candleResearchStore.snapshot()
+    private val candleHistoryCache = CandleHistoryCache(appContext)
+    internal fun candleResearchSnapshot() = candleResearchStore.snapshot().copy(
+        cachedSymbols=candleHistoryCache.coveredSymbols(),universeSymbols=nseSymbols.symbols().distinct().size)
     internal fun drainCandleResearchAlerts() = candleResearchStore.drainAlerts(System.currentTimeMillis())
 
     /**
@@ -518,9 +520,6 @@ class TradingRepository @Inject constructor(
         if(health.abortedForNetwork||health.batchErrors>0||!health.baselineReady||health.coverageRatio<.85)return false
         val market=fixedMarketDiscoveryStateStore.load(today.toString())?:return false
         if(market.updatedAtMs<=0L||nowMs-market.updatedAtMs !in 0L..180_000L)return false
-        val selection=candleMarketDiscoveryStore.select(today,market.previousLtps,
-            market.sessionOpenLtps,market.updatedAtMs,nseSymbols.symbols().toSet())?:return false
-        val candidate=selection.candidate
         val api=GrowwApiUsageLedger.snapshot()
         val live=api.categories.first{it.category==GrowwApiUsageLedger.Category.LIVE_DATA}
         val historical=api.categories.first{it.category==GrowwApiUsageLedger.Category.HISTORICAL}
@@ -544,6 +543,9 @@ class TradingRepository @Inject constructor(
                 "fixed_due_in_ms" to millisUntilNextFixedScan(),"managed_holdings" to MarketDataPriorityAdmissionPolicy.hasManagedHoldings))
             return false
         }
+        val selection=candleMarketDiscoveryStore.select(today,market.previousLtps,
+            market.sessionOpenLtps,market.updatedAtMs,nseSymbols.symbols().toSet())?:return false
+        val candidate=selection.candidate
         val token=ensureToken()?:return false
         val pendingAfterAuth=pendingFixedSweepMutex.withLock{pendingFixedSweep?.completion?.isCompleted==false}
         if(fixedSweepPreparationActive||pendingAfterAuth||fixedApiPriorityRequested||marketCriticalTradeInFlight||
@@ -552,7 +554,8 @@ class TradingRepository @Inject constructor(
         if(!candleMarketDiscoveryStore.reserve(today,candidate.symbol,nowMs))return false
         val referenceAt=selection.sweepAtMs
         val referenceTime=ZonedDateTime.ofInstant(Instant.ofEpochMilli(referenceAt),INDIA)
-        val start=referenceTime.minusDays(7).toLocalDate().atTime(9,15).format(HIST_FORMAT)
+        val cached=candleHistoryCache.read(candidate.symbol)
+        val start=com.multify.traderpro.engine.CandleHistoryPolicy.startDate(cached,today).atTime(9,15).format(HIST_FORMAT)
         val end=referenceTime.toLocalDateTime().format(HIST_FORMAT)
         val timeout=(millisUntilNextFixedScan()-1_500L).coerceIn(500L,4_000L)
         var attempted=false
@@ -574,7 +577,7 @@ class TradingRepository @Inject constructor(
                     "extra_historical_requests" to if(attempted)1 else 0,"fixed_inputs_used" to false))
                 return attempted
             }
-            val five=history.candles.mapNotNull{x->
+            val fetched=history.candles.mapNotNull{x->
                 if(x.size<6)null else runCatching{
                     com.multify.traderpro.engine.FixedCandle(
                         com.multify.traderpro.engine.MarketCandleTimestampParser.toEpochMillis(x[0])
@@ -582,6 +585,7 @@ class TradingRepository @Inject constructor(
                         x[4].asDouble,x[5].asDouble)
                 }.getOrNull()
             }
+            val five=candleHistoryCache.merge(candidate.symbol,fetched,referenceAt)
             val fifteen=com.multify.traderpro.engine.CandleResearchPolicy.aggregate5mTo15m(five,referenceAt)
             if(five.size<30||fifteen.size<10){
                 auditLogger.logAsync("CANDLE_RESEARCH","INDEPENDENT_HISTORY_INSUFFICIENT",mapOf(
@@ -590,7 +594,9 @@ class TradingRepository @Inject constructor(
                 return true
             }
             val fixedOverlap=fixedRecommendationStore.recommendations(today.toString()).any{
-                it.symbol.equals(candidate.symbol,true)&&kotlin.math.abs(it.generatedAtMs-referenceAt)<=5*60_000L
+                it.symbol.equals(candidate.symbol,true)&&fixedResearchPublishedAt(it)?.let{published->
+                    referenceAt-published in 0L..5*60_000L
+                }==true
             }
             val inputs=listOf(
                 CandleResearchStore.Input(candidate.symbol,5,five,referenceAt,null,candidate.ltp,
@@ -607,6 +613,8 @@ class TradingRepository @Inject constructor(
                 "candidate_pool_size" to selection.candidatePoolSize,
                 "universe_count" to selection.universeCount,"quoted_count" to selection.quotedCount,
                 "bars_5m" to five.size,"bars_15m_aggregated" to fifteen.size,
+                "cached_bars_before" to cached.size,"fetched_bars" to fetched.size,
+                "history_request_start" to start,"history_request_end" to end,
                 "fixed_overlap_annotation_only" to fixedOverlap,
                 "fixed_recommendation_selection_used" to false,"fixed_rank_used" to false,
                 "fixed_factor_score_used" to false,"fixed_shadow_reference_used" to false,
@@ -624,6 +632,68 @@ class TradingRepository @Inject constructor(
             return attempted
         }
     }
+    /** One paced NSE history seed/refresh after hours. No live signal or order is generated. */
+    suspend fun warmCandleHistoryAfterHours():Boolean {
+        val now=ZonedDateTime.now(INDIA)
+        if(now.dayOfWeek.value>5||now.toLocalTime()<LocalTime.of(18,0)||now.toLocalTime()>=LocalTime.of(22,0)||
+            marketCriticalTradeInFlight||fixedApiPriorityRequested||MarketDataPriorityAdmissionPolicy.hasManagedHoldings||
+            !tradingRecoveryReady||!nseSymbols.hasFullInstrumentMaster()||!marketDataAvailableForFixed())return false
+        val nowMs=System.currentTimeMillis()
+        val day=now.toLocalDate()
+        val usage=GrowwApiUsageLedger.snapshot()
+        val historical=usage.categories.first{it.category==GrowwApiUsageLedger.Category.HISTORICAL}
+        val live=usage.categories.first{it.category==GrowwApiUsageLedger.Category.LIVE_DATA}
+        val cooldown=recoveryGate.status(nowMs).categoryCooldownUntilMs
+        if(!FixedShadowSamplingPolicy.canCollect(nowMs,0L,fixedApiPriorityRequested,marketCriticalTradeInFlight,
+            60_000L,live.usedLastMinute,live.appPerMinuteLimit,historical.usedLastMinute,historical.appPerMinuteLimit,
+            !recoveryGate.requiresReconnect(),
+            latestBrokerCooldownUntilMs=maxOf(cooldown[GrowwApiUsageLedger.Category.LIVE_DATA]?:0L,
+                cooldown[GrowwApiUsageLedger.Category.HISTORICAL]?:0L),
+            lastObserved429AtMs=maxOf(live.lastRateLimitAtMs,historical.lastRateLimitAtMs)))return false
+        val universe=nseSymbols.symbols().distinct().filter{it.matches(Regex("[A-Z0-9&.\\-]{1,30}"))}.sorted()
+        val symbol=candleHistoryCache.next(day,universe,nowMs)?:return false
+        val token=ensureToken()?:return false
+        if(marketCriticalTradeInFlight||fixedApiPriorityRequested||MarketDataPriorityAdmissionPolicy.hasManagedHoldings||
+            !marketDataAvailableForFixed())return false
+        if(!candleHistoryCache.reserve(day,universe,symbol,nowMs))return false
+        val prior=candleHistoryCache.read(symbol)
+        val start=com.multify.traderpro.engine.CandleHistoryPolicy.startDate(prior,day).atTime(9,15).format(HIST_FORMAT)
+        val closeMs=day.atTime(15,30).atZone(INDIA).toInstant().toEpochMilli()
+        try {
+            val history=withTimeoutOrNull(15_000L){
+                if(marketCriticalTradeInFlight||fixedApiPriorityRequested||MarketDataPriorityAdmissionPolicy.hasManagedHoldings) null
+                else apiFactory.groww.historicalCandles(bearer(token),growwSymbol="NSE-$symbol",
+                    startTime=start,endTime=day.atTime(15,30).format(HIST_FORMAT),
+                    candleInterval="5minute").requirePayload("Candle history warmup $symbol")
+            }?:return true
+            val fetched=history.candles.mapNotNull{x->
+                if(x.size<6)null else runCatching{
+                    com.multify.traderpro.engine.FixedCandle(
+                        com.multify.traderpro.engine.MarketCandleTimestampParser.toEpochMillis(x[0])
+                            ?:return@mapNotNull null,x[1].asDouble,x[2].asDouble,x[3].asDouble,
+                        x[4].asDouble,x[5].asDouble)
+                }.getOrNull()
+            }
+            val bars=candleHistoryCache.merge(symbol,fetched,closeMs)
+            for(item in candleResearchStore.followUps(day).filter{it.symbol==symbol}){
+                val close=item.day.atTime(15,30).atZone(INDIA).toInstant().toEpochMilli()
+                val rows=if(item.minutes==5)bars else com.multify.traderpro.engine.CandleResearchPolicy.aggregate5mTo15m(bars,close)
+                candleResearchStore.evaluate(listOf(CandleResearchStore.Input(symbol,item.minutes,rows,close,null,null)),
+                    System.currentTimeMillis(),detectNew=false)
+            }
+            auditLogger.logAsync("CANDLE_RESEARCH","AFTER_HOURS_HISTORY_WARMUP",mapOf(
+                "symbol" to symbol,"request_start" to start,"fetched_bars" to fetched.size,
+                "retained_bars" to bars.size,"previous_bars" to prior.size,
+                "cached_symbols" to candleHistoryCache.coveredSymbols(),"universe_symbols" to universe.size,
+                "max_attempts_per_night" to 60,"min_spacing_ms" to 120000,
+                "new_signals" to false,"order_authority" to false,"alpha_read_only" to true))
+        }catch(cancelled:CancellationException){throw cancelled}
+        catch(error:Exception){auditLogger.logAsync("CANDLE_RESEARCH","AFTER_HOURS_HISTORY_FAILED",mapOf(
+            "symbol" to symbol,"type" to error.javaClass.simpleName,"http_code" to (error as? HttpException)?.code(),
+            "retry_same_slot" to false,"order_authority" to false))}
+        return true
+    }
+
     private data class FixedShadowReference(
         val quote: QuotePayload,
         val evaluation: FixedStrategyEvaluation,
@@ -8576,14 +8646,14 @@ class TradingRepository @Inject constructor(
         val today = LocalDate.now(INDIA).toString()
         // A delayed/failed writer must not authorize an outdated BUY.
         // Pending broker intents remain governed by the separate reconciliation path.
-        if (!workingRangeRecommendationStore.flush()) {
+        val evidenceReady = workingRangeRecommendationStore.flush()
+        if (!evidenceReady) {
             auditLogger.logAsync("WORKING_RANGE_AUTO_BUY", "RESEARCH_QUEUE_FLUSH_UNVERIFIED", mapOf(
                 "new_buy_sent" to false, "pending_reference_reconciliation_not_bypassed" to true))
-            return 0
         }
         val initialSettings = preferences.settings.first()
         val pendingIntents = workingRangeRecommendationStore.pendingAutoBuyIntents()
-        val potential = if (initialSettings.workingRangeEnabled &&
+        val potential = if (evidenceReady && initialSettings.workingRangeEnabled &&
             initialSettings.workingRangeActivatedAtMs > 0L) {
             workingRangeRecommendationStore.recent(today).filter { row ->
                 com.multify.traderpro.engine.WorkingRangeAutoBuyPolicy.decide(

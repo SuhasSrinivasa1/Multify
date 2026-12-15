@@ -30,8 +30,9 @@ import kotlinx.coroutines.delay
             Text("74 directional research rules. Full NSE LTP rotation selects candidates independently; one Alpha 5m history call per 12 minutes (maximum 8/day) feeds both 5m and locally aggregated completed 15m analysis.")
             Text("Only the underlying full-market LTP snapshot is shared. Fixed recommendation, factor score, rank and shadow references are not discovery inputs. Spread/order-book liquidity is not inferred from LTP. The remaining gap-heavy/low-frequency book patterns are deferred rather than falsely labelled as validated.")
             Text("Latest evaluation: "+(s?.evaluatedSymbols?:0)+" distinct symbols.")
+            Text("Historical cache: "+(s?.cachedSymbols?:0)+" / "+(s?.universeSymbols?:0)+" NSE symbols have retained bars (not necessarily current or complete). Nightly rotation 18:00–22:00 IST, up to 60 attempts, 2-minute spacing.")
             val overlap=s?.fixedOverlapRatePct
-            Text("Fixed same-symbol overlap within ±5 minutes: "+(overlap?.let{fmt(it)+"%"}?:"not established")+
+            Text("Fixed publication overlap in preceding 5 minutes: "+(overlap?.let{fmt(it)+"%"}?:"not established")+
                 " · "+(s?.fixedOverlapCount?:0)+" / "+(s?.independentSignalCount?:0)+
                 " independent Candle pattern events. Diagnostic annotation only; not a Pearson correlation.")
             Text("Long-direction agreement among overlapping events: "+
@@ -49,7 +50,12 @@ import kotlinx.coroutines.delay
             val m=row.match
             Card(Modifier.fillMaxWidth()){Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
                 Text(row.symbol+" · "+(if(m.side==1)"LONG" else "SHORT")+" · "+row.minutes+"m",style=MaterialTheme.typography.titleMedium)
-                Text(m.pattern+" · "+row.status+" · "+m.patternFamily)
+                Text(m.pattern+" · "+row.status+" · "+m.patternFamily+" · "+m.logicVersion)
+                m.historicalContext?.let{h->
+                    Text("Complete prior sessions "+h.completeSessions+" · 5/10/20-session returns "+listOf(h.return5Pct,h.return10Pct,h.return20Pct).joinToString(" / "){it?.let{v->fmt(v)+"%"}?:"N/A"})
+                    Text("RSI14 "+(h.rsi14?.let{fmt(it)}?:"N/A")+" · slope "+(h.rsiSlope?.let{fmt(it)}?:"N/A")+" · MACD histogram "+(h.macdHistogram?.let{fmt(it)}?:"N/A")+" · slope "+(h.macdHistogramSlope?.let{fmt(it)}?:"N/A"))
+                    Text("Day-high distance "+(h.dayHighDistancePct?.let{fmt(it)+"%"}?:"N/A")+" · minutes to close "+h.minutesToClose+" · research context only")
+                }
                 Text("Entry ₹"+fmt(m.entry)+"   Target ₹"+fmt(m.target)+"   Stop ₹"+fmt(m.stop))
                 Text("Body "+fmt(m.bodyPct)+"% · upper wick "+fmt(m.upperWickPct)+"% · lower wick "+fmt(m.lowerWickPct)+"%")
                 Text("Prior trend "+m.trendRegime+" · companion timeframe "+m.companionTrend+" · "+m.multiTimeframeAgreement)
@@ -70,13 +76,13 @@ import kotlinx.coroutines.delay
                 Text("Research R:R 1.5:1 · not tick-rounded executable prices")
                 if(row.enteredAtMs!=null)Text("Entry delay "+(row.timeToEntryMs?.let{mins(it)+" min"}?:"unknown")+
                     " · exit delay "+(row.timeToExitMs?.let{mins(it)+" min"}?:"pending"))
-                Text("MFE "+(row.mfePct?.let{fmt(it)+"%"}?:"not observed")+
+                Text("Conservative sampled MFE "+(row.mfePct?.let{fmt(it)+"%"}?:"not observed")+
                     " · MAE "+(row.maePct?.let{fmt(it)+"%"}?:"not observed"))
                 row.netPct?.let{Text((if(it>0)"SIMULATED WIN " else if(it<0)"SIMULATED LOSS " else "BREAKEVEN ")+fmt(it)+"% net (0.30% assumed costs)")}
             }}
         }
         item{
-            Text("Learning evidence by pattern",style=MaterialTheme.typography.titleMedium)
+            Text("Learning evidence by pattern · current logic only",style=MaterialTheme.typography.titleMedium)
             Text("Bayesian-smoothed win rate uses a Beta(1,1) prior; 95% Wilson interval shows uncertainty. Minimum 30 resolved events across 10 independent sessions is required before walk-forward review. No automatic rule promotion.")
             Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
                 listOf("Today","Week","All retained").forEach{f->FilterChip(selected=period==f,onClick={period=f},label={Text(f)})}

@@ -59,11 +59,12 @@ class WorkingRangeRecommendationStore(context: Context) {
     private val gson = Gson()
     private val lock = Any()
     private val droppedQueueItems = AtomicLong(0L)
+    private val failedEvidenceScan = AtomicLong(0L)
     private val queue = ThreadPoolExecutor(
         1, 1, 0L, TimeUnit.MILLISECONDS,
         ArrayBlockingQueue(256),
         { r -> Thread(r, "WorkingRangeEvidence").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } },
-        { _, _ -> droppedQueueItems.incrementAndGet() }
+        java.util.concurrent.ThreadPoolExecutor.AbortPolicy()
     )
     private data class StoredRejection(
         val dateIst: String, val symbol: String, val observedAtMs: Long, val price: Double,
@@ -107,9 +108,12 @@ class WorkingRangeRecommendationStore(context: Context) {
         autoBuyEnabled = value
     }
 
-    /** Wait until every already-enqueued Working Range observation has been persisted. */
+    /** Wait until queued observations are processed; durable order reservation is separate. */
     fun flush(timeoutMs: Long = 5_000L): Boolean =
-        runCatching { queue.submit {}.get(timeoutMs, TimeUnit.MILLISECONDS); true }.getOrDefault(false)
+        runCatching {
+            queue.submit {}.get(timeoutMs, TimeUnit.MILLISECONDS)
+            synchronized(lock){com.multify.traderpro.engine.WorkingRangeEvidenceGate.ready(lastScanStartedAtMs,failedEvidenceScan.get())}
+        }.getOrDefault(false)
 
     /** Durable one-shot order intent, keyed by the confirmed symbol/event timestamp. */
     fun reserveAutoBuy(symbol: String, confirmedAtMs: Long, reference: String, quantity: Int): Boolean =
@@ -174,9 +178,14 @@ class WorkingRangeRecommendationStore(context: Context) {
                 runCatching {
                     observeOnWorker(normalized, evaluation, quote, quoteCapturedAtMs,
                         scanStartedAtMs)
-                }
+                }.onFailure { recordEvidenceFailure(scanStartedAtMs) }
             }
-        }.onFailure { droppedQueueItems.incrementAndGet() }
+        }.onFailure { recordEvidenceFailure(scanStartedAtMs) }
+    }
+
+    private fun recordEvidenceFailure(scanStartedAtMs:Long){
+        droppedQueueItems.incrementAndGet()
+        failedEvidenceScan.updateAndGet{old->maxOf(old,scanStartedAtMs)}
     }
 
     private fun observeOnWorker(
@@ -249,6 +258,11 @@ class WorkingRangeRecommendationStore(context: Context) {
                     persistLocked()
                 }
                 return
+            }
+            if(existing!=null&&existing.dto.state=="PENDING_CONFIRMATION"&&
+                !com.multify.traderpro.engine.WorkingRangeEvidenceGate.canConfirm(existing.dto.scanStartedAtMs,failedEvidenceScan.get())){
+                pendingDroppedEvents++
+                existing.dto=existing.dto.copy(state="PENDING_DROPPED",reason="Incomplete prior research generation; restart confirmation")
             }
             if (existing == null || existing.dto.state != "PENDING_CONFIRMATION") {
                 firstQualifiedEvents++
@@ -566,6 +580,7 @@ class WorkingRangeRecommendationStore(context: Context) {
                 "last_observation_at_ms" to lastObservationAtMs,
                 "last_scan_started_at_ms" to lastScanStartedAtMs,
                 "queue_drops_current_process" to droppedQueueItems.get(),
+                "failed_evidence_scan_at_ms" to failedEvidenceScan.get(),
                 "research_observer_always_on" to true,
                 "additional_groww_discovery_calls" to 0,
                 "selection_or_confirmation_thresholds_changed" to false

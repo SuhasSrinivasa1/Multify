@@ -43,7 +43,7 @@ internal class CandleResearchStore(context:Context){
         val weekStats:List<Stat>,val overall:Stat,val todayOverall:Stat,val weekOverall:Stat,
         val contextStats:List<ContextStat> = emptyList(),val independentSignalCount:Int=0,
         val fixedOverlapCount:Int=0,val fixedOverlapRatePct:Double?=null,
-        val fixedDirectionalAgreementPct:Double?=null
+        val fixedDirectionalAgreementPct:Double?=null,val cachedSymbols:Int=0,val universeSymbols:Int=0
     )
     private data class State(val rows:List<Row> = emptyList(),val evaluatedSymbols:Int=0,val lastEvaluatedAtMs:Long=0L)
     private val file=AtomicFile(File(context.filesDir,"candle_research_v1.json"))
@@ -62,7 +62,8 @@ internal class CandleResearchStore(context:Context){
             marketRegime=safeString({m.marketRegime},"UNKNOWN"),
             patternFamily=safeString({m.patternFamily},"UNKNOWN"),
             qualityComponents=safeString({m.qualityComponents},"LEGACY_CONTEXT_UNAVAILABLE"),
-            discoverySource=safeString({m.discoverySource},"LEGACY_FIXED_COUPLED")
+            discoverySource=safeString({m.discoverySource},"LEGACY_FIXED_COUPLED"),
+            logicVersion=safeString({m.logicVersion},"V2_OR_LEGACY")
         )
         return row.copy(match=normalized)
     }
@@ -121,25 +122,28 @@ internal class CandleResearchStore(context:Context){
                         val gap=m.side*(bar.open-m.entry)>0
                         if(gap||stop||target){r=r.copy(status="AMBIGUOUS_ENTRY");break}
                         r=r.copy(status="TRIGGERED",enteredAtMs=bar.ts,
-                            timeToEntryMs=(bar.ts-m.barAtMs).coerceAtLeast(0L),
-                            barsToEntry=((bar.ts-m.barAtMs).coerceAtLeast(0L)/step).toInt(),
+                            timeToEntryMs=(bar.ts-r.detectedAtMs).coerceAtLeast(0L),
+                            barsToEntry=((bar.ts-r.detectedAtMs).coerceAtLeast(0L)/step).toInt(),
                             mfePct=0.0,maePct=0.0)
                         continue
                     }
                     val entry=m.entry
-                    val favorable=if(m.side==1)(bar.high-entry)/entry*100.0 else (entry-bar.low)/entry*100.0
-                    val adverse=if(m.side==1)(bar.low-entry)/entry*100.0 else (entry-bar.high)/entry*100.0
-                    r=r.copy(mfePct=maxOf(r.mfePct?:0.0,favorable),
-                        maePct=minOf(r.maePct?:0.0,adverse),
-                        barsToExit=((bar.ts-(r.enteredAtMs?:bar.ts)).coerceAtLeast(0L)/step).toInt(),
-                        timeToExitMs=(bar.ts-(r.enteredAtMs?:bar.ts)).coerceAtLeast(0L))
+                    // The terminal candle can contain prices AFTER exit. Count only the
+                    // known touch and completed non-terminal bars; ambiguity stays unresolved.
                     if(stop&&target){r=r.copy(status="AMBIGUOUS_EXIT");break}
                     if(stop||target){
                         val price=if(stop){if(m.side==1)minOf(m.stop,bar.open)else maxOf(m.stop,bar.open)}else m.target
+                        val move=m.side*(price/entry-1)*100
                         r=r.copy(status=if(stop)"STOP_FIRST" else "TARGET_FIRST",exitPrice=price,
+                            mfePct=maxOf(r.mfePct?:0.0,move),maePct=minOf(r.maePct?:0.0,move),
+                            barsToExit=((bar.ts-(r.enteredAtMs?:bar.ts)).coerceAtLeast(0L)/step).toInt(),
+                            timeToExitMs=(bar.ts-(r.enteredAtMs?:bar.ts)).coerceAtLeast(0L),
                             netPct=com.multify.traderpro.engine.CandleOutcomeAccountingPolicy.net(m.side,m.entry,price))
                         break
                     }
+                    val favorable=if(m.side==1)(bar.high-entry)/entry*100.0 else (entry-bar.low)/entry*100.0
+                    val adverse=if(m.side==1)(bar.low-entry)/entry*100.0 else (entry-bar.high)/entry*100.0
+                    r=r.copy(mfePct=maxOf(r.mfePct?:0.0,favorable),maePct=minOf(r.maePct?:0.0,adverse))
                 }
                 if(r.status in setOf("WATCH_TRIGGER","TRIGGERED")&&asOf>=end)r=expire(r,asOf)
                 rows[r.id]=r
@@ -245,8 +249,9 @@ internal class CandleResearchStore(context:Context){
             .map{(key,v)->stat(key.first,key.second,v)}.sortedByDescending{it.events}
         val today=java.time.LocalDate.now(P.india)
         val weekStart=today.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))
-        val todayRows=s.rows.filter{day(it)==today};val weekRows=s.rows.filter{day(it) in weekStart..today}
-        val contextStats=s.rows.groupBy{listOf(it.match.pattern,it.minutes.toString(),it.match.trendRegime,
+        val currentRows=s.rows.filter{it.match.logicVersion==P.VERSION}
+        val todayRows=currentRows.filter{day(it)==today};val weekRows=currentRows.filter{day(it) in weekStart..today}
+        val contextStats=currentRows.groupBy{listOf(it.match.pattern,it.minutes.toString(),it.match.trendRegime,
             it.match.marketRegime,volumeBucket(it)).joinToString("|")}.map{(key,v)->
             val parts=key.split("|")
             val resolved=v.filter{it.status in setOf("TARGET_FIRST","STOP_FIRST")}.mapNotNull{it.netPct}
@@ -257,11 +262,11 @@ internal class CandleResearchStore(context:Context){
                 sessions,(wins+1.0)/(resolved.size+2.0)*100.0,lohi.first,lohi.second,
                 evidence(resolved.size,sessions))
         }.sortedWith(compareByDescending<ContextStat>{it.resolved}.thenByDescending{it.events}).take(80)
-        val independent=s.rows.filter{it.match.discoverySource=="CANDLE_FULL_NSE_LTP_ROTATION"}
+        val independent=currentRows.filter{it.match.discoverySource=="CANDLE_FULL_NSE_LTP_ROTATION"}
         val overlap=independent.count{it.match.fixedOverlap}
         val agree=independent.count{it.match.fixedDirectionalAgreement}
-        return Snapshot(s.rows,stats(s.rows),s.evaluatedSymbols,s.lastEvaluatedAtMs,P.catalog,
-            stats(todayRows),stats(weekRows),stat("All",0,s.rows),stat("Today",0,todayRows),
+        return Snapshot(s.rows,stats(currentRows),s.evaluatedSymbols,s.lastEvaluatedAtMs,P.catalog,
+            stats(todayRows),stats(weekRows),stat("All",0,currentRows),stat("Today",0,todayRows),
             stat("Week",0,weekRows),contextStats,independent.size,overlap,
             independent.takeIf{it.isNotEmpty()}?.let{overlap*100.0/it.size},
             independent.filter{it.match.fixedOverlap}.takeIf{it.isNotEmpty()}?.let{agree*100.0/it.size})

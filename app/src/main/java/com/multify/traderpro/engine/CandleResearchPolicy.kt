@@ -7,7 +7,7 @@ import java.time.ZoneId
 
 /** Intraday candle recognizers and context evidence. Research only; no Fixed or order authority. */
 object CandleResearchPolicy {
-    const val VERSION = "CANDLE_RESEARCH_V2_INDEPENDENT_CONTEXT"
+    const val VERSION = "CANDLE_RESEARCH_V3_HISTORY_CONTEXT"
     val india: ZoneId = ZoneId.of("Asia/Kolkata")
 
     data class Match(
@@ -22,7 +22,8 @@ object CandleResearchPolicy {
         val marketBreadthPct:Double?=null,val marketRegime:String="UNKNOWN",
         val patternFamily:String="UNKNOWN",val qualityScore:Int?=null,
         val qualityComponents:String="",val discoverySource:String="UNSPECIFIED",
-        val fixedOverlap:Boolean=false,val fixedDirectionalAgreement:Boolean=false
+        val fixedOverlap:Boolean=false,val fixedDirectionalAgreement:Boolean=false,
+        val logicVersion:String=VERSION,val historicalContext:CandleHistoryPolicy.Context?=null
     )
     data class Spec(val bull:String,val bear:String)
 
@@ -244,6 +245,7 @@ object CandleResearchPolicy {
         val companionHistory=if(companionBars!=null&&companionMinutes!=null&&companionMinutes in setOf(5,15))
             historyBars(companionBars,companionMinutes!!,asOf) else emptyList()
         val results=mutableListOf<Match>()
+        val historicalContext=CandleHistoryPolicy.context(history,minutes,asOf)
 
         // Trend is measured strictly before the first candle of each pattern window.
         fun trendBefore(patternLength:Int)=trendContext(history,last.ts-(patternLength-1)*step,atr)
@@ -277,7 +279,7 @@ object CandleResearchPolicy {
             }
             val near=if(side==1)support?.let{k->kotlin.math.abs(last.low-k)<=atr*.6}==true
                 else resistance?.let{k->kotlin.math.abs(last.high-k)<=atr*.6}==true
-            val bodyFloor=maxOf(.01,s.o*.00005)
+            val bodyFloor=maxOf(.01,abs(s.o)*.00005)
             val bodyWick=s.r>0&&s.body>=bodyFloor&&s.body<=s.r*.35&&s.down>=2*s.body&&s.up<=s.r*.15
             val upperShape=s.r>0&&s.body>=bodyFloor&&s.body<=s.r*.35&&s.up>=2*s.body&&s.down<=s.r*.15
             val pinLower=s.r>0&&s.body>=bodyFloor&&s.down>=2.5*s.body&&(s.c-s.l)/s.r>=.75
@@ -307,7 +309,7 @@ object CandleResearchPolicy {
                 s.green&&s.h>r.h&&s.l<r.l&&s.c>r.h,
                 down(3)&&q.red&&r.doji&&r.h<q.l&&s.green&&s.l>r.h,
                 up(3)&&q.green&&r.green&&r.l>q.h&&s.red&&s.o in r.o..r.c&&s.c<r.l&&s.c>q.h,
-                up(2)&&r.green&&s.red&&s.strong&&kotlin.math.abs(s.o-r.o)<=atr*.08,
+                up(2)&&r.red&&s.green&&s.strong&&kotlin.math.abs(s.o-r.o)<=atr*.08,
                 up(4)&&p.green&&q.green&&r.green&&p.c<q.c&&q.c<r.c&&s.red&&s.o>=r.c&&s.c<p.o,
                 r.doji&&r.up>=r.r*.30&&r.down>=r.r*.30&&s.green&&s.c>r.h,
                 down(1)&&near&&pinLower,
@@ -364,7 +366,7 @@ object CandleResearchPolicy {
                     vwap=vwap,vwapDistanceAtr=vwapDistance,
                     supportDistanceAtr=supportDistance,resistanceDistanceAtr=resistanceDistance,
                     marketBreadthPct=breadth,marketRegime=mkt,patternFamily=family(pattern),
-                    qualityScore=quality.first,qualityComponents=quality.second)
+                    qualityScore=quality.first,qualityComponents=quality.second,historicalContext=historicalContext)
             }
         }
         return results
