@@ -140,6 +140,7 @@ class TraderViewModel @Inject constructor(
         }.getOrElse{ "Section results unavailable: "+(it.message?:it.javaClass.simpleName).take(120) }
     }
     suspend fun savePortfolioStepBudget(v:Double)=withContext(Dispatchers.IO){portfolioShadow.setBudget(v)}
+    suspend fun reconcilePortfolioResearch(symbol:String)=withContext(Dispatchers.IO){portfolioShadow.reconcile(symbol)}
 
     /** Does not call broker dashboard, quotes, holdings, or archive backfill. */
     fun refreshInstitutionalResearch() {
