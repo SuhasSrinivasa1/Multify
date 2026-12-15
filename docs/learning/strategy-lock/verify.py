@@ -124,6 +124,26 @@ CLARITY_APPROVED = set([
     "app/src/main/java/com/multify/traderpro/ui/screens/PortfolioIntelligenceScreen.kt"
 ])
 
+# Owner-authorized research continuity TEST. Fixed canonical region is also
+# checked byte-for-byte against the previous accepted source in CI.
+RESEARCH_CONTINUITY_REVISION = "1525c1a2deec1f583c7d64b1610ac4028ea4643a"
+RESEARCH_CONTINUITY_APPROVED = set([
+    "app/build.gradle.kts",
+    "app/src/main/java/com/multify/traderpro/data/repository/CandleHistoryCache.kt",
+    "app/src/main/java/com/multify/traderpro/data/repository/DailyTopFivePortableBackup.kt",
+    "app/src/main/java/com/multify/traderpro/data/repository/DailyTopFiveRepository.kt",
+    "app/src/main/java/com/multify/traderpro/data/repository/EquityEodResearchRepository.kt",
+    "app/src/main/java/com/multify/traderpro/data/repository/ForecastNewsJournal.kt",
+    "app/src/main/java/com/multify/traderpro/data/repository/LiveNewsIntelligence.kt",
+    "app/src/main/java/com/multify/traderpro/data/repository/SectionWatchJournal.kt",
+    "app/src/main/java/com/multify/traderpro/data/repository/SwingEntryAlertJournal.kt",
+    "app/src/main/java/com/multify/traderpro/data/repository/TradingRepository.kt",
+    "app/src/main/java/com/multify/traderpro/engine/IndependentRangeShadowPolicy.kt",
+    "app/src/main/java/com/multify/traderpro/engine/SectionDailyOutcomePolicy.kt",
+    "app/src/main/java/com/multify/traderpro/ui/screens/PortfolioIntelligenceScreen.kt",
+    "app/src/main/java/com/multify/traderpro/ui/screens/SectionResultsScreen.kt"
+])
+
 def main():
     m = json.loads(MANIFEST.read_text(encoding="utf-8"))
     if (m["schema"] != "phayra-strategy-source-lock-v1" or
@@ -173,7 +193,10 @@ def main():
     clarity = tree(CLARITY_REVISION)
     if {p for p, _ in differences(delivery, clarity)} != CLARITY_APPROVED:
         raise SystemExit("STRATEGY_LOCK_FAIL: Clarity TEST exceeds reviewed UI-only paths")
-    delta = differences(clarity, tree("HEAD"))
+    continuity = tree(RESEARCH_CONTINUITY_REVISION)
+    if {p for p, _ in differences(clarity, continuity)} != RESEARCH_CONTINUITY_APPROVED:
+        raise SystemExit("STRATEGY_LOCK_FAIL: continuity TEST exceeds reviewed paths")
+    delta = differences(continuity, tree("HEAD"))
     dirty = {p.decode("utf-8") for p in git("diff", "--name-only", "-z", "HEAD").split(b"\0") if p}
     dirty |= {p.decode("utf-8") for p in git("ls-files", "--others", "--exclude-standard", "-z").split(b"\0") if p}
     delta.extend((p, "WORKTREE") for p in sorted(dirty) if in_scope(p))
@@ -181,7 +204,7 @@ def main():
         for path, reason in delta:
             print(reason, path, file=sys.stderr)
         raise SystemExit("STRATEGY_LOCK_FAIL: explicit owner approval and a new reviewed source lock required")
-    print("STRATEGY_LOCK_PASS:", len(clarity), "files match approved clarity overlay", CLARITY_REVISION, "manual trade delivery", MANUAL_TRADE_DELIVERY_REVISION, "manual MIS target overlay", MANUAL_MIS_TARGET_REVISION, "portfolio display overlay", PORTFOLIO_DISPLAY_REVISION, "history overlay", CANDLE_HISTORY_REVISION, "independence overlay", CANDLE_INDEPENDENCE_REVISION, "reliability overlay", RELIABILITY_TEST_REVISION, "evidence overlay", EVIDENCE_TEST_REVISION, "swing overlay", SWING_ALERT_TEST_REVISION, "candle/news overlay", CANDLE_NEWS_REVISION, "candle overlay", CANDLE_TEST_REVISION, "performance overlay", PERFORMANCE_TEST_REVISION, "previous overlay", REVISION, "original baseline", BASELINE)
+    print("STRATEGY_LOCK_PASS:", len(continuity), "files match approved research continuity overlay", RESEARCH_CONTINUITY_REVISION, "clarity overlay", CLARITY_REVISION, "manual trade delivery", MANUAL_TRADE_DELIVERY_REVISION, "manual MIS target overlay", MANUAL_MIS_TARGET_REVISION, "portfolio display overlay", PORTFOLIO_DISPLAY_REVISION, "history overlay", CANDLE_HISTORY_REVISION, "independence overlay", CANDLE_INDEPENDENCE_REVISION, "reliability overlay", RELIABILITY_TEST_REVISION, "evidence overlay", EVIDENCE_TEST_REVISION, "swing overlay", SWING_ALERT_TEST_REVISION, "candle/news overlay", CANDLE_NEWS_REVISION, "candle overlay", CANDLE_TEST_REVISION, "performance overlay", PERFORMANCE_TEST_REVISION, "previous overlay", REVISION, "original baseline", BASELINE)
 
 if __name__ == "__main__":
     main()
