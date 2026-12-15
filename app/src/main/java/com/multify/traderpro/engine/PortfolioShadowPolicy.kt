@@ -13,9 +13,15 @@ object PortfolioShadowPolicy {
         val peak:Double=0.0,val armed:Boolean=false,val lastAt:Long=0L,
         val stages:Int=0,val nextProfit:Int=10,val paperRemaining:Int=brokerQuantity,
         val samples:List<Sample> = emptyList(),val events:List<Event> = emptyList(),
-        val changed:Boolean=false)
+        val changed:Boolean=false, val paperAverage:Double=brokerAverage,
+        val upStage:Int=0,val downStage:Int=0,val addedCost:Double=0.0,
+        val lastAddAt:Long=0L)
     data class Event(val at:Long,val kind:String,val trigger:Double,val observed:Double,val paperQuantity:Int)
-    data class Candidate(val kind:String,val reason:String,val quantity:Int=0)
+    data class Candidate(val kind:String,val reason:String,val quantity:Int=0,val zone:Double?=null)
+    fun nextUp(s:State):Double?=if(s.upStage<3) s.reference*(1+.05*(s.upStage+1)) else null
+    fun nextDown(s:State):Double?=if(s.downStage<3) s.reference*(1-.10*(s.downStage+1)) else null
+    fun nextProfit(s:State):Double?=if(s.paperRemaining>=4) s.paperAverage*(1+s.nextProfit/100.0) else null
+    fun nextProtection(s:State):Double?=levels(s).getOrNull(s.stages)?.takeIf{s.paperRemaining>0}
     fun initial(avg:Double,qty:Int):State {
         require(avg.isFinite()&&avg>0&&qty>0)
         return State(avg,qty,avg)
@@ -52,8 +58,8 @@ object PortfolioShadowPolicy {
             samples=(old.samples+Sample(at,price)).filter{at-it.at in 0..60*60_000L}.takeLast(60))
         val events=mutableListOf<Event>()
         fun sell(kind:String,trigger:Double) {
-            val n=PortfolioLadderPolicy.sellQuantity(s.paperRemaining)
-            events+=Event(at,kind,trigger,price,n)
+            val n=if(kind=="PAPER_TRAIL_3")s.paperRemaining else if(kind.startsWith("PAPER_TRAIL"))max(1,PortfolioLadderPolicy.sellQuantity(s.paperRemaining)).coerceAtMost(s.paperRemaining) else PortfolioLadderPolicy.sellQuantity(s.paperRemaining)
+            if(n>0)events+=Event(at,kind,trigger,price,n)
             s=s.copy(paperRemaining=s.paperRemaining-n)
         }
         // Protect first, then milestones; one stage per level, no sell below a previously observed milestone.
@@ -62,7 +68,7 @@ object PortfolioShadowPolicy {
             val i=s.stages;sell("PAPER_TRAIL_"+(i+1),stops[i]);s=s.copy(stages=i+1)
         }
         // At most one milestone per sampled observation, never replay historical profits at adoption.
-        val target=s.reference*(1+s.nextProfit/100.0)
+        val target=s.paperAverage*(1+s.nextProfit/100.0)
         if(events.isEmpty()&&price>=target-1e-8&&s.paperRemaining>=4) {
             sell("PAPER_PROFIT_"+s.nextProfit,target)
             s=s.copy(nextProfit=s.nextProfit+10)
@@ -74,18 +80,48 @@ object PortfolioShadowPolicy {
         if(s.changed)return Candidate("BLOCKED","Broker holding changed; reconciliation needed")
         if(negativeNews)return Candidate("BLOCKED","Material negative-news review")
         if(t==null)return Candidate("WAIT","At least 60 valid daily bars required")
-        if(s.armed&&s.stages>0)return Candidate("WAIT","Protection triggered; no further additions")
+        if(s.paperRemaining<=0)return Candidate("WAIT","Paper cycle closed; no further additions")
+        if(s.armed)return Candidate("WAIT","Profit protection armed; no further additions")
         val n=stepQty(price,budget)
         val a=s.samples.groupBy{it.at/300_000L}.values.map{it.last()}.takeLast(4)
         if(a.size<4||a.last().at-a.first().at<10*60_000L||a.last().at-a.first().at>25*60_000L)
             return Candidate("WAIT","Need distinct recent sampled buckets")
         val recovering=a.last().price>a[a.lastIndex-1].price&&a[a.lastIndex-1].price>a[a.lastIndex-2].price
-        val up=price>=s.reference*1.05&&t.rising&&price>t.ema20&&price-t.ema20<=1.5*t.atr
-        val down=price<=s.reference*.90&&price>=t.support&&recovering
+        val upZone=nextUp(s)
+        val downZone=nextDown(s)
+        val up=upZone!=null&&price>=upZone-1e-8&&t.rising&&price>t.ema20&&price-t.ema20<=1.5*t.atr
+        val down=downZone!=null&&price<=downZone+1e-8&&price>=t.support&&recovering
         return when {
-            up&&recovering -> Candidate("UP_RESEARCH","Daily trend and sampled continuation; actual 15m/5m, RVOL, relative strength and liquidity unverified",n)
-            down -> Candidate("DOWN_RESEARCH","Downward zone and sampled recovery; actual candle, fundamentals and liquidity unverified",n)
+            up&&recovering -> Candidate("UP_RESEARCH","Daily trend and sampled continuation; candle, RVOL, relative strength and liquidity unverified",n,upZone)
+            down -> Candidate("DOWN_RESEARCH","Downward zone and sampled recovery; candle, fundamentals and liquidity unverified",n,downZone)
             else -> Candidate("WAIT","No sampled continuation/recovery setup")
         }
+    }
+    /** Hypothetical addition at a newly observed sample only, not a broker fill.
+     * A gap consumes already crossed levels without backfilling; the next stage
+     * must be beyond this price. Profit ladder reanchors to paper weighted average.
+     * Peak protection keeps the original reference and never loosens.
+     */
+    fun paperAdd(s:State,c:Candidate,price:Double,at:Long,budget:Double):State {
+        if(s.changed||s.armed||s.paperRemaining<=0||at!=s.lastAt||at<=s.lastAddAt||
+            s.events.any{it.at==at}||!price.isFinite()||price<=0||
+            c.kind !in setOf("UP_RESEARCH","DOWN_RESEARCH"))return s
+        val zone=if(c.kind=="UP_RESEARCH")nextUp(s) else nextDown(s)
+        if(zone==null||c.zone!=zone||
+            (c.kind=="UP_RESEARCH"&&price<zone-1e-8)||(c.kind=="DOWN_RESEARCH"&&price>zone+1e-8))return s
+        val n=min(c.quantity,stepQty(price,budget)).coerceAtLeast(0)
+        if(n==0||n>Int.MAX_VALUE-s.paperRemaining)return s
+        val newQty=s.paperRemaining+n
+        val avg=(s.paperAverage*s.paperRemaining+price*n)/newQty
+        val gain=(price/avg-1)*100
+        val next=((floor(gain/10).toInt()+1)*10).coerceAtLeast(10)
+        val crossed=if(c.kind=="UP_RESEARCH")
+            floor(((price/s.reference-1)*100+1e-7)/5).toInt().coerceIn(s.upStage+1,3)
+            else floor(((1-price/s.reference)*100+1e-7)/10).toInt().coerceIn(s.downStage+1,3)
+        val event=Event(at,"PAPER_ADD_"+c.kind.substringBefore('_')+"_"+crossed,zone,price,n)
+        return s.copy(paperRemaining=newQty,paperAverage=avg,nextProfit=next,lastAddAt=at,
+            upStage=if(c.kind=="UP_RESEARCH")crossed else s.upStage,
+            downStage=if(c.kind=="DOWN_RESEARCH")crossed else s.downStage,
+            addedCost=s.addedCost+n*price*1.005,events=(s.events+event).takeLast(200))
     }
 }
