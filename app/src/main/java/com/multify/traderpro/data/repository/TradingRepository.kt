@@ -1381,7 +1381,7 @@ class TradingRepository @Inject constructor(
         expectedStaticIp: String,
         packageFilter: String,
         holdingBudgetRupees: Long
-    ) = morningAuthMutex.withLock {
+    ): Unit = morningAuthMutex.withLock {
         require(holdingBudgetRupees in MIN_BUDGET..MAX_BUDGET) { "Holding budget must be between ₹10,000 and ₹2,00,000" }
         require(expectedStaticIp.isBlank() || isValidIp(expectedStaticIp)) { "Enter a valid IPv4/IPv6 static IP" }
         preferences.updateBrokerSettings(expectedStaticIp, packageFilter, holdingBudgetRupees)
@@ -1405,7 +1405,7 @@ class TradingRepository @Inject constructor(
         !betaSessionInvalid && !secretStore.getBetaAccessToken().isNullOrBlank()
 
     /** Beta is research-only. Credentials never enter Alpha's token, orders or inventory. */
-    suspend fun saveBetaResearchSettings(apiKey: String, totpSecret: String) = morningAuthMutex.withLock {
+    suspend fun saveBetaResearchSettings(apiKey: String, totpSecret: String): Unit = morningAuthMutex.withLock {
         require(apiKey.isNotBlank() || totpSecret.isNotBlank()) { "Enter Beta credentials to save" }
         if (apiKey.isNotBlank()) {
             require(apiKey.trim() != secretStore.getApiKey()) { "Beta API key must differ from Alpha" }
@@ -1468,7 +1468,7 @@ class TradingRepository @Inject constructor(
     }
 
     /** User selects Alpha-only; never mutate Alpha credentials or any order/GTT. */
-    suspend fun disableBetaResearch() = morningAuthMutex.withLock {
+    suspend fun disableBetaResearch(): Unit = morningAuthMutex.withLock {
         singleApiModePrefs.edit().putBoolean("beta_opt_in",false).apply()
         betaSessionInvalid=true
         cachedBetaResearchToken=null
@@ -2135,7 +2135,7 @@ class TradingRepository @Inject constructor(
      * Persist the attempt before any request; a crash cannot create a retry loop.
      * Never bypass broker approval, account checks, cooldown or order permissions.
      */
-    suspend fun authenticateMorningIfDue() = morningAuthMutex.withLock {
+    suspend fun authenticateMorningIfDue(): Unit = morningAuthMutex.withLock {
         val policy=com.multify.traderpro.engine.MorningAuthenticationPolicy
         val now=ZonedDateTime.now(INDIA)
         if(!policy.inWindow(now)||marketCriticalTradeInFlight)return@withLock
