@@ -21,17 +21,25 @@ import kotlinx.coroutines.delay
     var period by remember { mutableStateOf("All retained") }
     LaunchedEffect(Unit){while(true){data=vm.candleResearchSnapshot();delay(15_000L)}}
     fun fmt(x:Double)=String.format(Locale.US,"%.2f",x)
+    fun mins(x:Long)=String.format(Locale.US,"%.1f",x/60_000.0)
     val s=data
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
         item{
-            Text("Candle pattern master",style=MaterialTheme.typography.titleLarge)
-            Text("Research only · conditional entries · no BUY or SELL authority")
-            Text("50 geometric directional rules. NSE detailed candidates only; 5m when sampled. No BSE, 1m or 3m live coverage claimed.")
-            Text("Latest evaluation: "+(s?.evaluatedSymbols?:0)+" distinct symbols. Full-market LTP is not OHLC.")
+            Text("Independent Candle Intelligence",style=MaterialTheme.typography.titleLarge)
+            Text("Research only · no BUY/SELL authority · no Fixed scoring or execution dependency")
+            Text("74 directional research rules. Full NSE LTP rotation selects candidates independently; one Alpha 5m history call per 12 minutes (maximum 8/day) feeds both 5m and locally aggregated completed 15m analysis.")
+            Text("Only the underlying full-market LTP snapshot is shared. Fixed recommendation, factor score, rank and shadow references are not discovery inputs. Spread/order-book liquidity is not inferred from LTP. The remaining gap-heavy/low-frequency book patterns are deferred rather than falsely labelled as validated.")
+            Text("Latest evaluation: "+(s?.evaluatedSymbols?:0)+" distinct symbols.")
+            val overlap=s?.fixedOverlapRatePct
+            Text("Fixed same-symbol overlap within ±5 minutes: "+(overlap?.let{fmt(it)+"%"}?:"not established")+
+                " · "+(s?.fixedOverlapCount?:0)+" / "+(s?.independentSignalCount?:0)+
+                " independent Candle pattern events. Diagnostic annotation only; not a Pearson correlation.")
+            Text("Long-direction agreement among overlapping events: "+
+                (s?.fixedDirectionalAgreementPct?.let{fmt(it)+"%"}?:"not established"))
             Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
                 listOf("All","Long","Short").forEach{f->FilterChip(selected=filter==f,onClick={filter=f},label={Text(f)})}
             }
-            TextButton(onClick={catalog=!catalog}){Text(if(catalog)"Hide pattern library" else "Show 50-pattern library")}
+            TextButton(onClick={catalog=!catalog}){Text(if(catalog)"Hide pattern library" else "Show 74-rule pattern library")}
         }
         if(catalog)items(s?.catalog.orEmpty()){spec->Text(spec.bull+" / "+spec.bear)}
         item{Text("Observed setups",style=MaterialTheme.typography.titleMedium)}
@@ -41,19 +49,35 @@ import kotlinx.coroutines.delay
             val m=row.match
             Card(Modifier.fillMaxWidth()){Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
                 Text(row.symbol+" · "+(if(m.side==1)"LONG" else "SHORT")+" · "+row.minutes+"m",style=MaterialTheme.typography.titleMedium)
-                Text(m.pattern+" · "+row.status)
+                Text(m.pattern+" · "+row.status+" · "+m.patternFamily)
                 Text("Entry ₹"+fmt(m.entry)+"   Target ₹"+fmt(m.target)+"   Stop ₹"+fmt(m.stop))
                 Text("Body "+fmt(m.bodyPct)+"% · upper wick "+fmt(m.upperWickPct)+"% · lower wick "+fmt(m.lowerWickPct)+"%")
-                Text(m.context+" · RVOL "+(m.relativeVolume?.let{fmt(it)}?:"unknown"))
+                Text("Prior trend "+m.trendRegime+" · companion timeframe "+m.companionTrend+" · "+m.multiTimeframeAgreement)
+                Text("Bar volume / baseline "+(m.relativeVolume?.let{fmt(it)+"x"}?:"unknown")+
+                    " · "+m.volumeBaseline)
+                Text("VWAP distance "+(m.vwapDistanceAtr?.let{fmt(it)+" ATR"}?:"unknown")+
+                    " · support distance "+(m.supportDistanceAtr?.let{fmt(it)+" ATR"}?:"unknown")+
+                    " · resistance distance "+(m.resistanceDistanceAtr?.let{fmt(it)+" ATR"}?:"unknown"))
+                Text("Market breadth "+(m.marketBreadthPct?.let{fmt(it)+"%"}?:"unknown")+
+                    " · regime "+m.marketRegime+" · ATR "+fmt(m.atr))
+                Text("Research quality "+(m.qualityScore?.let{it.toString()+"/10"}?:"incomplete")+
+                    " pre-trigger heuristic /10 (maximum 9 before trigger), not a probability · "+m.qualityComponents)
+                Text(m.context)
+                Text("Discovery "+m.discoverySource+" · Fixed overlap "+(if(m.fixedOverlap)"YES" else "NO")+
+                    " (annotation only; "+(if(m.fixedDirectionalAgreement)"direction aligned" else "not direction-aligned/overlap")+")")
                 Text("Observed "+Instant.ofEpochMilli(row.detectedAtMs).atZone(ZoneId.of("Asia/Kolkata")).format(DateTimeFormatter.ofPattern("dd MMM HH:mm:ss"))+" IST")
-                Text("Quote reference "+Instant.ofEpochMilli(row.referenceAtMs).atZone(ZoneId.of("Asia/Kolkata")).format(DateTimeFormatter.ofPattern("HH:mm:ss"))+" IST · not a fresh execution quote")
+                Text("Reference "+Instant.ofEpochMilli(row.referenceAtMs).atZone(ZoneId.of("Asia/Kolkata")).format(DateTimeFormatter.ofPattern("HH:mm:ss"))+" IST · client receipt, not verified exchange tick age")
                 Text("Research R:R 1.5:1 · not tick-rounded executable prices")
+                if(row.enteredAtMs!=null)Text("Entry delay "+(row.timeToEntryMs?.let{mins(it)+" min"}?:"unknown")+
+                    " · exit delay "+(row.timeToExitMs?.let{mins(it)+" min"}?:"pending"))
+                Text("MFE "+(row.mfePct?.let{fmt(it)+"%"}?:"not observed")+
+                    " · MAE "+(row.maePct?.let{fmt(it)+"%"}?:"not observed"))
                 row.netPct?.let{Text((if(it>0)"SIMULATED WIN " else if(it<0)"SIMULATED LOSS " else "BREAKEVEN ")+fmt(it)+"% net (0.30% assumed costs)")}
             }}
         }
         item{
             Text("Learning evidence by pattern",style=MaterialTheme.typography.titleMedium)
-            Text("Automatically recomputed from retained observations. Unresolved/ambiguous events are not losses. No automatic rule promotion.")
+            Text("Bayesian-smoothed win rate uses a Beta(1,1) prior; 95% Wilson interval shows uncertainty. Minimum 30 resolved events across 10 independent sessions is required before walk-forward review. No automatic rule promotion.")
             Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
                 listOf("Today","Week","All retained").forEach{f->FilterChip(selected=period==f,onClick={period=f},label={Text(f)})}
             }
@@ -61,20 +85,44 @@ import kotlinx.coroutines.delay
         val stats=when(period){"Today"->s?.todayStats;"Week"->s?.weekStats;else->s?.stats}
         val total=when(period){"Today"->s?.todayOverall;"Week"->s?.weekOverall;else->s?.overall}
         if(total!=null)item{
-            Card(Modifier.fillMaxWidth()){Column(Modifier.padding(12.dp)){
+            Card(Modifier.fillMaxWidth()){Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
                 Text("Simulated outcomes · "+total.events+" setups",style=MaterialTheme.typography.titleMedium)
                 Text("Wins "+total.wins+" / losses "+total.losses+" / breakeven "+total.breakeven+
-                    " · win rate "+(total.resolvedWinRatePct?.let{fmt(it)+"%"}?:"not established"))
+                    " · raw win rate "+(total.resolvedWinRatePct?.let{fmt(it)+"%"}?:"not established"))
+                Text("Posterior win rate "+(total.posteriorWinRatePct?.let{fmt(it)+"%"}?:"N/A")+
+                    " · 95% Wilson "+(total.winRateLower95Pct?.let{fmt(it)+"%"}?:"N/A")+
+                    "–"+(total.winRateUpper95Pct?.let{fmt(it)+"%"}?:"N/A"))
                 Text("Target-first "+total.target+" / stop-first "+total.stop+" · pending "+total.pending)
-                Text("No entry observed "+total.noEntry+" · ambiguous "+total.ambiguous+" · censored "+total.censored)
+                Text("No entry "+total.noEntry+" · ambiguous "+total.ambiguous+" · censored "+total.censored)
+                Text("Median MFE "+(total.medianMfePct?.let{fmt(it)+"%"}?:"N/A")+
+                    " · median MAE "+(total.medianMaePct?.let{fmt(it)+"%"}?:"N/A"))
                 Text("Winning returns +"+fmt(total.winningReturnSumPct)+" pp · losing returns "+fmt(total.losingReturnSumPct)+" pp")
-                Text("Sum of event returns, not portfolio P&L. 0.30% assumed costs per resolved event.")
+                Text("Sum of event returns, not portfolio P&L. 0.30% assumed costs per resolved event. "+total.evidenceState)
             }}
         }
-        items(stats.orEmpty()){v->Text(v.pattern+" · "+v.minutes+"m · "+v.independentSessions+" sessions · "+v.events+
-            " setups · "+v.wins+" wins / "+v.losses+" losses · "+v.target+" target / "+v.stop+" stop · "+
-            "pending "+v.pending+" / no entry "+v.noEntry+" / ambiguous "+v.ambiguous+" / censored "+v.censored+
-            " · win rate "+(v.resolvedWinRatePct?.let{fmt(it)+"%"}?:"N/A")+" · mean resolved net "+
-            (v.meanNetPct?.let{fmt(it)+"%"}?:"unavailable"))}
+        items(stats.orEmpty()){v->
+            Card(Modifier.fillMaxWidth()){Column(Modifier.padding(10.dp),verticalArrangement=Arrangement.spacedBy(2.dp)){
+                Text(v.pattern+" · "+v.minutes+"m · "+v.events+" events · "+v.independentSessions+" sessions",style=MaterialTheme.typography.titleSmall)
+                Text(v.wins.toString()+" wins / "+v.losses+" losses · "+v.target+" target / "+v.stop+" stop · "+
+                    "pending "+v.pending+" / no entry "+v.noEntry+" / ambiguous "+v.ambiguous+" / censored "+v.censored)
+                Text("Raw win "+(v.resolvedWinRatePct?.let{fmt(it)+"%"}?:"N/A")+
+                    " · posterior "+(v.posteriorWinRatePct?.let{fmt(it)+"%"}?:"N/A")+
+                    " · 95% CI "+(v.winRateLower95Pct?.let{fmt(it)+"%"}?:"N/A")+
+                    "–"+(v.winRateUpper95Pct?.let{fmt(it)+"%"}?:"N/A"))
+                Text("Mean net "+(v.meanNetPct?.let{fmt(it)+"%"}?:"N/A")+
+                    " · median MFE "+(v.medianMfePct?.let{fmt(it)+"%"}?:"N/A")+
+                    " · median MAE "+(v.medianMaePct?.let{fmt(it)+"%"}?:"N/A")+
+                    " · distinct symbols "+v.distinctSymbols+" · "+v.evidenceState)
+            }}
+        }
+        item{Text("Context-conditioned learning",style=MaterialTheme.typography.titleMedium)}
+        item{Text("Pattern × timeframe × prior trend × market breadth regime × volume bucket. Small groups remain descriptive; no thresholds are auto-tuned.")}
+        items(s?.contextStats.orEmpty().take(40)){v->
+            Text(v.pattern+" · "+v.minutes+"m · "+v.trendRegime+" · "+v.marketRegime+" · volume "+v.volumeBucket+
+                " · "+v.resolved+"/"+v.events+" resolved · "+v.wins+" wins / "+v.losses+" losses · "+
+                (v.posteriorWinRatePct?.let{fmt(it)+"% posterior"}?:"N/A")+
+                " · "+(v.winRateLower95Pct?.let{fmt(it)+"%"}?:"N/A")+"–"+
+                (v.winRateUpper95Pct?.let{fmt(it)+"%"}?:"N/A")+" · "+v.independentSessions+" sessions · "+v.evidenceState)
+        }
     }
 }

@@ -61,6 +61,7 @@ class TradingEngineService : Service() {
     private var alphaAuthReminderJob: Job? = null
     private var positionMonitorJob: Job? = null
     private var fixedScanJob: Job? = null
+    private var candleResearchJob: Job? = null
     // V902_PREFETCH_FIELD_BEGIN
     private var fixedEarlyPrefetchObserverJob: Job? = null
     // V902_PREFETCH_FIELD_END
@@ -347,6 +348,7 @@ class TradingEngineService : Service() {
         startAlphaAuthReminderWorker()
         startPositionMonitorWorker()
         startFixedScanWorker()
+        startCandleResearchWorker()
         // Forecast is completely frozen in v8.3. Alpha/Beta belong to Fixed;
         // neither Forecast scanner nor news worker is started.
         forecastScanJob?.cancel()
@@ -773,6 +775,33 @@ class TradingEngineService : Service() {
         return next
     }
 
+    /**
+     * Independent Candle worker. It consumes only a complete shared NSE LTP snapshot,
+     * then owns its own universe rotation, sampling budget, candle features and learning journal.
+     */
+    private fun startCandleResearchWorker() {
+        if(candleResearchJob?.isActive==true)return
+        candleResearchJob=scope.launch(Dispatchers.IO.limitedParallelism(1)) {
+            auditLogger.logAsync("CANDLE_RESEARCH","INDEPENDENT_WORKER_STARTED",mapOf(
+                "candidate_source" to "FULL_NSE_LTP_ROTATION",
+                "fixed_recommendation_input" to false,"fixed_shadow_reference_input" to false,
+                "timeframes" to "5m+locally_aggregated_15m","max_history_calls_per_day" to 8,
+                "min_interval_ms" to 720000,"execution_authority" to false))
+            while(kotlinx.coroutines.currentCoroutineContext().isActive){
+                try{
+                    if(preferences.settings.first().fixedScannerEnabled&&
+                        repository.runIndependentCandleResearchCycle())notifyCandleResearch()
+                }catch(cancelled:CancellationException){throw cancelled}
+                catch(error:Throwable){
+                    auditLogger.logAsync("CANDLE_RESEARCH","INDEPENDENT_WORKER_ERROR",mapOf(
+                        "type" to error.javaClass.simpleName,"message" to (error.message?:error.javaClass.simpleName).take(160),
+                        "execution_authority" to false))
+                }
+                delay(15_000L)
+            }
+        }
+    }
+
     private fun startFixedScanWorker() {
         // Both onStartCommand and the watchdog use this same atomic gate.
         // LAZY launch prevents a second thread from observing an unregistered job.
@@ -1154,13 +1183,6 @@ class TradingEngineService : Service() {
                                             mapOf("error" to (error.message ?: error.javaClass.simpleName))
                                         )
                                     }
-                            }
-                            scope.launch(Dispatchers.IO) {
-                                runCatching {
-                                    repository.evaluateCandleResearchAfterScan(startedAt, startedAt + elapsed)
-                                    notifyCandleResearch()
-                                }.onFailure { auditLogger.logAsync("CANDLE_RESEARCH","SCAN_RESEARCH_FAILED",
-                                    mapOf("type" to it.javaClass.simpleName)) }
                             }
                             // Optional 5m research is never awaited and never grants order authority.
                             // The existing sampler refuses pending official sweeps, critical trades,
