@@ -32,7 +32,14 @@ internal class CandleResearchStore(context:Context){
         catch(e:Throwable){file.failWrite(out);throw e}
     }
     data class Input(val symbol:String,val minutes:Int,val bars:List<FixedCandle>,val asOf:Long,val atr:Double?,val ltp:Double?)
-    @Synchronized fun evaluate(inputs:List<Input>,now:Long){
+    data class FollowUp(val day:java.time.LocalDate,val symbol:String,val minutes:Int)
+    @Synchronized fun followUps(today:java.time.LocalDate):List<FollowUp> =
+        load().rows.asSequence().filter{it.minutes in setOf(5,15)&&it.status in
+            setOf("WATCH_TRIGGER","TRIGGERED","CENSORED_MISSING_BARS","CENSORED_GAP","CENSORED_SESSION_END")}
+            .map{FollowUp(Instant.ofEpochMilli(it.detectedAtMs).atZone(P.india).toLocalDate(),it.symbol,it.minutes)}
+            .filter{it.day>=today.minusDays(7)&&it.day<=today}.distinct()
+            .sortedWith(compareBy<FollowUp>{it.day}.thenBy{it.symbol}.thenBy{it.minutes}).toList()
+    @Synchronized fun evaluate(inputs:List<Input>,now:Long,detectNew:Boolean=true){
         val prior=load()
         val rows=prior.rows.associateBy{it.id}.toMutableMap()
         val fresh=mutableListOf<Row>()
@@ -41,13 +48,13 @@ internal class CandleResearchStore(context:Context){
             val session=P.sessionBars(bars,minutes,asOf)
             val step=minutes*60_000L
             val day=Instant.ofEpochMilli(asOf).atZone(P.india).toLocalDate()
-            for(old in rows.values.filter{it.symbol==symbol&&it.minutes==minutes&&it.status in setOf("WATCH_TRIGGER","TRIGGERED","CENSORED_MISSING_BARS","CENSORED_GAP")}.toList()){
+            for(old in rows.values.filter{it.symbol==symbol&&it.minutes==minutes&&it.status in setOf("WATCH_TRIGGER","TRIGGERED","CENSORED_MISSING_BARS","CENSORED_GAP","CENSORED_SESSION_END")}.toList()){
                 if(Instant.ofEpochMilli(old.detectedAtMs).atZone(P.india).toLocalDate()!=day){
-                    rows[old.id]=old.copy(status="CENSORED_SESSION_END");continue
+                    continue // other sessions remain eligible for bounded replay
                 }
                 // Re-evaluate only the original horizon when later real bars fill a gap.
                 // No new setup/alert or hindsight-derived entry is created.
-                var r=if(old.status in setOf("CENSORED_MISSING_BARS","CENSORED_GAP"))
+                var r=if(old.status in setOf("CENSORED_MISSING_BARS","CENSORED_GAP","CENSORED_SESSION_END"))
                     old.copy(status=if(old.enteredAtMs==null)"WATCH_TRIGGER" else "TRIGGERED") else old
                 val end=r.detectedAtMs+60*60_000L
                 val first=((r.detectedAtMs+step-1)/step)*step
@@ -79,7 +86,7 @@ internal class CandleResearchStore(context:Context){
                     r=expire(r,asOf)
                 rows[r.id]=r
             }
-            if(now-asOf !in 0..120_000L)continue
+            if(!detectNew||now-asOf !in 0..120_000L)continue
             for(m in P.detect(bars,minutes,asOf,atr,ltp)){
                 val id=""+symbol+"|"+minutes+"|"+m.barAtMs+"|"+m.pattern
                 if(id in rows)continue

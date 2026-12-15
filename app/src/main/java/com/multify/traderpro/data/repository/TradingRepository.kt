@@ -10749,10 +10749,37 @@ class TradingRepository @Inject constructor(
             return 0
         }
 
-        // Broad sweeps may be prefetched; completion does not prove individual
-        // quote acquisition after publication. Keep broad samples in export only.
+        // Use actual request/body receipt clocks, never broad sweep completion.
         var observed = 0
-        val cachedUpdates = emptyList<FixedRecommendationRecord>()
+        val cachedUpdates = mutableListOf<FixedRecommendationRecord>()
+        if(!marketCriticalTradeInFlight){
+            val publishedRows=rows.filter{fixedResearchPublishedAt(it)!=null}
+            val since=publishedRows.minOfOrNull{maxOf(it.lastObservedAtMs,fixedResearchPublishedAt(it)?:0L)}
+            if(since!=null){
+                val paths=com.multify.traderpro.data.network.ResearchLtpBatchJournal.samplesFor(
+                    publishedRows.map{it.symbol.uppercase(Locale.US)}.toSet(),since,nowMs)
+                for(row in publishedRows){
+                    var updated=row
+                    for(sample in paths[row.symbol.uppercase(Locale.US)].orEmpty()){
+                        if(!com.multify.traderpro.engine.PublicationOutcomeEvidencePolicy.acceptsLive(
+                            fixedResearchPublishedAt(row),sample.started,sample.receipt))continue
+                        val next=observedFixedOutcome(updated,sample.price,sample.receipt,
+                            "WIRE_LTP_POST_PUBLICATION_CLIENT_"+sample.account)?:continue
+                        updated=next;observed++
+                    }
+                    if(updated!=row)cachedUpdates+=updated
+                }
+                fixedRecommendationStore.updateObservedBatch(cachedUpdates)
+                if(cachedUpdates.isNotEmpty()){
+                    fixedOutcomePerformanceStore.record(fixedRecommendationStore.recommendations(today))
+                    fixedHistoricalEvidenceArchive.capture(fixedRecommendationStore.recommendations(today))
+                    _fixedDeliveryEvents.tryEmit(nowMs)
+                    auditLogger.logAsync("FIXED_OUTCOME","WIRE_LTP_REUSED",mapOf(
+                        "events_updated" to cachedUpdates.size,"samples" to observed,
+                        "extra_wire_requests" to 0,"exchange_tick_age_verified" to false))
+                }
+            }
+        }
         if (nowMs - lastFixedOutcomeMonitorAtMs < FORECAST_OUTCOME_INTERVAL_MS ||
             fixedApiPriorityRequested || marketCriticalTradeInFlight) {
             if (observed > 0) fixedOutcomePerformanceStore.record(fixedRecommendationStore.recommendations(today))
@@ -10769,7 +10796,9 @@ class TradingRepository @Inject constructor(
             return fixedRecommendationStore.recommendations(today).count { it.status == "ACTIVE" }
         lastFixedOutcomeMonitorAtMs = nowMs
         val token = ensureToken() ?: return fixedRecommendationStore.recommendations(today).count { it.status == "ACTIVE" }
-        val symbols = rows.filter{fixedResearchPublishedAt(it)!=null}.map { it.symbol.uppercase(Locale.US) }.distinct()
+        val symbols = fixedRecommendationStore.recommendations(today)
+            .filter{fixedResearchPublishedAt(it)!=null && nowMs-it.lastObservedAtMs>15_000L}
+            .map { it.symbol.uppercase(Locale.US) }.distinct()
         if (symbols.isEmpty()) return 0
         // Groww accepts at most 50 NSE instruments in a single LTP call.
         // Every chunk goes through the existing Alpha Live Data governor.
@@ -10829,6 +10858,68 @@ class TradingRepository @Inject constructor(
             _fixedDeliveryEvents.tryEmit(observedAt) // Repaint Fixed badges and Averages promptly.
         }
         return fixedRecommendationStore.recommendations(today).count { it.status == "ACTIVE" }
+    }
+
+    /** One after-close candle follow-up replaces an existing discretionary research slot. */
+    suspend fun replayCandleResearchAfterClose():Boolean {
+        val now=ZonedDateTime.now(INDIA)
+        if(now.dayOfWeek.value>5||now.toLocalTime() !in LocalTime.of(15,35)..LocalTime.of(18,0)||
+            marketCriticalTradeInFlight||fixedApiPriorityRequested||
+            com.multify.traderpro.engine.MarketDataPriorityAdmissionPolicy.hasManagedHoldings)return false
+        val prefs=appContext.getSharedPreferences("candle_replay_budget_v9084",Context.MODE_PRIVATE)
+        val day=now.toLocalDate().toString()
+        val attempted=if(prefs.getString("day","")==day)prefs.getStringSet("keys",emptySet()).orEmpty().toSet() else emptySet()
+        if(attempted.size>=8)return false
+        val item=candleResearchStore.followUps(now.toLocalDate()).firstOrNull{
+            "${it.day}|${it.symbol}|${it.minutes}" !in attempted
+        }?:return false
+        val nowMs=System.currentTimeMillis()
+        val usage=GrowwApiUsageLedger.snapshot()
+        val live=usage.categories.first{it.category==GrowwApiUsageLedger.Category.LIVE_DATA}
+        val historical=usage.categories.first{it.category==GrowwApiUsageLedger.Category.HISTORICAL}
+        val cooldown=recoveryGate.status(nowMs).categoryCooldownUntilMs
+        if(!FixedShadowSamplingPolicy.canCollect(nowMs,prefs.getLong("last_attempt",0L),
+            fixedApiPriorityRequested,marketCriticalTradeInFlight,60_000L,
+            live.usedLastMinute,live.appPerMinuteLimit,historical.usedLastMinute,historical.appPerMinuteLimit,
+            marketDataAvailableForFixed()&&!recoveryGate.requiresReconnect(),
+            latestBrokerCooldownUntilMs=maxOf(cooldown[GrowwApiUsageLedger.Category.LIVE_DATA]?:0L,
+                cooldown[GrowwApiUsageLedger.Category.HISTORICAL]?:0L),
+            lastObserved429AtMs=maxOf(live.lastRateLimitAtMs,historical.lastRateLimitAtMs)))return false
+        val token=ensureToken()?:return false
+        if(marketCriticalTradeInFlight||fixedApiPriorityRequested||
+            com.multify.traderpro.engine.MarketDataPriorityAdmissionPolicy.hasManagedHoldings)return false
+        val key="${item.day}|${item.symbol}|${item.minutes}"
+        // Reserve before request; restart cannot cause a retry storm.
+        if(!prefs.edit().putString("day",day).putStringSet("keys",attempted+key)
+            .putLong("last_attempt",nowMs).commit())return false
+        try{
+            val history=withTimeoutOrNull(15_000L){
+                apiFactory.groww.historicalCandles(bearer(token),growwSymbol="NSE-${item.symbol}",
+                    startTime=item.day.atTime(9,15).format(HIST_FORMAT),
+                    endTime=item.day.atTime(15,30).format(HIST_FORMAT),
+                    candleInterval="${item.minutes}minute").requirePayload("Candle research follow-up")
+            }
+            val bars=history?.candles.orEmpty().mapNotNull{x->
+                if(x.size<6)null else runCatching{
+                    com.multify.traderpro.engine.FixedCandle(
+                        com.multify.traderpro.engine.MarketCandleTimestampParser.toEpochMillis(x[0])
+                            ?:return@mapNotNull null,x[1].asDouble,x[2].asDouble,x[3].asDouble,x[4].asDouble,x[5].asDouble)
+                }.getOrNull()
+            }
+            val closeMs=item.day.atTime(15,30).atZone(INDIA).toInstant().toEpochMilli()
+            candleResearchStore.evaluate(listOf(CandleResearchStore.Input(item.symbol,item.minutes,bars,closeMs,null,null)),
+                System.currentTimeMillis(),detectNew=false)
+            auditLogger.logAsync("CANDLE_RESEARCH","AFTER_CLOSE_FOLLOW_UP",mapOf("symbol" to item.symbol,
+                "session" to item.day.toString(),"minutes" to item.minutes,"bars_received" to bars.size,
+                "daily_reserved_slots" to attempted.size+1,"new_alerts_allowed" to false,
+                "replaces_discretionary_research_slot" to true,"can_authorize_trading" to false))
+        }catch(cancelled:CancellationException){throw cancelled}
+        catch(err:Exception){
+            auditLogger.logAsync("CANDLE_RESEARCH","AFTER_CLOSE_FOLLOW_UP_FAILED",mapOf(
+                "symbol" to item.symbol,"error_type" to err.javaClass.simpleName,
+                "http_code" to (err as? HttpException)?.code(),"same_slot_retry" to false))
+        }
+        return true
     }
 
     private fun observedFixedOutcome(
@@ -14293,9 +14384,13 @@ class TradingRepository @Inject constructor(
                 "broker_order_state_changed" to false))
         auditLogger.log("MIGRATION", "FORECAST_UNIVEST_RESTORED", mapOf("records" to restoredUnivest))
         restoreStage = "Candle research journal"
+        val candleBefore=candleResearchStore.snapshot().rows.size
         val restoredCandleRows=entries["candle_research_v1.json"]?.let{candleResearchStore.restore(it)}?:0
+        val candleAfter=candleResearchStore.snapshot().rows.size
         auditLogger.logAsync("MIGRATION","CANDLE_RESEARCH_RESTORED",mapOf(
-            "rows" to restoredCandleRows,"trading_state_restored" to false))
+            "rows" to restoredCandleRows,"rows_before" to candleBefore,"rows_after" to candleAfter,
+            "backup_entry_present" to entries.containsKey("candle_research_v1.json"),
+            "trading_state_restored" to false))
         restoreStage = "Decision evidence journal"
         val restoredDecisions = entries["decision_evidence.jsonl"]?.let {
             decisionEvidenceJournal.restoreArchived(it)

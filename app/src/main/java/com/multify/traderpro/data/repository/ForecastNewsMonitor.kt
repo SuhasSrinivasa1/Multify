@@ -38,7 +38,7 @@ class ForecastNewsMonitor @Inject constructor(
     private val prefs = context.getSharedPreferences("forecast_news_symbol_catalog", Context.MODE_PRIVATE)
     private val gson = Gson()
     @Volatile private var companyByName: Map<String, String> = emptyMap()
-    private val localMaster=NseSymbolRepository(context)
+    private var lastLocalCatalogVersion=-1L
     private var indexedCatalog:Map<String,String>?=null
     private var index:ForecastNewsSymbolResolutionPolicy.Index?=null
     private var lastCatalogAttempt = 0L
@@ -50,10 +50,16 @@ class ForecastNewsMonitor @Inject constructor(
         val now = System.currentTimeMillis()
         if (now - lastFetchAtMs < 55_000L) return@withContext 0
         lastFetchAtMs = now
-        if(companyByName.isEmpty()) {
+        // Read the latest persisted instrument master, not a forever-cached separate instance.
+        val localMaster=NseSymbolRepository(context)
+        val masterVersion=localMaster.status().updatedAtMs
+        if(companyByName.isEmpty()||masterVersion!=lastLocalCatalogVersion) {
             val rows=localMaster.instruments().filter{it.companyName!=it.symbol}
-                .associate{normalize(it.companyName) to it.symbol}
-            if(rows.size>500)companyByName=rows else refreshCatalog(now)
+                .groupBy{normalize(it.companyName)}.mapNotNull{(name,items)->
+                    items.map{it.symbol}.distinct().singleOrNull()?.let{name to it}
+                }.toMap()
+            if(rows.size>500){companyByName=rows;lastLocalCatalogVersion=masterVersion}
+            else if(companyByName.isEmpty())refreshCatalog(now)
         }
         val recentBySymbol=journal.recent(5000).filter{it.symbol.isNotBlank()&&now-it.firstSeenAtMs in 0L..24*60*60_000L}
             .groupBy{it.symbol}.mapValues{it.value.toMutableList()}.toMutableMap()
@@ -100,9 +106,7 @@ class ForecastNewsMonitor @Inject constructor(
                     val id = sha256(feed.first + "|" + (entry.guid.ifBlank { entry.url.ifBlank { entry.title + published } }))
                     val old = journal.find(id)
                     if(old!=null && old.symbol.isNotBlank()){duplicateIds++;continue}
-                    val symbol = resolveSymbol(entry.title, entry.summary).ifBlank {
-                        if (feed.first.startsWith("BSE")) Regex(" - (\\d{6}) - ").find(entry.title)?.groupValues?.get(1)?.let { "BSE:"+it }.orEmpty() else ""
-                    }
+                    val symbol = resolveSymbol(entry.title, feed.first.startsWith("BSE"))
                     if (symbol.isBlank()) unresolvedSymbols++
                     // Existing unresolved rows may be recovered by a stronger catalog.
                     if (old != null) {
@@ -188,7 +192,7 @@ class ForecastNewsMonitor @Inject constructor(
             "sources_cooldown_skipped" to cooldownSkipped,"feed_statuses" to statuses,
             "bounded_feed_passes_deferred" to deferred, "indexed_catalog" to true,
             "catalog_size" to companyByName.size, "poll_started_at_ms" to now,
-            "symbol_resolution_policy" to "ANCHORED_UNAMBIGUOUS_CORPORATE_NAME",
+            "symbol_resolution_policy" to "ANCHOR_NAME_EXPLICIT_NSE_TICKER_OR_BSE_CODE",
             "unresolved_titles_are_research_not_orders" to true,
             "date_parse_failed" to missingDate, "future_dated" to futureDates,
             "older_than_72h" to staleDates, "dated_in_window" to eligibleDatedItems,
@@ -231,12 +235,12 @@ class ForecastNewsMonitor @Inject constructor(
         }
     }
 
-    private fun resolveSymbol(title: String, summary: String): String {
+    private fun resolveSymbol(title: String, bse: Boolean): String {
         if(indexedCatalog!==companyByName){
             index=ForecastNewsSymbolResolutionPolicy.Index(companyByName)
             indexedCatalog=companyByName
         }
-        return index?.resolve(title).orEmpty()
+        return index?.resolveFiling(title,bse).orEmpty()
     }
 
 

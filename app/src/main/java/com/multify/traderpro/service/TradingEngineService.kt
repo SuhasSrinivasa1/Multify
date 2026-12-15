@@ -491,7 +491,9 @@ class TradingEngineService : Service() {
                         lastKnownManagedCount == 0 && lastManagedMonitorSucceeded &&
                         nowMs - lastAfterHoursResearchAtMs >= AFTER_HOURS_RESEARCH_INTERVAL_MS) {
                         lastAfterHoursResearchAtMs = nowMs
-                        repository.sampleFixedFiveMinuteShadow(now.hour * 4 + now.minute / 15, afterClose = true)
+                        // One discretionary slot, never two.
+                        if(!repository.replayCandleResearchAfterClose())
+                            repository.sampleFixedFiveMinuteShadow(now.hour * 4 + now.minute / 15, afterClose = true)
                     }
                     updateForegroundNotification(
                         lastKnownManagedCount,

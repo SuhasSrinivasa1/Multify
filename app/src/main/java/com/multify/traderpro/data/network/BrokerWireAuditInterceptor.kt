@@ -22,7 +22,7 @@ internal class BrokerWireAuditInterceptor(
         val ticket = BrokerWireAttemptLedger.start(account, req.method, endpoint)
         return try {
             val response = chain.proceed(req)
-            BrokerWireAttemptLedger.finish(ticket, response.code, audit)
+            BrokerWireAttemptLedger.finish(ticket, response.code, audit,retryAfter=response.header("Retry-After"))
             response
         } catch (e: Exception) {
             BrokerWireAttemptLedger.finish(ticket, null, audit,
@@ -38,14 +38,17 @@ internal object BrokerWireAttemptLedger {
         val endpoint: String, val category: String, val startedAtMs: Long,
         val monotonicStartedMs: Long, val categoryRolling60s: Int,
         val categoryCalendarMinute: Int, val endpointRolling60s: Int,
-        val accountRolling60s: Int, val calendarMinuteId: Long
+        val accountRolling60s: Int, val calendarMinuteId: Long,
+        val accountRolling1s:Int=0,val categoryRolling1s:Int=0,
+        val previousAccountGapMs:Long?=null,val accountInFlightBefore:Int=0,
+        val otherCategoryInFlightBefore:Int=0
     )
     private data class State(
         val minute: ArrayDeque<Long> = ArrayDeque(),
         var calendar: DualMinuteAdmissionPolicy.CalendarState =
             DualMinuteAdmissionPolicy.CalendarState(),
         var total: Long = 0, var status429: Long = 0L,
-        var failures: Long = 0L
+        var failures: Long = 0L,var inFlight:Int=0
     )
     private val lock = Any()
     private val serial = AtomicLong()
@@ -68,14 +71,19 @@ internal object BrokerWireAttemptLedger {
             val a = accounts.getOrPut(account) { State() }
             val c = categories.getOrPut("$account/$category") { State() }
             val e = endpoints.getOrPut("$account/$endpoint") { State() }
+            val gap=a.minute.peekLast()?.let{(now-it).coerceAtLeast(0L)}
+            val inFlight=a.inFlight
+            val other=(a.inFlight-c.inFlight).coerceAtLeast(0)
             advance(a,epoch,now); advance(c,epoch,now); advance(e,epoch,now)
+            a.inFlight++;c.inFlight++;e.inFlight++
             Ticket(serial.incrementAndGet(),account,method,endpoint,category,epoch,now,
                 c.minute.size,c.calendar.used,e.minute.size,a.minute.size,
-                DualMinuteAdmissionPolicy.minuteId(epoch))
+                DualMinuteAdmissionPolicy.minuteId(epoch),a.minute.count{it>now-1000L},
+                c.minute.count{it>now-1000L},gap,inFlight,other)
         }
     }
     fun finish(t: Ticket, status: Int?, audit: AuditLogger,
-               exception: String? = null) {
+               exception: String? = null,retryAfter:String?=null) {
         synchronized(lock) {
             // A single real wire response must update all THREE dimensions.
             // v9.0.17 counted status in categories only, reporting falsely zero
@@ -86,6 +94,7 @@ internal object BrokerWireAttemptLedger {
                 endpoints[t.account + "/" + t.endpoint]
             )
             for (state in matched) {
+                state.inFlight=(state.inFlight-1).coerceAtLeast(0)
                 if (status == 429) state.status429++
                 if (status == null || status >= 400) state.failures++
             }
@@ -102,6 +111,12 @@ internal object BrokerWireAttemptLedger {
             "account_rolling_60s_including_this" to t.accountRolling60s,
             "endpoint_rolling_60s_including_this" to t.endpointRolling60s,
             "calendar_minute_id_utc" to t.calendarMinuteId,
+            "account_rolling_1s_including_this" to t.accountRolling1s,
+            "category_rolling_1s_including_this" to t.categoryRolling1s,
+            "previous_account_dispatch_gap_ms" to t.previousAccountGapMs,
+            "account_inflight_before_dispatch" to t.accountInFlightBefore,
+            "other_category_inflight_before_dispatch" to t.otherCategoryInFlightBefore,
+            "retry_after" to retryAfter?.take(120),
             "not_a_logical_call_count" to true,
             "query_token_and_body_suppressed" to true
         ))

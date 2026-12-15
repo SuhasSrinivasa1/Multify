@@ -17,8 +17,27 @@ internal object ForecastNewsSymbolResolutionPolicy {
 
     /** Build once per catalog, not for every headline. Same anchored ambiguity rule. */
     class Index(catalog:Map<String,String>) {
+        private val knownSymbols=catalog.values.toSet()
         private val byStem=catalog.entries.groupBy{stem(it.key)}
             .filterKeys{it.length>=6}.mapValues{(_,v)->v.map{it.value}.toSet()}
+        /** Exchange-specific structured header; never infer NSE symbols from a BSE code. */
+        fun resolveFiling(title:String,bse:Boolean):String {
+            val name=resolve(title)
+            if(bse) {
+                if(name.isNotBlank())return name
+                val code=Regex("^\\s*(\\d{6})\\s*-\\s*\\S").find(title)?.groupValues?.get(1)
+                    ?:Regex("^\\s*[^\\n]{1,160}?\\s*-\\s*(\\d{6})\\s*-\\s*\\S").find(title)?.groupValues?.get(1)
+                return code?.let{"BSE:"+it}.orEmpty()
+            }
+            val match=Regex("^\\s*([A-Z0-9&._-]{1,32})\\s+-\\s+").find(title)
+            val ticker=match?.groupValues?.get(1)?.takeIf{it in knownSymbols}
+            if(ticker!=null&&match!=null) {
+                val suffixName=resolve(title.substring(match.range.last+1))
+                if((name.isNotBlank()&&name!=ticker)||(suffixName.isNotBlank()&&suffixName!=ticker))return ""
+                return ticker
+            }
+            return name
+        }
         fun resolve(title:String):String {
             val cleaned=cleanHeader(title)
             if(cleaned.length<6)return ""

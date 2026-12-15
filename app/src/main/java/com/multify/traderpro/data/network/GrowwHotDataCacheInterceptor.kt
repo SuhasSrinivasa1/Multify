@@ -102,6 +102,11 @@ internal class GrowwHotDataCacheInterceptor(
             if (!response.isSuccessful) return response
             val source = response.body ?: return response
             val bytes = source.bytes()
+            // Network leaders only; cache replay and execution protection bypass this capture.
+            if(path=="/v1/live-data/ltp"&&response.networkResponse!=null&&response.cacheResponse==null){
+                runCatching{ResearchLtpBatchJournal.record(account,response.sentRequestAtMillis,
+                    System.currentTimeMillis(),request.url.queryParameter("exchange_symbols").orEmpty(),bytes)}
+            }
             val mediaType = source.contentType()
             val rebuilt = response.newBuilder().body(bytes.toResponseBody(mediaType)).build()
             val entry = Entry(elapsedMs(), response.code, response.message,

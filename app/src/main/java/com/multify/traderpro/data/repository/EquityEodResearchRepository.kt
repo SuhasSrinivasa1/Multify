@@ -1364,7 +1364,41 @@ class EquityEodResearchRepository @Inject constructor(
             .putLong("pulse_at_ms",at.toInstant().toEpochMilli()).apply()
     }
 
+    private var lastSwingPrepareMs=0L // only the existing background pulse consumer writes
+    private fun prepareSwingSetupsFromLocalData(pulse:Pulse) {
+        val now=System.currentTimeMillis()
+        if(now-lastSwingPrepareMs<300_000L)return
+        lastSwingPrepareMs=now
+        val eligible=latestEligibleDate(pulse.at).toString()
+        val latest=synchronized(lock){
+            db.readableDatabase.rawQuery("SELECT MAX(day) FROM eod_days WHERE day<=?",arrayOf(eligible))
+                .use{c->if(c.moveToFirst())c.getString(0).orEmpty() else ""}
+        }
+        val ready=prefs.getBoolean("swing_entry_setups_ready",false)
+        val setupDay=prefs.getString("swing_entry_setup_day","").orEmpty()
+        val fresh=runCatching{LocalDate.parse(latest)>=pulse.at.toLocalDate().minusDays(4)}.getOrDefault(false)
+        val state=when{
+            latest.isBlank()->"RESEARCH_DATA_UNAVAILABLE"
+            !fresh->"STALE_EOD_DATA"
+            ready&&setupDay==latest->"SETUP_CACHE_READY"
+            else->{
+                // Same authoritative local EOD calculation, off scanner and UI.
+                snapshot()
+                if(prefs.getBoolean("swing_entry_setups_ready",false)&&
+                    prefs.getString("swing_entry_setup_day","")==latest)"SETUP_CACHE_READY"
+                else "SETUP_CACHE_NOT_READY"
+            }
+        }
+        val setups=if(state=="SETUP_CACHE_READY")synchronized(lock){
+            SwingEntryAlertJournal.states(db.readableDatabase,latest).size
+        }else 0
+        audit.logAsync("SWING_ENTRY_ALERT","BACKGROUND_SETUP_STATUS",mapOf(
+            "state" to if(state=="SETUP_CACHE_READY"&&setups==0)"NO_ELIGIBLE_SETUPS" else state,
+            "eod_day" to latest,"setup_count" to setups,"ui_required" to false,
+            "groww_requests_added" to 0,"execution_authority" to false))
+    }
     private fun evaluateSwingEntryAlerts(pulse:Pulse) {
+        prepareSwingSetupsFromLocalData(pulse)
         val setupDay=prefs.getString("swing_entry_setup_day","").orEmpty()
         if(setupDay.isBlank()||!prefs.getBoolean("swing_entry_setups_ready",false))return
         val sessionDay=pulse.at.toLocalDate()
