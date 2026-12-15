@@ -22,3 +22,6 @@ version,session_or_scope,metric,denominator,value,unit,evidence_level,reference
 9.0.82,2026-12-14,apk_signature,1,verified,status,CI_verified,https://github.com/SuhasSrinivasa1/Multify/actions/runs/49339639218
 9.0.82,2026-12-14,apk_artifact,1,16783396578,artifact_id,CI_verified,https://github.com/SuhasSrinivasa1/Multify/actions/runs/49339639218
 9.0.82,2026-12-14,ci_dependency_retry,1,429,http_status,observed_retry_then_success,https://github.com/SuhasSrinivasa1/Multify/actions/runs/49339639218
+9.0.81,2026-12-15 morning,scan_median,12,260.587,seconds,raw_diagnostics,../benchmarks/v9.0.81-2026-12-15-morning.md
+9.0.81,2026-12-15 morning,http429,2440,4,requests,raw_diagnostics,../benchmarks/v9.0.81-2026-12-15-morning.md
+9.0.81,2026-12-15 morning,prepublication_chronology_samples,8,8,events,raw_diagnostics,../benchmarks/v9.0.81-2026-12-15-morning.md
