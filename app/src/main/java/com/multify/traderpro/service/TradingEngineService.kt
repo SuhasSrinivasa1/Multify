@@ -600,8 +600,8 @@ class TradingEngineService : Service() {
     }
 
     /**
-     * Premarket warning only. Never attempts TOTP or broker authentication automatically.
-     * Repository authentication gates continue to block new orders until Alpha is reauthenticated.
+     * Bounded morning TOTP exchange, followed by the existing visible recovery warning.
+     * Repository gates still block orders until broker verification and protection recovery.
      */
     private fun startAlphaAuthReminderWorker() {
         if (alphaAuthReminderJob?.isActive == true) return
@@ -609,6 +609,7 @@ class TradingEngineService : Service() {
             val reminderPrefs = getSharedPreferences(ALPHA_AUTH_REMINDER_PREFS, Context.MODE_PRIVATE)
             while (isActive) {
                 try {
+                    repository.authenticateMorningIfDue()
                     val now = ZonedDateTime.now(INDIA)
                     val settings = preferences.settings.first()
                     val needsAlpha = settings.fixedScannerEnabled || settings.armEnabled ||
@@ -665,7 +666,7 @@ class TradingEngineService : Service() {
                                 "broker_authenticated_setting" to settings.brokerAuthenticated,
                                 "static_ip_matched" to settings.staticIpMatched,
                                 "new_buy_blocked_until_reauthenticated" to true,
-                                "automatic_totp_attempted" to false,
+                                "morning_totp_policy" to "ONE_PER_ACCOUNT_PER_IST_DAY",
                                 "notification_posted" to delivered
                             ))
                         }
