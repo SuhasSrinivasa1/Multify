@@ -60,6 +60,10 @@ SWING_ALERT_TEST_APPROVED = set(["app/build.gradle.kts","app/src/main/java/com/m
 EVIDENCE_TEST_REVISION = "5216980bc016612969785e590ff9f9e0cdf78f45"
 EVIDENCE_TEST_APPROVED = set(["app/build.gradle.kts","app/src/main/java/com/multify/traderpro/engine/PublicationOutcomeEvidencePolicy.kt","app/src/main/java/com/multify/traderpro/engine/FixedSampledOutcomeResearchPolicy.kt","app/src/main/java/com/multify/traderpro/engine/CandleOutcomeAccountingPolicy.kt","app/src/main/java/com/multify/traderpro/data/repository/TradingRepository.kt","app/src/main/java/com/multify/traderpro/data/logging/FixedMarketPathTelemetry.kt","app/src/main/java/com/multify/traderpro/service/TradingEngineService.kt","app/src/main/java/com/multify/traderpro/data/repository/CandleResearchStore.kt","app/src/main/java/com/multify/traderpro/ui/screens/CandleResearchScreen.kt","app/src/main/java/com/multify/traderpro/data/repository/ForecastNewsMonitor.kt","app/src/main/java/com/multify/traderpro/data/network/GrowwApiUsageLedger.kt","app/src/main/java/com/multify/traderpro/data/network/GrowwHotDataCacheInterceptor.kt"])
 
+# Explicitly requested v9.0.84 research reliability TEST; previous locks remain mandatory.
+RELIABILITY_TEST_REVISION = "71bcfe5f1ddbdcb78d69606a52c8695700dea22c"
+RELIABILITY_TEST_APPROVED = set(["app/build.gradle.kts","app/src/main/java/com/multify/traderpro/data/network/ResearchLtpBatchJournal.kt","app/src/main/java/com/multify/traderpro/data/network/GrowwHotDataCacheInterceptor.kt","app/src/main/java/com/multify/traderpro/data/repository/TradingRepository.kt","app/src/main/java/com/multify/traderpro/data/repository/CandleResearchStore.kt","app/src/main/java/com/multify/traderpro/service/TradingEngineService.kt","app/src/main/java/com/multify/traderpro/data/repository/EquityEodResearchRepository.kt","app/src/main/java/com/multify/traderpro/data/repository/ForecastNewsSymbolResolutionPolicy.kt","app/src/main/java/com/multify/traderpro/data/repository/ForecastNewsMonitor.kt","app/src/main/java/com/multify/traderpro/data/network/BrokerWireAuditInterceptor.kt"])
+
 def main():
     m = json.loads(MANIFEST.read_text(encoding="utf-8"))
     if (m["schema"] != "phayra-strategy-source-lock-v1" or
@@ -88,7 +92,10 @@ def main():
     evidence = tree(EVIDENCE_TEST_REVISION)
     if {p for p, _ in differences(swing_alert, evidence)} != EVIDENCE_TEST_APPROVED:
         raise SystemExit("STRATEGY_LOCK_FAIL: evidence TEST exceeds explicit paths")
-    delta = differences(evidence, tree("HEAD"))
+    reliability = tree(RELIABILITY_TEST_REVISION)
+    if {p for p, _ in differences(evidence, reliability)} != RELIABILITY_TEST_APPROVED:
+        raise SystemExit("STRATEGY_LOCK_FAIL: reliability TEST exceeds explicitly reviewed paths")
+    delta = differences(reliability, tree("HEAD"))
     dirty = {p.decode("utf-8") for p in git("diff", "--name-only", "-z", "HEAD").split(b"\0") if p}
     dirty |= {p.decode("utf-8") for p in git("ls-files", "--others", "--exclude-standard", "-z").split(b"\0") if p}
     delta.extend((p, "WORKTREE") for p in sorted(dirty) if in_scope(p))
@@ -96,7 +103,7 @@ def main():
         for path, reason in delta:
             print(reason, path, file=sys.stderr)
         raise SystemExit("STRATEGY_LOCK_FAIL: explicit owner approval and a new reviewed source lock required")
-    print("STRATEGY_LOCK_PASS:", len(evidence), "files match approved evidence reliability TEST", EVIDENCE_TEST_REVISION, "swing overlay", SWING_ALERT_TEST_REVISION, "candle/news overlay", CANDLE_NEWS_REVISION, "candle overlay", CANDLE_TEST_REVISION, "performance overlay", PERFORMANCE_TEST_REVISION, "previous overlay", REVISION, "original baseline", BASELINE)
+    print("STRATEGY_LOCK_PASS:", len(reliability), "files match approved reliability performance TEST", RELIABILITY_TEST_REVISION, "evidence overlay", EVIDENCE_TEST_REVISION, "swing overlay", SWING_ALERT_TEST_REVISION, "candle/news overlay", CANDLE_NEWS_REVISION, "candle overlay", CANDLE_TEST_REVISION, "performance overlay", PERFORMANCE_TEST_REVISION, "previous overlay", REVISION, "original baseline", BASELINE)
 
 if __name__ == "__main__":
     main()
