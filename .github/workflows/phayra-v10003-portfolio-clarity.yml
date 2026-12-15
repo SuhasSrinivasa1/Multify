@@ -3,6 +3,7 @@ on:
   push:
     branches: [v10003-portfolio-clarity-20261215]
   pull_request:
+    types: [opened, synchronize, reopened, edited]
     branches: [v10002-morning-auth-20261215]
   workflow_dispatch:
 permissions:
