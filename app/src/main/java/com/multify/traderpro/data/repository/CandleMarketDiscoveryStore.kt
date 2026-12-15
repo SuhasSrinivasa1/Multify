@@ -60,7 +60,7 @@ internal class CandleMarketDiscoveryStore(context:Context){
         }
         val pool=due.take(20)
         val selected=if(pool.isEmpty())null else pool[Math.floorMod(old.cursor,pool.size)]
-        val pruned=old.lastSampledAtMs.filterValues{sweepAtMs-s<24L*60*60_000L}
+        val pruned=old.lastSampledAtMs.filterValues{sampledAtMs->sweepAtMs-sampledAtMs<24L*60*60_000L}
         save(old.copy(previousLtps=current,lastSweepAtMs=sweepAtMs,lastSampledAtMs=pruned))
         return selected?.let{Selection(it,ranked.marketBreadthPct,ranked.candidates.size,
             ranked.universeCount,ranked.quotedCount,sweepAtMs)}

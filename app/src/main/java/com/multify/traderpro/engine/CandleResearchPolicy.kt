@@ -234,8 +234,8 @@ object CandleResearchPolicy {
         val prev=bars.dropLast(1).takeLast(20)
         val support=prev.minOfOrNull{it.low}
         val resistance=prev.maxOfOrNull{it.high}
-        val supportDistance=support?.let{kotlin.math.abs(last.close-k)/atr}
-        val resistanceDistance=resistance?.let{kotlin.math.abs(k-last.close)/atr}
+        val supportDistance=support?.let{k->kotlin.math.abs(last.close-k)/atr}
+        val resistanceDistance=resistance?.let{k->kotlin.math.abs(k-last.close)/atr}
         val vol=volumeEvidence(history,last)
         val vwap=sessionVwap(bars)
         val vwapDistance=vwap?.let{(last.close-it)/atr}
@@ -275,8 +275,8 @@ object CandleResearchPolicy {
                 val t=trendByLength[n]?.regime
                 return if(side==1)t=="UPTREND" else t=="DOWNTREND"
             }
-            val near=if(side==1)support?.let{kotlin.math.abs(last.low-k)<=atr*.6}==true
-                else resistance?.let{kotlin.math.abs(last.high-k)<=atr*.6}==true
+            val near=if(side==1)support?.let{k->kotlin.math.abs(last.low-k)<=atr*.6}==true
+                else resistance?.let{k->kotlin.math.abs(last.high-k)<=atr*.6}==true
             val bodyFloor=maxOf(.01,s.o*.00005)
             val bodyWick=s.r>0&&s.body>=bodyFloor&&s.body<=s.r*.35&&s.down>=2*s.body&&s.up<=s.r*.15
             val upperShape=s.r>0&&s.body>=bodyFloor&&s.body<=s.r*.35&&s.up>=2*s.body&&s.down<=s.r*.15
