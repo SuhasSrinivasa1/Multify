@@ -1,0 +1,109 @@
+name: Phayra v9.0.85 Candle Independent Intelligence TEST
+on:
+  push:
+    branches: [v9085-candle-independent-intelligence-20261215]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify independent Candle overlay and unchanged Fixed execution
+        run: |
+          python - <<'PY'
+          import pathlib, subprocess
+          base="88a9fb8645830f9e38b7efd06e52f3feb3c76125"
+          expected=set([
+            "app/build.gradle.kts",
+            "app/src/main/java/com/multify/traderpro/engine/CandleMarketDiscoveryPolicy.kt",
+            "app/src/main/java/com/multify/traderpro/data/repository/CandleMarketDiscoveryStore.kt",
+            "app/src/main/java/com/multify/traderpro/engine/CandleResearchPolicy.kt",
+            "app/src/main/java/com/multify/traderpro/data/repository/CandleResearchStore.kt",
+            "app/src/main/java/com/multify/traderpro/data/repository/TradingRepository.kt",
+            "app/src/main/java/com/multify/traderpro/service/TradingEngineService.kt",
+            "app/src/main/java/com/multify/traderpro/ui/screens/CandleResearchScreen.kt"
+          ])
+          actual=set(subprocess.check_output(["git","diff","--name-only",base,"HEAD","--","app/src/main","app/build.gradle.kts","backend/app","tools"],text=True).splitlines())
+          assert actual==expected,(actual-expected,expected-actual)
+          p="app/src/main/java/com/multify/traderpro/data/repository/TradingRepository.kt"
+          def canonical(ref):
+              data=subprocess.check_output(["git","show",ref+":"+p])
+              return data.split(b"// FIXED_FINAL_LOCK_BEGIN:",1)[1].split(b"// FIXED_FINAL_LOCK_END:",1)[0]
+          assert canonical(base)==canonical("HEAD"),"Canonical Fixed region changed"
+          repo=pathlib.Path(p).read_text()
+          assert "evaluateCandleResearchAfterScan" not in repo
+          assert "candleResearchStore.evaluate(listOf(CandleResearchStore.Input(symbol,5" not in repo
+          method=repo.split("suspend fun runIndependentCandleResearchCycle()",1)[1].split("private data class FixedShadowReference",1)[0]
+          assert "fixedShadowReferences" not in method
+          assert '"fixed_recommendation_selection_used" to false' in method
+          assert '"fixed_rank_used" to false' in method
+          assert "CandleMarketDiscoveryPolicy.rank" in pathlib.Path("app/src/main/java/com/multify/traderpro/data/repository/CandleMarketDiscoveryStore.kt").read_text()
+          service=pathlib.Path("app/src/main/java/com/multify/traderpro/service/TradingEngineService.kt").read_text()
+          assert "startCandleResearchWorker()" in service and "repository.runIndependentCandleResearchCycle()" in service
+          print("Exact independent Candle delta; no Fixed recommendation inputs; canonical Fixed region byte-identical")
+          PY
+      - name: Verify exact strategy source lock before build
+        run: python3 docs/learning/strategy-lock/verify.py
+      - name: Verify permanent governance before build
+        run: python3 -B docs/learning/governance/verify.py
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Android SDK and AMFI test asset
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          python -m pip install openpyxl==3.1.5
+          python tools/fetch_amfi_market_cap.py --output app/src/main/assets/amfi_market_cap_categories.csv --metadata build/amfi-market-cap-source.txt
+      - name: Android regression suite
+        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - name: Verify test results
+        run: |
+          python - <<'PY'
+          import glob,xml.etree.ElementTree as ET
+          rows=[ET.parse(p).getroot() for p in glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml")]
+          assert rows
+          assert sum(int(x.attrib.get("failures",0))+int(x.attrib.get("errors",0)) for x in rows)==0
+          for name in (
+            "DailyTopFivePolicyTest","WorkingRangeP3ShadowPolicyTest","WorkingRangeP3OutcomePolicyTest",
+            "IntelligencePreviewPolicyTest","NseEquitySessionCalendarTest","FixedSteppedTrailingReplayRegressionTest",
+            "CandleResearchPolicyTest","CandleMarketDiscoveryPolicyTest","SwingEntryAlertPolicyTest",
+            "PublicationOutcomeEvidencePolicyTest","CandleOutcomeAccountingPolicyTest",
+            "ResearchLtpBatchJournalTest","NewsStructuredFilingTest"
+          ):
+              assert any(name in x.attrib.get("name","") for x in rows),name
+          print("Android tests passed",sum(int(x.attrib.get("tests",0)) for x in rows))
+          PY
+      - name: Verify APK identity and signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/daily-delivery
+          apk="app/build/outputs/apk/debug/app-debug.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk" > build/daily-delivery/signer.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" > build/daily-delivery/package.txt
+          grep -F "name='com.multify.traderpro.vivoy73final.v9085candleintelligence'" build/daily-delivery/package.txt
+          grep -F "versionCode='9085'" build/daily-delivery/package.txt
+          grep -F "versionName='9.0.85-candle-independent-intelligence-TEST-debug'" build/daily-delivery/package.txt
+          cp "$apk" build/daily-delivery/Phayra-v9.0.85-Candle-Independent-Intelligence-TEST.apk
+          (cd build/daily-delivery && sha256sum Phayra-v9.0.85-Candle-Independent-Intelligence-TEST.apk > SHA256.txt)
+          cp docs/learning/changes/2026-12-15-candle-independent-intelligence-v9085.md build/daily-delivery/
+          printf '%s\n' 'Research TEST only. Keep AutoBuy OFF. Fixed scoring and production execution are frozen. Candle research uses the shared full-market LTP snapshot but has independent full-universe candidate selection. LTP receipt time is not exchange tick age. No live trading authority. Device validation and broker-side protection acceptance remain open.' > build/daily-delivery/INSTALLATION-WARNING.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Phayra-v9.0.85-Candle-Independent-Intelligence-TEST
+          path: build/daily-delivery/
+          if-no-files-found: error
+          retention-days: 14
