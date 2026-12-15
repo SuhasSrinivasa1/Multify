@@ -107,12 +107,12 @@ internal fun PortfolioIntelligenceScreen(viewModel:TraderViewModel,
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(14.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
         item{
             Text("Portfolio intelligence",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
-            Text("SHADOW / PAPER RESEARCH ONLY",color=MaterialTheme.colorScheme.error,fontWeight=FontWeight.Bold)
-            Text("No real orders, no broker GTT changes. Paper quantities and sampled prices are not actual fills.")
-            Text("Shared research budget "+(preview?.budget?.let{money(it)}?:"Unavailable"),style=MaterialTheme.typography.titleMedium)
-            DisclosureSection("paper averaging budget",initiallyExpanded=false) {
+            Text("Alpha broker holdings and app-managed positions",fontWeight=FontWeight.Bold)
+            Text("Holdings and positions are broker-backed snapshots. Proposed averaging, profit and protection levels below are estimates; they do not place orders or change broker GTTs.")
+            Text("Averaging estimate budget "+(preview?.budget?.let{money(it)}?:"Unavailable"),style=MaterialTheme.typography.titleMedium)
+            DisclosureSection("averaging estimate budget",initiallyExpanded=false) {
             OutlinedTextField(value=step,onValueChange={step=it;saved=false},label={Text("Maximum per averaging step (₹)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth())
-            Text("Same budget for upward and downward research. 0.5% illustrative fee reserve; fresh cash and portfolio caps not verified here.")
+            Text("Same estimate budget for upward and downward setups. 0.5% illustrative fee reserve; available cash and portfolio caps are not verified here.")
             Button(onClick={scope.launch{saved=viewModel.savePortfolioStepBudget(amount?:0.0)}},enabled=amount!=null,modifier=Modifier.fillMaxWidth()){Text(if(saved)"Saved" else "Save shared budget")}
 
             }
@@ -120,10 +120,10 @@ internal fun PortfolioIntelligenceScreen(viewModel:TraderViewModel,
             if(preview?.inventoryAt==null) Text("Authenticate Alpha in Settings, then refresh inventory. Missing inventory is not zero holdings.",style=MaterialTheme.typography.bodySmall)
             OutlinedButton(onClick={scope.launch{inventoryBusy=true; try { inventoryMessage=viewModel.refreshPortfolioInventory(); preview=viewModel.portfolioShadowSnapshot() } finally { inventoryBusy=false }}},enabled=!inventoryBusy){Text(if(inventoryBusy)"Refreshing…" else "Refresh Alpha holdings")}
             if(inventoryMessage.isNotBlank())Text(inventoryMessage,style=MaterialTheme.typography.labelSmall)
-            Text("UP/DOWN are research setups, not profit/loss. A zero budget only affects paper quantity.",style=MaterialTheme.typography.bodySmall)
-            DisclosureSection("research methodology",initiallyExpanded=false) {
-            Text("Daily EMA20/50 and ATR use unadjusted EOD data. Sweep samples are not closed 5m/15m candles. No live BUY eligibility.")
-            Text("Paper profit milestones +10% steps; 33% remaining. After observed +20%: peak minus 5/8/10 points, non-loosening. Adoption skips earlier milestones.")
+            Text("UP/DOWN are proposed averaging setups, not executed orders or profit/loss.",style=MaterialTheme.typography.bodySmall)
+            DisclosureSection("calculation methodology",initiallyExpanded=false) {
+            Text("Daily EMA20/50 and ATR use unadjusted EOD data. Sweep samples are not closed 5m/15m candles. Averaging estimates do not authorize BUYs.")
+            Text("Illustrative profit milestones +10% steps; 33% remaining. After observed +20%: peak minus 5/8/10 points, non-loosening. Adoption skips earlier milestones.")
 
             }
             FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp)){
@@ -136,6 +136,7 @@ internal fun PortfolioIntelligenceScreen(viewModel:TraderViewModel,
                 Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) { PositionRow(position,research) } }
             }
         }
+        item { Text("Alpha holdings · cached broker inventory",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold) }
         val allRows=preview?.rows.orEmpty()
         fun mark(r:com.multify.traderpro.data.repository.PortfolioShadowResearch.Row):Double? = r.holding.price ?: research.entryEodCloses[r.holding.symbol]
         val rows=allRows.filter{filter=="ALL"||it.candidate.kind.startsWith(filter)||(filter=="TRAIL"&&it.state?.armed==true)||com.multify.traderpro.engine.SectionDailyOutcomePolicy.pnlClass(it.holding.average,mark(it))==filter}
@@ -150,25 +151,26 @@ internal fun PortfolioIntelligenceScreen(viewModel:TraderViewModel,
                     val gross=com.multify.traderpro.engine.SectionDailyOutcomePolicy.move(h.average,mark)
                     Text("Gross holding return: "+(gross?.let{String.format(Locale.US,"%+.2f%%",it)}?:"unavailable")+" · "+(if(h.price!=null)stamp(h.priceAtMs) else "EOD "+research.latestDay),style=MaterialTheme.typography.bodySmall)
                     SessionMoveLabel(research,h.symbol)
-                    Text(r.candidate.kind+" · "+r.candidate.reason,style=MaterialTheme.typography.labelSmall)
-                    if(r.candidate.kind in setOf("UP_RESEARCH","DOWN_RESEARCH")&&r.candidate.quantity==0)Text("Setup observed · no paper quantity within budget",style=MaterialTheme.typography.labelSmall)
+                    Text(r.candidate.kind.replace("_RESEARCH"," · proposed averaging")+" · "+r.candidate.reason,style=MaterialTheme.typography.labelSmall)
+                    if(r.candidate.kind in setOf("UP_RESEARCH","DOWN_RESEARCH")&&r.candidate.quantity==0)Text("Setup observed · no estimated quantity within budget",style=MaterialTheme.typography.labelSmall)
                     if(s?.changed==true)Text("Actual holding changed; reconciliation required.",color=MaterialTheme.colorScheme.error)
             DisclosureSection("details",initiallyExpanded=false) {
                     Text("Actual shares "+h.quantity+" · free "+h.free+" · T1 "+h.t1)
                     Text("Observed price "+(h.price?.let{money(it)}?:"unavailable")+" · "+stamp(h.priceAtMs))
                     if(h.average>0) h.price?.let{Text("Observed gross P&L "+String.format(Locale.US,"%+.2f%%",(it/h.average-1)*100))}
-                    Text(r.candidate.kind+" · "+r.candidate.reason,style=MaterialTheme.typography.bodyMedium)
-                    if(r.candidate.quantity>0)Text("Research quantity "+r.candidate.quantity+" · not approved for execution")
+                    Text(r.candidate.kind.replace("_RESEARCH"," · proposed averaging")+" · "+r.candidate.reason,style=MaterialTheme.typography.bodyMedium)
+                    if(r.candidate.quantity>0)Text("Estimated addition "+r.candidate.quantity+" shares · no order placed")
                     r.trend?.let{Text("Daily bars "+it.count+" · EMA20 "+money(it.ema20)+" · EMA50 "+money(it.ema50)+" · ATR "+money(it.atr))}
                     if(s!=null){
-                        Text("Paper remaining "+s.paperRemaining+" · observed peak "+money(s.peak))
-                        Text("Next paper profit milestone "+money(s.reference*(1+s.nextProfit/100.0)))
+                        Text("Illustrative ladder · no broker orders",fontWeight=FontWeight.Bold)
+                        Text("Estimated shares remaining "+s.paperRemaining+" · observed peak "+money(s.peak))
+                        Text("Next proposed profit milestone "+money(s.reference*(1+s.nextProfit/100.0)))
                         Text("Initial research zones: upward "+money(s.reference*1.05)+" · downward "+listOf(.90,.80,.70).joinToString{money(s.reference*it)})
                         com.multify.traderpro.engine.PortfolioShadowPolicy.levels(s).forEachIndexed{i,v->
-                            Text("Paper protective stage "+(i+1)+" · "+money(v)+if(i<s.stages)" · sampled touch" else " · waiting")
+                            Text("Proposed protective level "+(i+1)+" · "+money(v)+if(i<s.stages)" · sampled touch" else " · waiting")
                         }
-                        if(s.changed)Text("Actual holding changed; reconciliation required. Prior research retained.",color=MaterialTheme.colorScheme.error)
-                        for(ev in s.events.takeLast(5).reversed())Text(ev.kind+" · "+ev.paperQuantity+" paper shares · observed "+money(ev.observed)+" · "+stamp(ev.at),style=MaterialTheme.typography.labelSmall)
+                        if(s.changed)Text("Actual holding changed; reconciliation required. Prior estimates retained.",color=MaterialTheme.colorScheme.error)
+                        for(ev in s.events.takeLast(5).reversed())Text(ev.kind.removePrefix("PAPER_").replace('_',' ')+" · "+ev.paperQuantity+" estimated shares · no fill · observed "+money(ev.observed)+" · "+stamp(ev.at),style=MaterialTheme.typography.labelSmall)
                     }
             }
 

@@ -132,7 +132,7 @@ fun FixedLiteApp(viewModel: TraderViewModel = hiltViewModel()) {
                                     LitePage.LARGE_CAP -> "Large-cap research"
                                     LitePage.SIX_MONTH_LOW -> "3M / 6M lows"
                                     LitePage.INSTITUTIONAL -> "Institutional & news intelligence"
-                                    LitePage.PORTFOLIO -> "Portfolio profit ladder"
+                                    LitePage.PORTFOLIO -> "Alpha holdings and portfolio analysis"
                                     LitePage.AVERAGES -> "Section results and Fixed benchmark"
                                     LitePage.DAILY_TOP_FIVE -> "Locked 09:00–09:15 IST · research only"
                                     LitePage.SETTINGS -> "Accounts and controls"
@@ -688,7 +688,7 @@ private fun FixedRecommendationCard(
             }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 StatusPill(row.qualityTier, tierTone)
-                StatusPill(if (row.executionEligible) "ACTIONABLE" else "RESEARCH ONLY", if (row.executionEligible) LiteTone.POSITIVE else LiteTone.WARNING)
+                StatusPill(if (row.executionEligible) "ACTIONABLE" else "NOT ENTRY-ELIGIBLE", if (row.executionEligible) LiteTone.POSITIVE else LiteTone.WARNING)
             }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -965,14 +965,14 @@ internal fun LiteRangeScreen(state: TraderUiState) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text("WORKING RANGE", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
-                        Text("Independent pilot", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text("Independent strategy", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     }
-                    StatusPill("RESEARCH", LiteTone.INFO)
+                    StatusPill("LIVE SCAN", LiteTone.INFO)
                 }
                 Text("Reuses completed Fixed 15-minute evaluations and quotes.", style = MaterialTheme.typography.bodyMedium)
                 ChipGroup {
                     StatusPill("Two distinct scans", LiteTone.INFO)
-                    StatusPill(if (state.settings.workingRangeEnabled) "Auto-Buy ON" else "Research only", if (state.settings.workingRangeEnabled) LiteTone.WARNING else LiteTone.NEUTRAL)
+                    StatusPill(if (state.settings.workingRangeEnabled) "Auto-Buy ON" else "Auto-Buy OFF", if (state.settings.workingRangeEnabled) LiteTone.WARNING else LiteTone.NEUTRAL)
                 }
                 Text("Pilot results are not a validated win rate. Missing inputs remain missing.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
