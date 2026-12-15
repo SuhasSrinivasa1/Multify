@@ -453,6 +453,19 @@ class TradingRepository @Inject constructor(
     private val fixedAutoBuyCooldownQueue =
         com.multify.traderpro.engine.FixedAutoBuyCooldownQueue()
     // Execution-only event timing; original Fixed generatedAtMs remains scan start.
+    // Research publication provenance survives AutoBuy toggle resets.
+    private val fixedResearchPublicationPrefs by lazy {
+        appContext.getSharedPreferences("fixed_research_publication_v9083", Context.MODE_PRIVATE)
+    }
+    private fun researchPublicationKey(row:FixedRecommendationRecord) =
+        "${row.id}|${row.symbol.uppercase(Locale.US)}|${row.generatedAtMs}"
+    private fun fixedResearchPublishedAt(row:FixedRecommendationRecord):Long? {
+        val stored=fixedResearchPublicationPrefs.getLong(researchPublicationKey(row),0L).takeIf{it>0}
+        val existing=fixedAutoBuyPublicationEvidence.find(row.id)?.takeIf{
+            it.recommendationId==row.id&&it.symbol.equals(row.symbol,true)&&it.scanStartedAtMs==row.generatedAtMs
+        }?.publishedAtMs
+        return com.multify.traderpro.engine.PublicationOutcomeEvidencePolicy.anchor(row.generatedAtMs,stored?:existing)
+    }
     private val fixedAutoBuyPublicationEvidence =
         com.multify.traderpro.engine.FixedAutoBuyPublicationEvidenceLedger()
     private data class FixedResearchQuoteReceipt(val scanStartMs: Long, val receivedAtMs: Long)
@@ -2824,6 +2837,8 @@ class TradingRepository @Inject constructor(
                             .lastTradeAtMs(sourceQuote?.lastTradeTime, receipt)
                         val offer = com.multify.traderpro.engine.ReleaseEvidenceContinuityPolicy
                             .validOffer(sourceQuote?.bidPrice, sourceQuote?.offerPrice)
+                        if (recommendationCompletedAtMs >= row.generatedAtMs)
+                            fixedResearchPublicationPrefs.edit().putLong(researchPublicationKey(row),recommendationCompletedAtMs).apply()
                         val publicationVerdict = fixedEntryVerdict(row, sourceQuote, recommendationCompletedAtMs)
                         auditLogger.logAsync("FIXED_BENCHMARK", "PUBLICATION_PROVENANCE_V9067", mapOf(
                             "recommendation_id" to row.id.toString(), "symbol" to row.symbol,
@@ -10156,6 +10171,13 @@ class TradingRepository @Inject constructor(
                 "production_selection_and_buy_gate_unchanged" to true,
                 "source_exchange_timestamp_provided" to false
             ))
+            val freshBook=com.multify.traderpro.engine.FixedMarketQualityShadowPolicy.assess(quote,row.entryPrice)
+            auditLogger.logAsync("FIXED_AUTO_BUY","FRESH_ALPHA_BOOK_EVIDENCE_V9083",mapOf(
+                "recommendation_id" to row.id,"symbol" to row.symbol,
+                "book_status" to freshBook.bookStatus,"observed_spread_bps" to freshBook.observedSpreadBps,
+                "observed_bid" to freshBook.bid,"observed_offer" to freshBook.ask,
+                "gross_remaining_to_original_target_pct" to freshBook.ask?.takeIf{it>0}?.let{(row.targetPrice/it-1)*100},
+                "unknown_spread_not_zero" to true,"no_new_order_gate" to true))
             val entryActionability = fixedEntryVerdict(row, quote)
             val lateEntryDecision = fixedLateEntrySafetyDecision(row, quote)
             if (!lateEntryDecision.executable) {
@@ -10727,25 +10749,10 @@ class TradingRepository @Inject constructor(
             return 0
         }
 
-        // Reuse fresh market-wide Fixed discovery samples, without extra API calls.
-        val discovery = fixedMarketDiscoveryStateStore.load(today)
-        val cachedPrices = discovery?.takeIf { nowMs - it.updatedAtMs in 0L..75_000L }
-            ?.previousLtps.orEmpty()
-        val cachedAt = discovery?.updatedAtMs ?: 0L
+        // Broad sweeps may be prefetched; completion does not prove individual
+        // quote acquisition after publication. Keep broad samples in export only.
         var observed = 0
-        val cachedUpdates = mutableListOf<FixedRecommendationRecord>()
-        for (row in rows) {
-            // The published generatedAtMs is scan START, not delivery. Use a full scan-spacing
-            // delay before accepting the shared discovery snapshot as post-publication evidence.
-            if (cachedAt < row.generatedAtMs + FIXED_V741_FORECAST_SCAN_INTERVAL_MS ||
-                cachedAt <= row.lastObservedAtMs) continue
-            val price = cachedPrices[row.symbol.uppercase(Locale.US)] ?: continue
-            if (price.isFinite() && price > 0.0) {
-                observedFixedOutcome(row, price, cachedAt, "DISCOVERY_CACHE")?.let { cachedUpdates += it; observed++ }
-            }
-        }
-
-        fixedRecommendationStore.updateObservedBatch(cachedUpdates)
+        val cachedUpdates = emptyList<FixedRecommendationRecord>()
         if (nowMs - lastFixedOutcomeMonitorAtMs < FORECAST_OUTCOME_INTERVAL_MS ||
             fixedApiPriorityRequested || marketCriticalTradeInFlight) {
             if (observed > 0) fixedOutcomePerformanceStore.record(fixedRecommendationStore.recommendations(today))
@@ -10758,19 +10765,26 @@ class TradingRepository @Inject constructor(
             if (observed > 0) fixedOutcomePerformanceStore.record(fixedRecommendationStore.recommendations(today))
             return fixedRecommendationStore.recommendations(today).count { it.status == "ACTIVE" }
         }
+        if (buyApiCooldownOrNull(GrowwApiUsageLedger.Category.LIVE_DATA) != null)
+            return fixedRecommendationStore.recommendations(today).count { it.status == "ACTIVE" }
         lastFixedOutcomeMonitorAtMs = nowMs
         val token = ensureToken() ?: return fixedRecommendationStore.recommendations(today).count { it.status == "ACTIVE" }
-        val symbols = rows.map { it.symbol.uppercase(Locale.US) }.distinct()
+        val symbols = rows.filter{fixedResearchPublishedAt(it)!=null}.map { it.symbol.uppercase(Locale.US) }.distinct()
         if (symbols.isEmpty()) return 0
         // Groww accepts at most 50 NSE instruments in a single LTP call.
         // Every chunk goes through the existing Alpha Live Data governor.
         val fetched = linkedMapOf<String, Double>()
+        val sampleClocks = mutableMapOf<String,Pair<Long,Long>>()
         val batches = symbols.chunked(50)
+        var attemptedBatches=0
         for ((batchIndex, chunk) in batches.withIndex()) {
             if (fixedApiPriorityRequested || marketCriticalTradeInFlight) break
             if (buyApiCooldownOrNull(GrowwApiUsageLedger.Category.LIVE_DATA) != null) break
+            var requestStartedAt=0L
             val prices = runCatching {
                 withFixedLiveDataSlot {
+                    requestStartedAt=System.currentTimeMillis()
+                    attemptedBatches++
                     apiFactory.groww.ltp(
                         bearer(token), exchangeSymbols = chunk.joinToString(",") { "NSE_$it" }
                     ).requirePayload("Fixed outcome live LTP batch")
@@ -10783,10 +10797,13 @@ class TradingRepository @Inject constructor(
                     "message" to (it.message ?: it.javaClass.simpleName).take(160)
                 ))
             }.getOrNull() ?: continue
+            val receiptAt=System.currentTimeMillis()
+            prices.keys.forEach{sampleClocks[it.removePrefix("NSE_").uppercase(Locale.US)]=requestStartedAt to receiptAt}
             fetched.putAll(prices)
         }
         auditLogger.logAsync("FIXED_OUTCOME", "BATCH_MONITOR_PROFILE", mapOf(
             "distinct_symbols" to symbols.size, "batch_count" to batches.size,
+            "attempted_batches" to attemptedBatches,"publication_anchor_required" to true,
             "maximum_per_request" to 50, "prices_received" to fetched.size,
             "extra_wallet_api_calls" to 0
         ))
@@ -10795,8 +10812,11 @@ class TradingRepository @Inject constructor(
         for (row in fixedRecommendationStore.recommendations(today)) {
             val price = fetched["NSE_${row.symbol.uppercase(Locale.US)}"]
                 ?: fetched[row.symbol.uppercase(Locale.US)] ?: continue
-            if (price.isFinite() && price > 0.0) {
-                observedFixedOutcome(row, price, observedAt, "LIVE_LTP")?.let { liveUpdates += it; observed++ }
+            val clock=sampleClocks[row.symbol.uppercase(Locale.US)]?:continue
+            if (price.isFinite() && price > 0.0 &&
+                com.multify.traderpro.engine.PublicationOutcomeEvidencePolicy.acceptsLive(
+                    fixedResearchPublishedAt(row),clock.first,clock.second)) {
+                observedFixedOutcome(row, price, clock.second, "LIVE_LTP_POST_PUBLICATION_CLIENT")?.let { liveUpdates += it; observed++ }
             }
         }
         fixedRecommendationStore.updateObservedBatch(liveUpdates)
@@ -10814,9 +10834,10 @@ class TradingRepository @Inject constructor(
     private fun observedFixedOutcome(
         row: FixedRecommendationRecord, price: Double, atMs: Long, source: String
     ): FixedRecommendationRecord? {
-        if (atMs <= row.lastObservedAtMs || atMs <= row.generatedAtMs) return null
+        val publishedAt=fixedResearchPublishedAt(row)?:return null
+        if (atMs <= row.lastObservedAtMs || atMs <= publishedAt) return null
         researchOutcomeChronologyJournal.observe("FIXED", row.symbol.uppercase(Locale.US),
-            row.generatedAtMs, row.entryPrice, row.targetPrice, price, atMs, source)
+            publishedAt, row.entryPrice, row.targetPrice, price, atMs, source)
         val move = maxOf(0.0, (price / row.entryPrice - 1.0) * 100.0)
         val maxMfe = maxOf(row.maxFavourablePct, move)
         val targetHit = row.status == "TARGET_HIT" || price >= row.targetPrice ||
@@ -14635,9 +14656,24 @@ class TradingRepository @Inject constructor(
                 addText("forecast_news_events.jsonl", forecastNewsJournal.archive())
                 addText("forecast_univest_same_day.jsonl", forecastUnivestJournal.archive())
                 addText("research_outcome_chronology.jsonl", researchOutcomeChronologyJournal.archive())
-                val firstTouchRows=researchOutcomeChronologyJournal.recent(10000).filter{it.source=="FIXED"}
+                val publicationAnchors=fixedRecommendations.mapNotNull{row->
+                    fixedResearchPublishedAt(row)?.let{row.id to it}
+                }.toMap()
+                val validPublicationKeys=fixedRecommendations.mapNotNull{row->
+                    publicationAnchors[row.id]?.let{"FIXED|$it|${row.symbol.uppercase(Locale.US)}"}
+                }.toSet()
+                val firstTouchRows=researchOutcomeChronologyJournal.recent(10000).filter{
+                    it.source=="FIXED"&&it.key in validPublicationKeys&&it.priceSource=="LIVE_LTP_POST_PUBLICATION_CLIENT"
+                }
+                add("fixed_publication_anchors_v9083.json",fixedRecommendations.map{row->
+                    mapOf("recommendation_id" to row.id.toString(),"symbol" to row.symbol,
+                        "scan_started_at_ms" to row.generatedAtMs,"publication_at_ms" to publicationAnchors[row.id],
+                        "publication_unknown" to (publicationAnchors[row.id]==null))
+                })
                 add("fixed_first_touch_summary_v9061.json",mapOf(
-                    "scope" to "latest_10000_chronology_records_filtered_to_FIXED",
+                    "scope" to "KNOWN_ACTUAL_PUBLICATION_ANCHORS_ONLY_LEGACY_EXCLUDED",
+                    "unknown_publication_events" to (fixedRecommendations.size-publicationAnchors.size),
+                    "legacy_history_not_rewritten" to true,
                     "sampled_only_not_realized_pnl" to true,
                     "counts" to com.multify.traderpro.engine.ReliabilityEvidencePolicy.firstTouchCounts(firstTouchRows),
                     "by_ist_day" to firstTouchRows.groupBy{
@@ -14655,13 +14691,15 @@ class TradingRepository @Inject constructor(
                 // Independent chronology audit; never rewrite legacy tracker or trading state.
                 val fixedChronologyByKey = firstTouchRows.associateBy { it.key }
                 add("fixed_outcome_reconciliation_v9079.json", fixedRecommendations.map { row ->
-                    val key = "FIXED|${row.generatedAtMs}|${row.symbol.uppercase(Locale.US)}"
-                    val chronology = fixedChronologyByKey[key]
+                    val publishedAt=publicationAnchors[row.id]
+                    val key=publishedAt?.let{"FIXED|$it|${row.symbol.uppercase(Locale.US)}"}
+                    val chronology = key?.let{fixedChronologyByKey[it]}
                     mapOf("recommendation_id" to row.id, "symbol" to row.symbol,
                         "legacy_status" to row.status,
-                        "chronology_first_touch" to (chronology?.firstTouch ?: "NO_MATCHED_EVIDENCE"),
+                        "actual_publication_at_ms" to publishedAt,
+                        "chronology_first_touch" to (chronology?.firstTouch ?: if(publishedAt==null)"UNKNOWN_PUBLICATION" else "NO_MATCHED_EVIDENCE"),
                         "tracker_target_ever" to (row.status == "TARGET_HIT"),
-                        "chronology_target_ever" to chronology?.firstTargetObservedAtMs?.let { true },
+                        "chronology_target_ever" to chronology?.let{it.firstTargetObservedAtMs!=null},
                         "first_target_observed_at_ms" to chronology?.firstTargetObservedAtMs,
                         "first_stop_observed_at_ms" to chronology?.firstStopObservedAtMs,
                         "sample_count" to chronology?.sampleCount,
@@ -14739,7 +14777,7 @@ class TradingRepository @Inject constructor(
                 add("fixed_sampled_maturity_and_repeat_research.json",
                     fixedMarketPathTelemetry.exportSampledOutcomeStudy(
                         fixedRecommendations, fixedRecommendationStore.archivedObservations(),
-                        workingRangeRecommendationStore.confirmedResearchRows()))
+                        workingRangeRecommendationStore.confirmedResearchRows(),publicationAnchors))
                 add("fixed_screen_compose_observation.json",
                     com.multify.traderpro.data.logging.FixedUiRenderEvidenceStore.export(appContext))
                 add("fixed_operator_ui_transitions_v9019.json",
@@ -14830,7 +14868,8 @@ class TradingRepository @Inject constructor(
                     "fixed_unclamped_score_event" to "UNCAPPED_RANKING_COMPONENTS",
                     "fixed_persisted_timestamp_event" to "RECOMMENDATION_PERSISTED_TIMING",
                     "fixed_hypotheses_manifest" to "fixed_shadow_hypotheses_manifest.json",
-                    "sampled_maturity_conservative_postscan_ms" to 90_000L,
+                    "sampled_maturity_actual_publication_required" to true,
+                    "broad_sweep_per_symbol_request_start_verified" to false,
                     "sampled_maturity_realized_trade_profit" to false,
                     "fixed_market_path_schema" to "fixed_market_path_v1",
                     "fixed_market_path_written_total" to fixedMarketPathTelemetry.writtenCount(),

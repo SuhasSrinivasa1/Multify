@@ -222,16 +222,18 @@ class FixedMarketPathTelemetry @Inject constructor(
     internal fun exportSampledOutcomeStudy(
         recommendations: List<FixedRecommendationRecord>,
         tierObservations: List<FixedScanObservation>,
-        workingRangeRows: List<com.multify.traderpro.data.network.WorkingRangeRecommendationDto> = emptyList()
+        workingRangeRows: List<com.multify.traderpro.data.network.WorkingRangeRecommendationDto> = emptyList(),
+        publicationAnchors:Map<Long,Long> = emptyMap()
     ): Map<String, Any?> {
         runCatching { queued.submit {}.get(10, TimeUnit.SECONDS) }
         val valid = recommendations.asSequence()
-            .filter { it.entryPrice.isFinite() && it.entryPrice > 0.0 && it.generatedAtMs > 0L }
+            .filter { it.entryPrice.isFinite() && it.entryPrice > 0.0 && it.generatedAtMs > 0L &&
+                publicationAnchors[it.id]?.let{at->at>=it.generatedAtMs}==true }
             .sortedByDescending { it.generatedAtMs }.take(1_500)
             .map { FixedSampledRecommendation(
                 id = it.id.toString(), symbol = it.symbol.uppercase(Locale.US),
                 generatedAtMs = it.generatedAtMs, entryPrice = it.entryPrice,
-                fullTargetPct = it.targetPct) }
+                fullTargetPct = it.targetPct,actualPublicationAtMs=publicationAnchors[it.id]) }
             .toList()
         val bySymbol = valid.groupBy { it.symbol }
         val rangeRows = workingRangeRows.filter {
@@ -273,8 +275,9 @@ class FixedMarketPathTelemetry @Inject constructor(
                 for ((symbol, records) in bySymbol) {
                     val price = prices[symbol] ?: continue
                     for (r in records) {
-                        if (atMs < r.generatedAtMs + FixedSampledOutcomeResearchPolicy.CONSERVATIVE_POST_SCAN_DELAY_MS ||
-                            atMs > r.generatedAtMs + 60L * 60_000L) continue
+                        val pub=r.actualPublicationAtMs?:continue
+                        if (!com.multify.traderpro.engine.PublicationOutcomeEvidencePolicy.acceptsBroadProxy(pub,sweepStart,atMs) ||
+                            atMs > pub + 60L * 60_000L) continue
                         postPublish.getOrPut(r.id) { mutableListOf() }
                             .add(FixedSampledQuote(atMs, price))
                     }
@@ -282,7 +285,7 @@ class FixedMarketPathTelemetry @Inject constructor(
             }
         }
         val window = FixedSampledOutcomeResearchPolicy.report(
-            valid, postPublish, latestCompleteAtMs)
+            valid, postPublish, latestCompleteAtMs,publicationAnchored=true)
         // Read-only source reconciliation. Recommendation high-water can use a
         // different quote schedule; full-market LTP samples begin only after the
         // conservative 90-second delay. Differences are evidence, not a bug
@@ -304,7 +307,7 @@ class FixedMarketPathTelemetry @Inject constructor(
                 "recommendation_id" to row.id,
                 "symbol" to row.symbol,
                 "entry_reference" to row.entryPrice,
-                "publication_at_ms" to row.generatedAtMs,
+                "publication_at_ms" to row.actualPublicationAtMs,
                 "recommendation_tracker_mfe_pct" to trackerMfePct,
                 "sampled_full_market_ltp_mfe_pct" to sampledMfePct,
                 "difference_pct_points" to differencePctPoints,
@@ -336,6 +339,8 @@ class FixedMarketPathTelemetry @Inject constructor(
             }.toList()
         return mapOf(
             "sampled_target_hit_maturity" to window,
+            "unknown_publication_events_excluded" to recommendations.count{publicationAnchors[it.id]==null},
+            "broad_sweep_provisional_not_per_symbol_request_time" to true,
             "price_path_reconciliation" to mapOf(
                 "schema" to "fixed_price_path_reconciliation_v906",
                 "source" to "READ_ONLY_EXISTING_RECOMMENDATIONS_AND_SAMPLED_LTP",
