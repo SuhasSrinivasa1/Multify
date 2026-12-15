@@ -27,6 +27,7 @@ import kotlinx.coroutines.delay
         item{
             Text("Independent Candle Intelligence",style=MaterialTheme.typography.titleLarge)
             Text("Research only · no BUY/SELL authority · no Fixed scoring or execution dependency")
+            DisclosureSection("Data and methodology",initiallyExpanded=false) {
             Text("74 directional research rules. Full NSE LTP rotation selects candidates independently; one Alpha 5m history call per 12 minutes (maximum 8/day) feeds both 5m and locally aggregated completed 15m analysis.")
             Text("Only the underlying full-market LTP snapshot is shared. Fixed recommendation, factor score, rank and shadow references are not discovery inputs. Spread/order-book liquidity is not inferred from LTP. The remaining gap-heavy/low-frequency book patterns are deferred rather than falsely labelled as validated.")
             Text("Latest evaluation: "+(s?.evaluatedSymbols?:0)+" distinct symbols.")
@@ -37,6 +38,7 @@ import kotlinx.coroutines.delay
                 " independent Candle pattern events. Diagnostic annotation only; not a Pearson correlation.")
             Text("Long-direction agreement among overlapping events: "+
                 (s?.fixedDirectionalAgreementPct?.let{fmt(it)+"%"}?:"not established"))
+            }
             Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
                 listOf("All","Long","Short").forEach{f->FilterChip(selected=filter==f,onClick={filter=f},label={Text(f)})}
             }
@@ -50,7 +52,9 @@ import kotlinx.coroutines.delay
             val m=row.match
             Card(Modifier.fillMaxWidth()){Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
                 Text(row.symbol+" · "+(if(m.side==1)"LONG" else "SHORT")+" · "+row.minutes+"m",style=MaterialTheme.typography.titleMedium)
-                Text(m.pattern+" · "+row.status+" · "+m.patternFamily+" · "+m.logicVersion)
+                Text(m.pattern+" · "+row.status.replace('_',' ')+" · Research only")
+                DisclosureSection("Pattern evidence",initiallyExpanded=false) {
+                Text(m.patternFamily+" · "+m.logicVersion)
                 m.historicalContext?.let{h->
                     Text("Complete prior sessions "+h.completeSessions+" · 5/10/20-session returns "+listOf(h.return5Pct,h.return10Pct,h.return20Pct).joinToString(" / "){it?.let{v->fmt(v)+"%"}?:"N/A"})
                     Text("RSI14 "+(h.rsi14?.let{fmt(it)}?:"N/A")+" · slope "+(h.rsiSlope?.let{fmt(it)}?:"N/A")+" · MACD histogram "+(h.macdHistogram?.let{fmt(it)}?:"N/A")+" · slope "+(h.macdHistogramSlope?.let{fmt(it)}?:"N/A"))
@@ -78,6 +82,7 @@ import kotlinx.coroutines.delay
                     " · exit delay "+(row.timeToExitMs?.let{mins(it)+" min"}?:"pending"))
                 Text("Conservative sampled MFE "+(row.mfePct?.let{fmt(it)+"%"}?:"not observed")+
                     " · MAE "+(row.maePct?.let{fmt(it)+"%"}?:"not observed"))
+                }
                 row.netPct?.let{Text((if(it>0)"SIMULATED WIN " else if(it<0)"SIMULATED LOSS " else "BREAKEVEN ")+fmt(it)+"% net (0.30% assumed costs)")}
             }}
         }
