@@ -27,6 +27,14 @@ internal object SectionWatchJournal {
             db.setTransactionSuccessful()
         } finally {db.endTransaction()}
     }
+    // Caller holds the EOD repository lock. One actual observed rank cohort
+    // per category/side/day, never reclassify a symbol as the rank changes.
+    fun captureFrozenRankCohort(db:SQLiteDatabase,prefix:String,day:String,rows:List<P.Watch>){
+        if(rows.isEmpty())return
+        val exists=db.rawQuery("SELECT 1 FROM section_watch_v1 WHERE anchor_day=? AND section LIKE ? LIMIT 1",
+            arrayOf(day,prefix+"%")).use{it.moveToFirst()}
+        if(!exists)capture(db,rows)
+    }
     private fun read(db:SQLiteDatabase,where:String,args:Array<String>):List<P.Result> =
         db.rawQuery("SELECT section,symbol,captured_ms,anchor_day,mode,reference,side,result_day,result_pct,state FROM section_watch_v1 WHERE "+where,args).use { c ->
             buildList {while(c.moveToNext()){
@@ -51,7 +59,7 @@ internal object SectionWatchJournal {
         }
         val pending=read(db,"state='WAIT' AND anchor_day>=? AND anchor_day<=? ORDER BY anchor_day DESC LIMIT 6000",arrayOf(cutoff,latest))
         val needed=pending.flatMap{r-> if(r.watch.mode=="SIGNAL_CLOSE")listOf(r.watch.anchorDay) else
-            sessions.filter{it>r.watch.anchorDay}.take(if(r.watch.mode=="SWING_TOUCH")3 else 1)}.distinct()
+            sessions.filter{it>r.watch.anchorDay}.take(P.forwardHorizon(r.watch.mode)?:if(r.watch.mode=="SWING_TOUCH")3 else 1)}.distinct()
         val data=needed.filter{it in sessions}.associateWith{bars(db,it)}
         val completed=pending.map{r->P.resolve(r.watch,data.values.mapNotNull{it[r.watch.symbol]},sessions)}.filter{it.state!="WAIT"}
         if(completed.isNotEmpty()){
