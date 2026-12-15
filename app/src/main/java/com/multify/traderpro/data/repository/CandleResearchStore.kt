@@ -41,11 +41,14 @@ internal class CandleResearchStore(context:Context){
             val session=P.sessionBars(bars,minutes,asOf)
             val step=minutes*60_000L
             val day=Instant.ofEpochMilli(asOf).atZone(P.india).toLocalDate()
-            for(old in rows.values.filter{it.symbol==symbol&&it.minutes==minutes&&it.status in setOf("WATCH_TRIGGER","TRIGGERED")}.toList()){
+            for(old in rows.values.filter{it.symbol==symbol&&it.minutes==minutes&&it.status in setOf("WATCH_TRIGGER","TRIGGERED","CENSORED_MISSING_BARS","CENSORED_GAP")}.toList()){
                 if(Instant.ofEpochMilli(old.detectedAtMs).atZone(P.india).toLocalDate()!=day){
                     rows[old.id]=old.copy(status="CENSORED_SESSION_END");continue
                 }
-                var r=old
+                // Re-evaluate only the original horizon when later real bars fill a gap.
+                // No new setup/alert or hindsight-derived entry is created.
+                var r=if(old.status in setOf("CENSORED_MISSING_BARS","CENSORED_GAP"))
+                    old.copy(status=if(old.enteredAtMs==null)"WATCH_TRIGGER" else "TRIGGERED") else old
                 val end=r.detectedAtMs+60*60_000L
                 val first=((r.detectedAtMs+step-1)/step)*step
                 val next=if(r.lastBarAtMs>0)r.lastBarAtMs+step else first

@@ -70,6 +70,7 @@ class ForecastNewsMonitor @Inject constructor(
         var unresolvedSymbols = 0
         var unclassified = 0
         var duplicateTitles = 0
+        val duplicateTitlesByFeed=linkedMapOf<String,Int>()
         var duplicateIds = 0
         var eligibleDatedItems = 0
         var newestPublishedAtMs = 0L
@@ -129,9 +130,7 @@ class ForecastNewsMonitor @Inject constructor(
                     val canonicalTitle = normalize(entry.title).take(180)
                     if (near.any { normalize(it.headline).take(180) == canonicalTitle }) {
                         duplicateTitles++
-                        audit.logAsync("FORECAST_NEWS", "DUPLICATE_CATALYST_SKIPPED", mapOf(
-                            "symbol" to symbol, "feed" to feed.first,
-                            "reason" to "SAME_NSE_TITLE_IN_MULTIPLE_FEEDS"))
+                        duplicateTitlesByFeed[feed.first]=(duplicateTitlesByFeed[feed.first]?:0)+1
                         continue
                     }
                     // Distinct-title counts, not repeated RSS entries, are used for clustering.
@@ -195,7 +194,8 @@ class ForecastNewsMonitor @Inject constructor(
             "older_than_72h" to staleDates, "dated_in_window" to eligibleDatedItems,
             "unresolved_nse_symbol" to unresolvedSymbols,
             "other_or_nonpositive_category" to unclassified,
-            "duplicate_titles" to duplicateTitles, "duplicate_event_ids" to duplicateIds,
+            "duplicate_titles" to duplicateTitles,"duplicate_titles_by_feed" to duplicateTitlesByFeed,
+            "duplicate_titles_aggregated_not_dropped" to true,"duplicate_event_ids" to duplicateIds,
             "newest_feed_age_minutes" to (if (newestPublishedAtMs > 0L)
                 ((now - newestPublishedAtMs) / 60_000L) else null),
             "oldest_feed_age_minutes" to (if (oldestPublishedAtMs < Long.MAX_VALUE)

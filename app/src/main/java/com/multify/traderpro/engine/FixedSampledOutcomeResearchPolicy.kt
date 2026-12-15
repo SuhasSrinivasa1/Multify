@@ -45,7 +45,8 @@ internal object FixedSampledOutcomeResearchPolicy {
                         it.atMs <= anchor(row) + horizonMs &&
                         it.price.isFinite() && it.price > 0.0
                 }
-                if (samples.isEmpty()) null else {
+                if (samples.isEmpty() || (publicationAnchored &&
+                    samples.none{it.atMs>=anchor(row)+horizonMs-180_000L})) null else {
                     val maxGain = samples.maxOf { (it.price / row.entryPrice - 1.0) * 100.0 }
                     val time = Instant.ofEpochMilli(anchor(row)).atZone(india).toLocalTime()
                     val group = when {
@@ -86,10 +87,20 @@ internal object FixedSampledOutcomeResearchPolicy {
                             it.atMs <= anchor(row) + horizonMs &&
                             it.price.isFinite() && it.price > 0.0
                     }.sortedBy { it.atMs }.toList()
-                if (samples.isEmpty()) return@mapNotNull null
+                if (samples.isEmpty() || (publicationAnchored &&
+                    samples.none{it.atMs>=anchor(row)+horizonMs-180_000L})) return@mapNotNull null
                 val firstHalf = samples.firstOrNull { (it.price / row.entryPrice - 1.0) * 100.0 >= 0.5 }
                 val firstFull = samples.firstOrNull {
                     (it.price / row.entryPrice - 1.0) * 100.0 >= row.fullTargetPct
+                }
+                val firstStop = samples.firstOrNull { it.price<=row.entryPrice*.98 }
+                val firstTouch=when{
+                    firstStop==null&&firstFull==null->"UNRESOLVED"
+                    firstStop==null->"TARGET_OBSERVED_FIRST"
+                    firstFull==null->"STOP_OBSERVED_FIRST"
+                    firstFull.atMs<firstStop.atMs->"TARGET_OBSERVED_FIRST"
+                    firstStop.atMs<firstFull.atMs->"STOP_OBSERVED_FIRST"
+                    else->"AMBIGUOUS"
                 }
                 val reversedAfterHalf = firstHalf?.let { hit ->
                     samples.any { it.atMs > hit.atMs && it.price < row.entryPrice }
@@ -99,6 +110,10 @@ internal object FixedSampledOutcomeResearchPolicy {
                     "symbol" to row.symbol,
                     "first_observed_0_50_at_ms" to firstHalf?.atMs,
                     "first_observed_full_target_at_ms" to firstFull?.atMs,
+                    "first_observed_stop_at_ms" to firstStop?.atMs,
+                    "sampled_first_touch" to firstTouch,
+                    "sampled_mfe_pct" to samples.maxOf{(it.price/row.entryPrice-1)*100},
+                    "sampled_mae_pct" to samples.minOf{(it.price/row.entryPrice-1)*100},
                     (if(publicationAnchored)"first_0_50_delay_from_publication_ms" else "first_0_50_delay_from_scan_start_ms") to firstHalf?.let {
                         it.atMs - anchor(row)
                     },
@@ -116,6 +131,8 @@ internal object FixedSampledOutcomeResearchPolicy {
                 "first_touch_and_reversal_examples" to firstTouchObservations.take(200),
                 "matured_events" to matured.size,
                 "matured_with_no_valid_sample" to (matured.size - observed.size),
+                "matched_horizon_observations" to observed.size,
+                "maturity_requires_sample_in_last_3m" to publicationAnchored,
                 "immature_events_excluded" to (eligible.size - matured.size),
                 "all" to breakdown(observed),
                 "time_of_day" to observed.groupBy { it.third }

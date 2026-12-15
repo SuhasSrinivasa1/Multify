@@ -18,7 +18,8 @@ class PublicationOutcomeEvidencePolicyTest{
         val pub=1797308574892L
         val rows=listOf(FixedSampledRecommendation("A","SYNTHETIC",pub-256000,680.0,1.1161,pub))
         val report=FixedSampledOutcomeResearchPolicy.report(rows,mapOf("A" to listOf(
-            FixedSampledQuote(pub-34000,687.95),FixedSampledQuote(pub+60000,683.0))),pub+3600000,true)
+            FixedSampledQuote(pub-34000,687.95),FixedSampledQuote(pub+60000,683.0),
+            FixedSampledQuote(pub+14*60000,681.0))),pub+3600000,true)
         val horizons=report["horizons"] as List<*>
         val all=(horizons.first() as Map<*,*>)["all"] as Map<*,*>
         assertEquals(0,all["full_target_hits"])

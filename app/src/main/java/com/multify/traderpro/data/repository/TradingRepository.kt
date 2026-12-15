@@ -11806,7 +11806,8 @@ class TradingRepository @Inject constructor(
                     "next_reverify_after_ms" to idleRecheckIntervalMs,
                     "app_owned_holdings" to 0,
                     "pending_entries" to 0,
-                    "external_broker_inventory_may_be_nonempty" to true,
+                    "external_broker_inventory_may_be_nonempty" to !confirmedEmpty,
+                    "verified_broker_inventory_and_gtts_empty" to confirmedEmpty,
                     "no_app_owned_or_unresolved_rows" to true,
                     "per_buy_fresh_inventory_check_preserved" to true,
                     "protective_sell_priority_preserved" to true
@@ -11842,7 +11843,18 @@ class TradingRepository @Inject constructor(
             }
             return portfolioMonitorCount()
         }
-        if (!marketOpen) lastClosedSessionReconcileAtMs = now
+        if (!marketOpen) {
+            lastClosedSessionReconcileAtMs = now
+            auditLogger.logAsync("PORTFOLIO_MONITOR","AFTER_HOURS_RECHECK_REASON_V9083",mapOf(
+                "verified_empty" to confirmedEmpty,"local_cnc_rows_absent" to noTrackedPositions,
+                "pending_entry" to pendingEntry,"critical_trade" to marketCriticalTradeInFlight,
+                "inventory_age_ms" to brokerInventorySnapshot?.let{now-it.atMs},
+                "active_gtt_age_ms" to activeGttSnapshot?.let{now-it.atMs},
+                "broker_holding_symbols" to brokerInventorySnapshot?.holdings?.size,
+                "broker_position_symbols" to brokerInventorySnapshot?.positions?.size,
+                "active_gtt_symbols" to activeGttSnapshot?.bySymbol?.size,
+                "reconcile_gap_ms" to reconcileGap,"protection_cadence_unchanged" to true))
+        }
         // Maintain external-GTT quarantine when any exposure is possible. This check
         // must precede reconciliation, but need not run every service heartbeat after close.
         quarantineExternalHoldings(token)
@@ -14831,6 +14843,7 @@ class TradingRepository @Inject constructor(
                         "early_watch_no_trade_allowed")
                 ))
                 add("api_usage_snapshot.json", GrowwApiUsageLedger.snapshot())
+                add("cache_miss_reasons_v9083.json",GrowwApiUsageLedger.cacheMissReasonCounts())
                 add("fixed_singleflight_dedup_v9027.json", mapOf(
                     "alpha_research_cache_hits" to GrowwApiUsageLedger.cacheHitCount(),
                     "alpha_research_cache_misses" to GrowwApiUsageLedger.cacheMissCount(),

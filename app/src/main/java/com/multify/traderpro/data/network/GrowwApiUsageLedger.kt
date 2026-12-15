@@ -60,6 +60,7 @@ object GrowwApiUsageLedger {
     }
     private val cacheHits = AtomicLong(0)
     private val cacheMisses = AtomicLong(0)
+    private val cacheMissReasons=java.util.concurrent.ConcurrentHashMap<String,AtomicLong>()
     private val duplicateReadsPrevented = AtomicLong(0)
 
     fun recordRequest(category: Category, nowMs: Long = SystemClock.elapsedRealtime()) = synchronized(lock) {
@@ -88,7 +89,11 @@ object GrowwApiUsageLedger {
     }
 
     fun recordCacheHit() { cacheHits.incrementAndGet() }
-    fun recordCacheMiss() { cacheMisses.incrementAndGet() }
+    fun recordCacheMiss(reason:String="UNCLASSIFIED") {
+        cacheMisses.incrementAndGet()
+        cacheMissReasons.computeIfAbsent(reason){AtomicLong(0)}.incrementAndGet()
+    }
+    fun cacheMissReasonCounts():Map<String,Long> = cacheMissReasons.mapValues{it.value.get()}
     fun cacheHitCount(): Long = cacheHits.get()
     fun cacheMissCount(): Long = cacheMisses.get()
     fun recordDuplicatePrevented() { duplicateReadsPrevented.incrementAndGet() }
