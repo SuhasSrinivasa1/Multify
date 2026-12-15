@@ -3,6 +3,7 @@ package com.multify.traderpro.ui.screens
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -20,6 +21,16 @@ import java.util.UUID
 /** No credentials, broker calls or real trade interactions. Emulator/device acceptance subset. */
 class ResearchContinuityDeviceTest {
     @get:Rule val compose=createComposeRule()
+    @Test fun portfolioFilterOptionsAreHiddenUntilOneControlOpens(){
+        val selected=mutableStateOf("ALL")
+        compose.setContent{MaterialTheme{PortfolioFilterMenu(selected.value){selected.value=it}}}
+        compose.onNodeWithTag("portfolio-filter").assertExists()
+        compose.onNodeWithText("Filter · All holdings").assertExists()
+        compose.onNodeWithText("Profit").assertDoesNotExist()
+        compose.onNodeWithTag("portfolio-filter").performClick()
+        compose.onNodeWithText("Profit").performClick()
+        compose.onNodeWithText("Filter · Profit").assertExists()
+    }
     @Test fun fixedAndSafetyEmptyStateRender(){
         compose.setContent{MaterialTheme{LiteFixedScreen(TraderUiState(),onScan={},onBuy={})}}
         compose.onNodeWithTag("fixed-screen").assertExists()
