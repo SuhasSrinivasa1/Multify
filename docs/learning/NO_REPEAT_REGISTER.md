@@ -109,3 +109,6 @@ This register prevents repeating a previously tested change without explaining w
 - Do not treat historical context as retrospective live signals. Version and separate legacy and current outcomes; use real publication anchors; exclude terminal-bar post-exit excursions and unknown outcomes.
 - Do not allow a dropped/rejected Working Range observation to silently count toward confirmation. Fail closed for new BUY while still reconciling existing reserved broker intents; preserve thresholds.
 - Do not confuse the 1% benchmark goal or synthetic date-span proxy with a measured speed/accuracy gain. Match workloads and keep unknown dimensions null.
+
+## Dec 15 portfolio display clarification
+- Never label actual Alpha broker inventory or managed positions as paper trades. Distinguish actual holdings, current execution eligibility, and hypothetical averaging/protection levels. Removing a blanket UI label must not enable execution, misrepresent simulated quantities as fills, or hide research-only boundaries.
