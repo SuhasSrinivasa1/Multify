@@ -107,7 +107,7 @@ internal object SwingEntryAlertJournal {
                 val symbol=c.getString(0);val at=c.getLong(1);val price=c.getDouble(2)
                 val day=p.signalDay(at)?:continue
                 if(!p.positive(price))continue
-                for(h in listOf(3,5,10,20))add(p.Watch("Swing observed zone · "+h+" sessions",symbol,at,day,"SWING_OBSERVED_"+h,price))
+                for(h in listOf(3,5,10,20))add(com.multify.traderpro.engine.SectionDailyOutcomePolicy.Watch("Swing observed zone · "+h+" sessions",symbol,at,day,"SWING_OBSERVED_"+h,price))
             }}
         }
     }
