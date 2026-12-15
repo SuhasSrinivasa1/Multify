@@ -31,6 +31,25 @@ class PortfolioShadowResearch @Inject constructor(@ApplicationContext context:Co
     private fun state(h:PortfolioHoldingPreview):P.State?=prefs.getString(key(h),null)?.let{
         runCatching{gson.fromJson(it,P.State::class.java)}.getOrNull()
     }
+    /** Explicit research reset after inventory change; never infers a fill or touches broker orders. */
+    @Synchronized fun reconcile(symbol:String):Boolean {
+        val now=System.currentTimeMillis()
+        val inv=repository.portfolioPreview()
+        if(inv.inventoryAtMs?.let{now-it in 0L..180_000L}!=true||symbol in inv.cncPositionSymbols)return false
+        val h=inv.holdings.singleOrNull{it.symbol==symbol}?:return false
+        val old=state(h)?:return false
+        if(!old.changed||h.quantity<=0||!h.average.isFinite()||h.average<=0)return false
+        // Archive the previous paper cycle and preserve its cost in the current cap.
+        val fresh=P.initial(h.average,h.quantity).copy(addedCost=old.addedCost)
+        val p=h.price
+        val at=h.priceAtMs
+        if(p==null||at==null||now-at !in 0L..180_000L||!p.isFinite()||p<=0||
+            !NseEquitySessionCalendar.isOpen(ZonedDateTime.now(india)))return false
+        val next=((kotlin.math.floor(((p/h.average-1)*100)/10).toInt()+1)*10).coerceAtLeast(10)
+        val adopted=P.observe(fresh.copy(nextProfit=next),h.quantity,h.average,p,at)
+        return prefs.edit().putString("archive_v2_"+h.isin.ifBlank{h.symbol}+"_"+now,gson.toJson(old))
+            .putString(key(h),gson.toJson(adopted)).commit()
+    }
     @Synchronized fun cycle():Snapshot {
         val now=System.currentTimeMillis()
         val z=ZonedDateTime.now(india)
