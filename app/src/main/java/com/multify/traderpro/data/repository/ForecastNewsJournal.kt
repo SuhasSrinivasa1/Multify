@@ -16,7 +16,11 @@ data class LiveNewsMeta(
     val cluster1h:Int,val cluster3h:Int,val cluster5h:Int,
     val alertedAtMs:Long?=null,val baseline:Double?=null,val baselineAtMs:Long?=null,
     val outcome15Pct:Double?=null,val outcome30Pct:Double?=null,val outcome60Pct:Double?=null,
-    val outcome60AtMs:Long?=null
+    val outcome60AtMs:Long?=null,
+    val directBaseline:Double?=null,val directBaselineAtMs:Long?=null,
+    val directKnowledgeAtMs:Long?=null,val directOutcome5Pct:Double?=null,
+    val directOutcome15Pct:Double?=null,val directOutcome30Pct:Double?=null,
+    val directOutcome60Pct:Double?=null,val directOutcome60AtMs:Long?=null
 )
 data class ForecastNewsEvent(
     val id: String,
@@ -161,8 +165,8 @@ class ForecastNewsJournal @Inject constructor(@ApplicationContext context: Conte
                 ?: return@forEach
             if (row.id.isBlank() || row.id.length > 128 || row.symbol.length > 32) return@forEach
             val local = latest[row.id]
-            if (local == null || maxOf(row.lastObservedAtMs ?: row.firstSeenAtMs, row.liveNews?.outcome60AtMs ?: 0L, row.liveNews?.alertedAtMs ?: 0L) >
-                maxOf(local.lastObservedAtMs ?: local.firstSeenAtMs, local.liveNews?.outcome60AtMs ?: 0L, local.liveNews?.alertedAtMs ?: 0L)) {
+            if (local == null || maxOf(row.lastObservedAtMs ?: row.firstSeenAtMs, row.liveNews?.outcome60AtMs ?: 0L, row.liveNews?.directOutcome60AtMs ?: 0L, row.liveNews?.alertedAtMs ?: 0L) >
+                maxOf(local.lastObservedAtMs ?: local.firstSeenAtMs, local.liveNews?.outcome60AtMs ?: 0L, local.liveNews?.directOutcome60AtMs ?: 0L, local.liveNews?.alertedAtMs ?: 0L)) {
                 val stored=row.copy(dailyTopFiveKnownAtMs=System.currentTimeMillis())
                 append(stored)
                 latest[row.id] = stored
