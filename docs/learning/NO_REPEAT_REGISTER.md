@@ -102,3 +102,10 @@ This register prevents repeating a previously tested change without explaining w
 - Never silently return when swing alert cache is not armed. Zero EOD sessions and no swing events in afternoon export; log setup readiness and explicit no-data state. Restore/rebuild eligible setup cache without relying on the UI. No extra full-market polling.
 - Never equate RSS transport success with useful news; 516/697 today rows unresolved; one positive unresolved/stale, no notification post. Keep aggregated duplicates and validate exchange-code mapping/parsed item coverage.
 - Do not claim a full-day or two-account benchmark from two partial Alpha-only intervals. 90s cadence still missed; five new 429 despite low observed category counts. Preserve safety.
+
+## Dec 15 v9.0.85 source review — v9.0.86 remedies
+- Do not repeatedly download the complete history on a warm symbol; persist validated completed OHLCV, overlap incremental requests, reject conflicts and never trade on cached quotes.
+- Do not treat the 60/night warmup cap as completed NSE coverage. Report partial coverage and stale cache separately; never bypass cooldown or protection, or automatically authenticate.
+- Do not treat historical context as retrospective live signals. Version and separate legacy and current outcomes; use real publication anchors; exclude terminal-bar post-exit excursions and unknown outcomes.
+- Do not allow a dropped/rejected Working Range observation to silently count toward confirmation. Fail closed for new BUY while still reconciling existing reserved broker intents; preserve thresholds.
+- Do not confuse the 1% benchmark goal or synthetic date-span proxy with a measured speed/accuracy gain. Match workloads and keep unknown dimensions null.
