@@ -95,3 +95,10 @@ This register prevents repeating a previously tested change without explaining w
 - Daily token expiry is 06:00; notify on disconnected recovery before premarket, never auto-submit credentials. A remote GTT cannot be asserted verified without authenticated broker evidence.
 - Aggregate repeated news duplicate log messages while retaining feed counts; do not weaken symbol/sentiment eligibility or fabricate alerts.
 - Do not rebuild an existing swing notification engine because an older installed build lacks it. Confirm package/version and retain v9.0.82 implementation.
+
+## Dec15 v9.0.83 afternoon recurrence — evidence only
+- Do not fix contaminated publication outcomes by silently starving the tracker. Only 1 direct sample for 6 published events; retain per-batch request-start/receipt clocks from already-paid discovery sweeps, log every skip reason, separate provisional versus direct observations.
+- Do not equate a candle scorecard with complete outcome tracking. 20/56 missing-bar censored, 5 horizon-censored, 0 resolved. Revisit pending symbols in bounded research, preserve original horizon and ambiguity, require actual restore evidence across packages.
+- Never silently return when swing alert cache is not armed. Zero EOD sessions and no swing events in afternoon export; log setup readiness and explicit no-data state. Restore/rebuild eligible setup cache without relying on the UI. No extra full-market polling.
+- Never equate RSS transport success with useful news; 516/697 today rows unresolved; one positive unresolved/stale, no notification post. Keep aggregated duplicates and validate exchange-code mapping/parsed item coverage.
+- Do not claim a full-day or two-account benchmark from two partial Alpha-only intervals. 90s cadence still missed; five new 429 despite low observed category counts. Preserve safety.
