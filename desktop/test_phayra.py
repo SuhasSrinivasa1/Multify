@@ -3,7 +3,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
-from phayra import init, ingest, report, source_locks, hard_stop, trailing_gain, backup, open_db
+from phayra import init, ingest, report, source_locks, hard_stop, trailing_gain, backup, open_db, run_replay
 
 class WorkstationTests(unittest.TestCase):
     def setUp(self):
@@ -54,6 +54,11 @@ class WorkstationTests(unittest.TestCase):
         self.assertAlmostEqual(trailing_gain(100,100.85),.70)
         with self.assertRaises(ValueError):
             hard_stop(0)
+    def test_replay_without_inputs_is_waiting(self):
+        run_replay(self.home)
+        r=report(self.home)
+        self.assertIsNone(r["timing_replay"])
+        self.assertTrue(any(x["name"]=="Timing replay" and x["state"]=="WAITING" for x in r["jobs"]))
     def test_backup(self):
         backup(self.home)
         self.assertEqual(len(list((self.home/"backups").glob("*.sqlite3"))),1)

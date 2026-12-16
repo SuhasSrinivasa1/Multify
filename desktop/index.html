@@ -15,7 +15,7 @@ table{width:100%;border-collapse:collapse;text-align:left}th,td{padding:9px 12px
 <div class="grid" id="metrics"></div>
 <section class="panel" id="evidence"><h2>Imported diagnostic archives</h2><div id="imports"></div><p class="muted">Copy native diagnostic ZIPs into the application's inbox. Exact archive hashes and exact audit rows are deduplicated.</p></section>
 <section class="panel" id="api"><h2>Observed API requests</h2><div id="endpoints"></div><h2>429 trace incidents (first 100)</h2><div id="incidents"></div></section>
-<section class="panel" id="learning"><h2>Research hypotheses</h2><ul id="hypotheses"></ul><h2>Optional local-model notes</h2><pre id="notes">No report.</pre><p class="muted">Unvalidated notes, never trading instructions. No automatic strategy promotion.</p></section>
+<section class="panel" id="learning"><h2>Research hypotheses</h2><ul id="hypotheses"></ul><h2>Post-Fixed timing replay</h2><div id="timing"></div><p class="muted">Research-only matched candidate comparisons; no live fills or trailing GTT model.</p><h2>Optional local-model notes</h2><pre id="notes">No report.</pre><p class="muted">Unvalidated notes, never trading instructions. No automatic strategy promotion.</p></section>
 <section class="panel" id="system"><h2>Source integrity</h2><div id="locks"></div><h2>Background services</h2><div id="jobs"></div><h2>Measurement limits</h2><ul id="limits"></ul></section>
 </main>
 <script>
@@ -31,6 +31,7 @@ table("endpoints",["Account / endpoint","Requests","2xx","429","Other"],Object.e
 table("incidents",["Time","Account","Endpoint","Endpoint 1s","Endpoint 60s","Account 60s"],r.incidents.map(x=>[x.time,x.details.account,x.details.endpoint,x.details.endpoint_1s_at_start,x.details.endpoint_60s_at_start,x.details.account_60s_at_start]));
 table("locks",["Inherited source","Git blob check"],Object.entries(r.source_locks));table("jobs",["Job","State","Last run","Message"],r.jobs.map(x=>[x.name,x.state,x.at,x.message]));
 list("hypotheses",r.hypotheses);list("limits",r.limitations);
+table("timing",["Research variant","Signals","Resolved incl. no entry","Target first","Stop first","Mean net %"],Object.entries(r.timing_replay?.summary||{}).map(([k,v])=>[k,v.signal_count,v.resolved_count_including_no_entry,v.target_first_count,v.stop_first_count,v.mean_net_pct_per_resolved_opportunity]));
 const n=await fetch("/api/local-notes");if(n.ok)document.getElementById("notes").textContent=(await n.json()).text;
 }catch(e){document.getElementById("updated").textContent="Local service unavailable. Check Terminal or launchd logs."}}
 refresh();setInterval(refresh,15000);

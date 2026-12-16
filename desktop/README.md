@@ -22,7 +22,7 @@ Use `python3 phayra.py --once` for one-shot offline import/report. To compare po
 ```bash
 python3 ../backend/app/adaptive_timeframe_replay.py --candles candles.csv --signals signals.csv --stop-pct 2
 ```
-Run from desktop; see inherited script for CSV columns and limitations. This tool does not model live trailing GTTs. It is not invoked automatically by the desktop release.
+Run from desktop; see inherited script for CSV columns and limitations. This tool does not model live trailing GTTs. For automatic replay, place the two exact CSV files at `~/Library/Application Support/PhayraAutonomous/replay/candles.csv` and `signals.csv`. The periodic service invokes the pinned inherited tool only when file hashes change; results appear in the dashboard and reports folder.
 
 ## Architecture / acceptance gates
 
@@ -36,6 +36,6 @@ Run from desktop; see inherited script for CSV columns and limitations. This too
 
 ## Service status
 
-This release runs as a foreground Terminal process. macOS launchd installation, real market streaming, automatic engineering patch agents, external news/FII/DII ingestion, full autonomous buy/sell, and strategy parity are outstanding. It is deliberately not labeled production-ready.
+The default start script runs as a foreground Terminal process. On macOS, an optional per-user launchd service can run at login and restart on failure. First stop the foreground process, then run `python3 service.py install` from desktop. Use `python3 service.py status` or `python3 service.py uninstall` (does not erase data). Keep the Mac awake; no guarantee of continuous operation during sleep, logout or network loss. Real market streaming, automatic engineering patch agents, external news/FII/DII ingestion, full autonomous buy/sell, and strategy parity are outstanding. It is deliberately not labeled production-ready.
 
 Tests: `cd desktop && python3 -m unittest -v test_phayra.py`. The source-lock test validates exact Git blob bytes of eight inherited engine files, not full strategy parity. The synthetic import fixture validates overlap handling, not real diagnostic schema completeness.

@@ -2,6 +2,7 @@
 from __future__ import annotations
 import argparse
 import csv
+import fcntl
 import hashlib
 import json
 import math
@@ -88,6 +89,7 @@ def init(home):
     (home / "inbox").mkdir(mode=0o700, exist_ok=True)
     (home / "reports").mkdir(mode=0o700, exist_ok=True)
     (home / "backups").mkdir(mode=0o700, exist_ok=True)
+    (home / "replay").mkdir(mode=0o700, exist_ok=True)
     with open_db(home) as c:
         c.executescript("""
         CREATE TABLE IF NOT EXISTS imports(hash TEXT PRIMARY KEY,name TEXT,version TEXT,at TEXT,counts TEXT);
@@ -197,7 +199,9 @@ def report(home):
         hypotheses.append("Benchmark discovery, detail and pacing separately; median scan profile exceeds 90 seconds.")
     if not imports:
         hypotheses.append("Import native diagnostics; no sample means no performance conclusion.")
-    return {"at":now(),"mode":"RESEARCH_ONLY","live_execution":False,"base":BASE,
+    replay_path=home/"reports"/"timing_summary.json"
+    replay=json.loads(replay_path.read_text()) if replay_path.exists() else None
+    return {"timing_replay":replay,"at":now(),"mode":"RESEARCH_ONLY","live_execution":False,"base":BASE,
             "source_locks":source_locks(),"imports":imports,"recommendation_identities":rec_count,
             "audit_exact_unique_rows":len(audit),"scan_profiles_with_duration":len(durations),
             "scan_median_seconds":round(statistics.median(durations),2) if durations else None,
@@ -225,7 +229,7 @@ def git_watch(home):
     env=dict(os.environ,GIT_TERMINAL_PROMPT="0",GIT_CONFIG_NOSYSTEM="1",GIT_CONFIG_GLOBAL=os.devnull)
     p=subprocess.run(["git","-c","credential.helper=","-c","core.sshCommand=false",
                       "ls-remote",REMOTE,"refs/heads/main","refs/heads/v10009-consolidated-20261216"],
-                     capture_output=True,text=True,timeout=25,env=env,check=True)
+                     capture_output=True,text=True,timeout=25,env=env,cwd="/",check=True)
     refs={}
     for line in p.stdout.splitlines():
         parts=line.split()
@@ -259,6 +263,42 @@ def ollama_summary(home,model):
     text=str(result.get("response",""))[:12000]
     atomic_json(home/"reports"/"llm_hypotheses.json",{"at":now(),"unvalidated":True,"model":model,"text":text})
     job(home,"Local model","OK","Research notes saved; no actions executed")
+def run_replay(home):
+    """Run the inherited post-Fixed timing replay; no inferred candles or signals."""
+    candles=home/"replay"/"candles.csv"
+    signals=home/"replay"/"signals.csv"
+    if not candles.is_file() or not signals.is_file():
+        job(home,"Timing replay","WAITING","Provide candles.csv and signals.csv in replay folder")
+        return
+    if any(p.is_symlink() or p.stat().st_size>MAX_MEMBER for p in (candles,signals)):
+        raise ValueError("invalid replay input")
+    inherited=ROOT/"backend/app/adaptive_timeframe_replay.py"
+    b=inherited.read_bytes()
+    sha=hashlib.sha1(b"blob "+str(len(b)).encode()+b"\0"+b).hexdigest()
+    if sha!="d14e2a82df82f0ccb2dacedd6e020b9e4e3cc3eb":
+        raise RuntimeError("Inherited replay source changed; review required")
+    inputs={"candles_sha256":file_hash(candles),"signals_sha256":file_hash(signals),
+            "replay_blob":sha,"stop_pct":2.0}
+    target=home/"reports"/"timing_summary.json"
+    if target.exists() and json.loads(target.read_text()).get("inputs")==inputs:
+        return
+    # The inherited CLI is pinned to the reviewed source blob and has no broker connection.
+    result=subprocess.run([sys.executable,str(inherited),"--candles",str(candles),
+                           "--signals",str(signals),"--stop-pct","2"],
+                          capture_output=True,text=True,timeout=180,check=True)
+    if inputs["candles_sha256"]!=file_hash(candles) or inputs["signals_sha256"]!=file_hash(signals):
+        raise RuntimeError("Replay inputs changed while reading")
+    out=json.loads(result.stdout)
+    if out.get("research_only") is not True or out.get("realized_pnl") is not False:
+        raise RuntimeError("Invalid research output")
+    # Keep per-event evidence separately; UI gets summary only.
+    atomic_json(home/"reports"/"timing_events.json",out)
+    atomic_json(target,{"at":now(),"inputs":inputs,"assumptions":out["assumptions"],
+                        "summary":out["summary"],"research_only":True,
+                        "limitations":["Post-Fixed timing only; not full strategy parity.",
+                                       "No GTT/trailing or broker fills modeled.",
+                                       "No automatic promotion; use independent sessions."]})
+    job(home,"Timing replay","OK","Matched opportunity comparison written")
 def cycle(home,stop,model,watch):
     last_git=last_model=0
     last_day=None
@@ -294,6 +334,10 @@ def cycle(home,stop,model,watch):
                 ollama_summary(home,model)
             except Exception as e:
                 job(home,"Local model","ERROR",type(e).__name__)
+        try:
+            run_replay(home)
+        except Exception as e:
+            job(home,"Timing replay","ERROR",type(e).__name__)
         try:
             atomic_json(home/"reports"/"latest.json",report(home))
             job(home,"Research cycle","OK","Evidence report refreshed")
@@ -340,10 +384,17 @@ def main():
     os.umask(0o077)
     home=args.home.expanduser().resolve()
     init(home)
+    # One local service per evidence directory, even if a different port is requested.
+    lock=(home/"service.lock").open("a+")
+    try:
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    except BlockingIOError:
+        parser.error("This evidence directory already has a running service.")
     if args.once:
         for path in sorted((home/"inbox").glob("*.zip")):
             if not path.is_symlink():
                 ingest(home,path)
+        run_replay(home)
         backup(home)
         atomic_json(home/"reports"/"latest.json",report(home))
         print(canonical(report(home)))
