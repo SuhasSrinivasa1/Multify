@@ -11223,6 +11223,7 @@ class TradingRepository @Inject constructor(
         override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,List<com.multify.traderpro.engine.FixedCandle>>?):Boolean=size>32
     }
     private val fixedTimingShadowSeen=LinkedHashMap<String,Long>()
+    private val fixedTimingShadowReceipt=LinkedHashMap<String,Long>()
     /** Isolated, best-effort research. A busy scan or any managed holding wins. */
     suspend fun collectFixedTimingShadow():Unit {
         if(!fixedTimingShadowMutex.tryLock())return
@@ -11256,6 +11257,23 @@ class TradingRepository @Inject constructor(
                     "completed_values_identical" to prior?.let{p.sameCompleted(it,bars)},
                     "production_history_reused" to false,"research_only" to true))
             }
+            // Prefer already received, real wire samples: no extra network traffic.
+            val passive=com.multify.traderpro.data.network.ResearchLtpBatchJournal.samplesFor(
+                rows.map{it.symbol.uppercase(Locale.US)}.toSet(),rows.minOf{it.readyAtMs},now)
+            for(row in rows){
+                val key=day+"|"+row.symbol+"|"+row.scanAtMs
+                val sample=passive[row.symbol.uppercase(Locale.US)].orEmpty().lastOrNull{
+                    it.started>row.readyAtMs&&it.receipt>(fixedTimingShadowReceipt[key]?:0L)}
+                    ?:continue
+                fixedTimingShadowReceipt[key]=sample.receipt
+                while(fixedTimingShadowReceipt.size>128)fixedTimingShadowReceipt.remove(fixedTimingShadowReceipt.keys.first())
+                auditLogger.logAsync("FIXED_TIMING_SHADOW","PASSIVE_CANDIDATE_SAMPLE_V10005",mapOf(
+                    "symbol" to row.symbol,"scan_at_ms" to row.scanAtMs,"baseline_at_ms" to row.readyAtMs,
+                    "baseline_price" to row.price,"request_started_at_ms" to sample.started,
+                    "client_receipt_at_ms" to sample.receipt,"sample_price" to sample.price,
+                    "sample_move_pct" to (sample.price/row.price-1)*100,"account" to sample.account,
+                    "extra_requests" to 0,"research_only" to true))
+            }
             val prefs=appContext.getSharedPreferences("fixed_timing_shadow_v10005",Context.MODE_PRIVATE)
             val used=if(prefs.getString("day","")==day)prefs.getInt("used",0)else 0
             val last=prefs.getLong("last",0L)
@@ -11264,6 +11282,7 @@ class TradingRepository @Inject constructor(
             val healthy=tradingRecoveryReady&&!recoveryGate.requiresReconnect()&&
                 (live.lastRateLimitAtMs<=0L||now-live.lastRateLimitAtMs>=30*60_000L)&&
                 runCatching{recoveryGate.checkRequestAllowed(GrowwApiUsageLedger.Category.LIVE_DATA)}.isSuccess
+            if(rows.all{passive[it.symbol.uppercase(Locale.US)].orEmpty().any{v->v.started>it.readyAtMs&&now-v.receipt in 0L..p.POLL_MS}})return
             if(!p.canSample(now,last,used,millisUntilNextFixedScan(),fixedApiPriorityRequested,
                 marketCriticalTradeInFlight||MarketDataPriorityAdmissionPolicy.hasManagedHoldings,
                 pending||fixedSweepPreparationActive,live.appPerMinuteLimit-live.usedLastMinute,healthy))return
