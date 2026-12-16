@@ -1,4 +1,4 @@
-# Phayra Intelligence — 2026.12.16-intelligence.1
+# Phayra Intelligence — 2026.12.16-intelligence.3
 
 **Research-only release. No live orders or persistent broker login.** Extends the consolidated historical workstation; preserves all previous private evidence, source pins and the original benchmark dashboard. Existing Fixed and Forecast logic is not modified. No source files from the Android tree are changed. This is not a complete autonomous trading system.
 

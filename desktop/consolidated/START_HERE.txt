@@ -1,18 +1,38 @@
-PHAYRA ALPHA — SINGLE ACCOUNT / PUBLIC LEARNING UPDATE
+PHAYRA v10.1.0 — INSTALLATION / ACCEPTANCE
 
-1. Stop the old foreground website using Control-C, or uninstall the old login service from its directory.
-2. Extract this ZIP and run:
-   cd ~/Downloads/Phayra-Alpha
-   bash install-intelligence.command --watch-github --news --knowledge-repo SuhasSrinivasa1/Phayra-Knowledge
-3. Open http://127.0.0.1:8765/ ; username admin, existing password retained.
-4. From another Terminal in the new folder:
-   python3 credentials.py status
-   python3 credentials.py check
-   If TLS certificate verification fails: python3 -m pip install --user certifi
-   Then rerun the check once. Never disable TLS verification.
-5. After verifying connectivity, add --auth-daily to startup for one scheduled Alpha check per IST weekday at/after 08:30; complete daily Groww approval first. Tokens are discarded; live scanning/trading is not implemented.
-6. Optional Ollama: add --ollama-model qwen3:4b after installing and starting Ollama and downloading the model.
-7. Optional background login service: stop foreground first, then:
-   python3 service-intelligence.py install --news --auth-daily --knowledge-repo SuhasSrinivasa1/Phayra-Knowledge
+A. DESKTOP RESEARCH WORKSTATION
+1. Stop the old desktop foreground app (Control-C). If it is installed as a login service, run "python3 service-intelligence.py uninstall" from the old installation folder.
+2. Extract the complete Phayra-Desktop-v10.1.0.zip. Keep both desktop/consolidated and docs/learning folders together.
+3. In Terminal:
+   cd <extracted-folder>/desktop/consolidated
+   bash install-intelligence.command
+4. Open http://127.0.0.1:8765/ (username admin). The local password is retained in ~/Library/Application Support/PhayraConsolidated/website-password.txt or generated on first start.
+5. For a background login service, stop the foreground process first, then:
+   python3 service-intelligence.py install
+   python3 service-intelligence.py status
+   To remove the service without deleting data:
+   python3 service-intelligence.py uninstall
 
-Existing credentials, local data and password remain in ~/Library/Application Support/PhayraConsolidated. No Beta account needed. Public synchronization excludes raw data and secrets; only coarse aggregate research is published. Historical Beta evidence is retained as historical evidence only. Read ALPHA_README.md.
+B. AUTONOMOUS ENGINEERING / LLM
+- Install and start Ollama; pull at least one compatible model.
+- Run "gh auth login" with repository write permission.
+- Create the "phayra-agent" label in SuhasSrinivasa1/Multify and apply it only to approved engineering issues.
+- The agent generates new files only and opens draft PRs. No auto-merge, production deployment or edits to Android trading code.
+- Automatic LoRA candidate training is gated: PHAYRA_ENABLE_LORA=1, local Hugging Face base model, 100 verified examples across 20 independent days, CUDA or Apple MPS. Do not train on synthetic fixtures or unverified client logs.
+
+C. ANDROID TEST APK
+- Install Phayra-v10.1.0-Autonomous-Research-TEST.apk as a side-by-side TEST package. It is not a production-signing in-place upgrade.
+- Back up current app research and verify current broker holdings/protection first.
+- Stop the old authenticated trading engine before starting the new APK. Do not run both simultaneously.
+- Keep AutoBuy OFF during acceptance. The existing AutoBuy toggle remains under your control.
+- The existing Android TOTP flow is scheduled on weekdays by WorkManager for morning startup (nominal 08:45 IST); the foreground engine checks once per minute inside the 06:10–09:00 IST window. One attempt per account/day is persisted. Android may defer work if force-stopped, background-restricted or offline; failed auth requires manual recovery.
+- Desktop credentials.py --auth-daily is a separate API-key checksum health check; it is not the Android soft-token/TOTP flow.
+
+D. ANDROID EVIDENCE IMPORT
+Copy a private diagnostic ZIP from Android into:
+~/Library/Application Support/PhayraConsolidated/inbox/
+The desktop imports strategy/outcome/research data locally. Transfer is not automatic or real-time. Do not upload raw logs, account IDs, orders, GTT IDs or credentials to public GitHub.
+
+E. RELEASE STATUS
+Check the latest GitHub Actions run before relying on emulator acceptance. Desktop regression, Fixed source-lock, governance, Android unit and APK identity checks are distinct from the emulator smoke and broker-confirmed acceptance gates.
+Broker acceptance G-001 to G-005 remains open. No profitability guarantee. Do not enable AutoBuy until broker-confirmed protection acceptance passes.

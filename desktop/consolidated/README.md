@@ -1,23 +1,68 @@
-# Consolidated historical research release
-This is an installable research workstation, not a live trading platform or completed Mac port. Start with Python 3.10+ using `python3 consolidated.py`. Local dashboard port 8765. Copy private native diagnostic ZIPs into ~/Library/Application Support/PhayraConsolidated/inbox. Do not commit logs, credentials, historical exports, or account details to the public repository. Data and backup stay outside the checkout.
+# Phayra v10.1.0 — Research Automation TEST
 
-## Benchmark contract
-All 11 preferred source versions are pinned in VERSIONS. A = original Fixed feature builder + quality filter (v7.9.34, 8.3.4, 8.3.16); B = revised (8.3.19 onward, including 10.0.9). Source match by version labels, not APK binary reproduction. Core A hash prefixes 6dab97934494 / 55cf70f60a36; B f1daad7515d3 / afd9dc9fc1cf. Shared discovery and publication file hashes 5dcf7b08e193 / bec19ddadc4a do not prove full pipeline parity. A used broader historical VWAP/window, fallback timestamps and unknown spread as zero; B requires completed timestamped candles, session VWAP/open range, declining-high-RSI penalty and known spread. Never restore old defects to live. Historical hard stops varied 2/5/3%; fixed production remains -2%, arm +0.55%, initial stop +0.50%, second trigger +0.75%, subsequent +0.10%. Target 1.1161043030113955%. Forecast frozen, Alpha is the sole supported account; live execution remains future work.
+This package contains the local Phayra research workstation under \`desktop/consolidated/\` and the sanitized historical learning/benchmark corpus under \`docs/learning/\`. Extract the complete ZIP; do not extract only the desktop subfolder if you want benchmark-grounded LLM prompts.
 
-Working Range candidate envelope derived from v10.0.9 WorkingRangeCandidatePolicy and RecommendationPriceBandPolicy: strict 200<price<5000, RSI>=75, RVOL>=1, green>=.8, acceleration [-.5,30], EMA9>20>50 and positive slopes, positive MACD slope, target<=1.6ATR, >=38m remaining. Candidate screen only, not independent scanner or confirmation. Source requires two observations, <=5m gap, <=36m age, <=1.6% drift; separate entry momentum guard and -1% exit without Fixed trailing. Archived v7.9.34 factor snapshots are 5m shadow and not 15m production parity. No automatic promotion. Rejection counts overlap. Old stop values are provenance only.
+**This is a research and engineering TEST release, not production approval for automated trading.** The Android APK is a separate side-by-side TEST package. The desktop workstation does not submit Groww orders.
 
-## Permanent experiment queue
-P0: extract JVM engines A/B, identical point-in-time candles/quotes, compare exact 40 votes, PRIMARY/SECONDARY, confirmation, target, time and candidate IDs. Use matching rejected candidates, independent sessions and same costs/horizon. P0: original ~90s intent and early scan latency, first-primary to confirmation to publication to quote to order/GTT; deduplicate request IDs and retain 429 spacing. P0: deterministic single execution owner, ambiguous order reconciliation, broker protection and no buys if unprotected. P1: seven IST slots; early vs later with matched horizons, censor incomplete observations. P1: 5m timing and adaptive research, VWAP/ATR extension, stabilized continuation, cutoff shadow, stop comparisons only. P1: independent Range and Candle lanes, shared local cached data; no API gate for local analysis. P1: Alpha-only bounded pacing (historical dual-account evidence retained for comparison). P2: news, FII/DII, Equity, candle patterns and market regime with point-in-time data. Preserve original seed (106), embedded calls (108), runtime reference (107) as separate datasets until identities reconciled. Never confuse MFE with realized P&L.
+## Included capabilities
 
-## Gates
-No live market feed, exact Fixed engines, working-range confirmation, Candle, Equity, Forecast execution, news/FII/DII or live Groww/GTT in this release. The consolidated UI includes optional read-only GitHub monitoring (--watch-github), local Ollama notes (--ollama-model MODEL_NAME) and automatic pinned post-Fixed timing replay (copy candles.csv and signals.csv into the replay directory; see replay.py CSV fields). These run separately from archive import. The earlier desktop app and its launchd installer remain available separately; consolidated installer is a foreground process. Reference pack is read separately in the dashboard. No automatic code changes or profit guarantee. The source and registry may be public; recovered raw evidence and APK-derived assets are distributed privately only. Missing raw logs are unresolved. Never claim all 11 versions ran or were profitable.
+- Local authenticated research website on \`127.0.0.1:8765\`.
+- Live polling of configured official NSE announcements, NSE financial-results and BSE announcement feeds.
+- Exact issuer resolution using the NSE symbol master; unresolved or ambiguous names remain unresolved.
+- Point-in-time evidence graph joining Fixed, Working Range, Candle, Forecast, Univest, news, outcomes, execution/protection observations and equity/institutional research by symbol/ISIN.
+- Import of private Android diagnostic ZIPs, including Working Range/Candle/Fixed JSON and JSONL, outcomes, portable EOD/PE/large-watch/adaptive-low SQLite databases and named bulk/block/promoter disclosure preferences.
+- Historical benchmark and no-repeat corpus supplied to local LLM research prompts with file paths and SHA-256 provenance.
+- Same-case local Ollama model benchmarking and best-model selection for research.
+- Constrained autonomous engineering: labelled GitHub issues, new-file-only code generation, regression checks and draft PR creation.
+- Optional LoRA candidate training with CUDA/Apple MPS support and strict verified-data gates.
 
+## Install
 
-## Consolidated v10.1.0 research automation
+1. Stop any older Phayra desktop foreground process with Control-C. If an older login service is installed, uninstall it from its original directory first.
+2. Extract the entire \`Phayra-Desktop-v10.1.0.zip\` to a stable folder.
+3. In Terminal, enter \`desktop/consolidated\` and run:
 
-See INTELLIGENCE_README.md and AUTONOMY_POLICY.md. The desktop evidence graph is point-in-time and research-only. It can ingest external event rows from the local evidence-inbox JSONL directory using governance/EVIDENCE_EVENT_SCHEMA.md. It does not connect directly to the Android broker session. Android v10.1.0 TEST remains the live-data and broker UI; real-money AutoBuy remains user-controlled and subject to open broker acceptance.
+   \`\`\`bash
+   bash install-intelligence.command
+   \`\`\`
 
+4. The installer runs the regression suite and starts the foreground local workstation. Open \`http://127.0.0.1:8765/\`. Username is \`admin\`; the local password is retained in the existing Phayra data directory or generated on first start.
+5. To install the optional per-user background login service, stop the foreground process first, then run \`python3 service-intelligence.py install\`. Check with \`python3 service-intelligence.py status\`; uninstall with \`python3 service-intelligence.py uninstall\`.
 
-## Android research archive ingestion
+All private data remains under \`~/Library/Application Support/PhayraConsolidated\`. Do not delete this folder during upgrade.
 
-The evidence graph can import a private Android diagnostic ZIP placed in the Phayra evidence inbox. It reads Working Range, Candle, Fixed, Forecast, Univest and outcome JSON/JSONL streams; portable EOD/PE/large-watch/adaptive-low SQLite research; and named bulk/block/promoter institutional disclosures. It keeps the latest row per issuer in each research database, records archive-import time separately from row publication time, and strips broker order/GTT/account identifiers. The imported records are app-observed unless independently source-verified; this is periodic import, not a live streaming connection.
+## Enable the autonomous developer
+
+Install Ollama and pull at least one compatible model. Authenticate GitHub CLI with repository write permission using \`gh auth login\`. Create the \`phayra-agent\` label in \`SuhasSrinivasa1/Multify\`:
+
+\`\`\`bash
+gh label create phayra-agent --color 1D76DB --description "Approved Phayra engineering task"
+\`\`\`
+
+Apply that label only to issues approved for the agent. It creates new files in its allowlist and opens DRAFT PRs; it cannot modify existing Android/trading files, merge or deploy.
+
+The default installer enables GitHub monitoring, news collection, model benchmarking, autonomous engineering and gated fine-tune preparation. Missing Ollama, GitHub authentication, labels or training data result in WAITING status rather than fabricated success.
+
+LoRA training requires \`PHAYRA_ENABLE_LORA=1\`, a local Hugging Face base model, at least 100 verified examples across 20 independent days, and CUDA or Apple MPS. Candidate weights are never promoted automatically.
+
+## Import Android evidence
+
+Copy a private Android diagnostic ZIP into:
+
+\`\`\`
+~/Library/Application Support/PhayraConsolidated/inbox/
+\`\`\`
+
+The workstation imports the research streams and latest-per-symbol portable EOD/PE/large-watch/adaptive-low data. It strips order/GTT/account identifiers. App logs are not broker-confirmed facts. This is periodic diagnostic import, not a live mobile streaming connection. Never commit raw ZIPs or account data to public GitHub.
+
+## Important boundaries and open gates
+
+- Android Fixed/Forecast strategy logic, production scoring, confirmation, target, SELL/trailing thresholds and AutoBuy toggle are preserved.
+- The Android TEST APK retains the existing user-controlled AutoBuy toggle and daily TOTP flow. Stop the old authenticated Android engine before starting the new one; never run two authenticated trading engines simultaneously.
+- Android daily TOTP is scheduled through WorkManager for weekday morning startup (08:45 IST) and checked within the 06:10–09:00 IST policy window. Android may defer work if force-stopped, background-restricted or offline; failed authentication requires manual recovery. The desktop \`--auth-daily\` option is a separate API-key checksum check, not Android TOTP.
+- Named bulk/block/promoter disclosures are not complete FII/DII aggregate net flows. EOD/PE data is not a full live financial-statement feed.
+- Diagnostic ZIP transfer from Android to desktop is user-mediated; no automatic file handoff is claimed.
+- Broker acceptance issues G-001 through G-005 remain open. Do not enable AutoBuy until fresh quote/cash reservation, ambiguous order reconciliation, GTT/child SELL, unprotected holding, overnight recovery and RMS failure paths are broker-confirmed.
+- The desktop evidence graph is research-only. News sentiment and evidence joins never create an automatic BUY.
+
+See \`INTELLIGENCE_README.md\`, \`AUTONOMY_POLICY.md\`, and the bundled \`docs/learning/RELEASE_GATE.md\` for details.

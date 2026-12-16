@@ -9,7 +9,7 @@ Only open GitHub issues labelled phayra-agent are considered. A local Ollama mod
 Every locally installed Ollama model receives the same evidence and abstention cases. The deterministic evaluator checks output schema, known evidence IDs, point-in-time availability, sample bounds, independent-day bounds and trade-authority prohibition. Model scores are comparative diagnostics; automatic promotion is disabled.
 
 ## Fine-tuning
-Only VERIFIED matured examples with source IDs, no lookahead, at least 100 rows and 20 independent days can enter the training dataset. LoRA requires PHAYRA_ENABLE_LORA=1, a local base model and compatible CUDA hardware. Candidate weights are not promoted automatically.
+Only VERIFIED matured examples with source IDs, no lookahead, at least 100 rows and 20 independent days can enter the training dataset. LoRA requires PHAYRA_ENABLE_LORA=1, a local base model and compatible CUDA or Apple MPS hardware. Candidate weights are not promoted automatically.
 
 ## Evidence graph
 Android diagnostic ZIPs can be imported from the local inbox; the importer maps Working Range, Candle, Equity/fundamental reports, latest-per-symbol EOD/PE/large-watch/adaptive-low SQLite research, named bulk/block/promoter institutional disclosures, Forecast, Univest, outcomes, execution/protection and Fixed chronology, and strips order/GTT/account identifiers. Issuer resolution uses an exact unique symbol or company-name match against the official NSE symbol master. Publication, receipt, availability and decision times are distinct. Unknown and ambiguous events remain unresolved. News keyword sentiment is not truth. Institutional disclosures are not complete FII/DII flows; EOD valuation is not a full live financial-statement feed.
