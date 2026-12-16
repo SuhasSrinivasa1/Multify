@@ -68,6 +68,7 @@ private enum class LiteTone { POSITIVE, WARNING, NEGATIVE, INFO, NEUTRAL }
 @Composable
 fun FixedLiteApp(viewModel: TraderViewModel = hiltViewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val immediateFixed by viewModel.fixedImmediateDisplay.collectAsStateWithLifecycle()
     var page by rememberSaveable { mutableStateOf(LitePage.FIXED) }
     var confirmBuy by remember { mutableStateOf<String?>(null) }
     var confirmEnable by remember { mutableStateOf<String?>(null) }
@@ -168,7 +169,7 @@ fun FixedLiteApp(viewModel: TraderViewModel = hiltViewModel()) {
             pageState.SaveableStateProvider(page.name) { when (page) {
                 LitePage.RESEARCH -> ResearchHub { page=it }
                 LitePage.CANDLE_RESEARCH -> CandleResearchScreen(viewModel)
-                LitePage.FIXED -> LiteFixedScreen(state, viewModel::generateFixed) { confirmBuy = it }
+                LitePage.FIXED -> LiteFixedScreen(state, viewModel::generateFixed, immediateRows = immediateFixed) { confirmBuy = it }
                 LitePage.WORKING_RANGE -> LiteRangeScreen(state)
                 LitePage.MANUAL -> LiteManualScreen(state, viewModel)
                 LitePage.LARGE_CAP -> LargeCapResearchScreen(state,viewModel::refreshResearchView)
@@ -440,6 +441,7 @@ internal fun LiteFixedScreen(
     state: TraderUiState,
     onScan: () -> Unit,
     nowMs: Long = System.currentTimeMillis(),
+    immediateRows: List<com.multify.traderpro.engine.FixedImmediateDisplayPolicy.Row> = emptyList(),
     onBuy: (String) -> Unit
 ) {
     val dashboard = state.dashboard
@@ -471,6 +473,18 @@ internal fun LiteFixedScreen(
     val marketOpen = NseEquitySessionCalendar.isFixedScanWindow(
         Instant.ofEpochMilli(nowMs).atZone(ZoneId.of("Asia/Kolkata"))
     )
+    val immediateClock by produceState(nowMs, immediateRows) {
+        if (immediateRows.isNotEmpty()) while (true) {
+            value = System.currentTimeMillis()
+            kotlinx.coroutines.delay(1000L)
+        }
+    }
+    val immediateNow = Instant.ofEpochMilli(immediateClock).atZone(ZoneId.of("Asia/Kolkata"))
+    val visibleImmediate = com.multify.traderpro.engine.FixedImmediateDisplayPolicy.visible(
+        immediateRows, immediateNow.toLocalDate().toString(), immediateClock,
+        NseEquitySessionCalendar.isFixedScanWindow(immediateNow), state.settings.fixedScannerEnabled,
+        state.settings.brokerAuthenticated && !state.brokerReconnectRequired,
+        recommendations.map { it.symbol.uppercase(Locale.US) to it.generatedAtMs }.toSet())
     val discoveryLabel = when {
         !state.settings.fixedScannerEnabled -> "PAUSED"
         !marketOpen -> "MARKET CLOSED"
@@ -503,6 +517,21 @@ internal fun LiteFixedScreen(
             }
         }
 
+        }
+        if (visibleImmediate.isNotEmpty()) {
+            item(key = "fixed-immediate-title") {
+                SectionTitle("Live Fixed detections", "Shown immediately · no BUY permission until normal checks")
+            }
+            items(visibleImmediate, key = { "immediate-"+it.symbol+"-"+it.scanAtMs }) { row ->
+                LiteCard {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(row.symbol, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(String.format(Locale.US, "₹%.2f", row.price), fontWeight = FontWeight.Bold)
+                    }
+                    StatusPill(if (row.confirmed) "CONFIRMED · ORDER CHECKS PENDING" else "PRIMARY WATCH · CONFIRMATION PENDING", LiteTone.INFO)
+                    Text("Observed price · display-ready "+Instant.ofEpochMilli(row.readyAtMs).atZone(ZoneId.of("Asia/Kolkata")).toLocalTime().toString().take(8)+" IST", style = MaterialTheme.typography.labelSmall)
+                }
+            }
         }
         item(key = "fixed-recommendations-title") {
             SectionTitle("Buy opportunities", activeRecommendations.size.toString() + " available · " + recommendations.size + " published")

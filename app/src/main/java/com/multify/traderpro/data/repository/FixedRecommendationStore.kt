@@ -2,6 +2,9 @@ package com.multify.traderpro.data.repository
 
 import android.content.Context
 import com.google.gson.GsonBuilder
+import com.multify.traderpro.engine.FixedImmediateDisplayPolicy as Display
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import com.multify.traderpro.data.local.LongForecastEntity
 import com.multify.traderpro.data.network.ForecastDto
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -77,6 +80,8 @@ class FixedRecommendationStore @Inject constructor(
 ) {
     private val prefs = context.getSharedPreferences("fixed_recommendations_v75", Context.MODE_PRIVATE)
     private val gson = GsonBuilder().disableHtmlEscaping().create()
+    private val displayState = MutableStateFlow<List<Display.Row>>(emptyList())
+    internal val immediateDisplay = displayState.asStateFlow()
 
     @Synchronized
     internal fun archivedRecommendations(): List<FixedRecommendationRecord> = load().recommendations
@@ -138,6 +143,14 @@ class FixedRecommendationStore @Inject constructor(
             .toMutableList()
         rows += record
         save(state.copy(recommendations = retainDays(rows)))
+        // Only a genuinely new, persisted official record may replace the watch row.
+        if(state.recommendations.none{it.id==record.id} && record.status=="ACTIVE" &&
+            Display.eligible(record.qualityTier,true,record.executionEligible,record.entryPrice)) {
+            val at=System.currentTimeMillis()
+            val current=displayState.value.filter{it.day==record.recommendationDate && it.scanAtMs==record.generatedAtMs}
+            displayState.value=current.filterNot{it.symbol.equals(record.symbol,true)}+
+                Display.Row(record.recommendationDate,record.symbol,record.generatedAtMs,record.entryPrice,at,true)
+        }
     }
 
     @Synchronized
@@ -147,6 +160,12 @@ class FixedRecommendationStore @Inject constructor(
         val merged = (state.observations + rows)
             .distinctBy { "${it.recommendationDate}|${it.scanAtMs}|${it.symbol.uppercase(Locale.US)}" }
         save(state.copy(observations = retainObservationDays(merged)))
+        // A completed ranked observation is visible immediately, not a trade signal.
+        val newest=rows.maxOf{it.scanAtMs}
+        val at=System.currentTimeMillis()
+        displayState.value=rows.filter{it.scanAtMs==newest&&Display.eligible(it.qualityTier,it.publishEligible,it.executionEligible,it.observedPrice)}
+            .filterNot{row->state.recommendations.any{it.recommendationDate==row.recommendationDate&&it.symbol.equals(row.symbol,true)}}
+            .map{Display.Row(it.recommendationDate,it.symbol,it.scanAtMs,requireNotNull(it.observedPrice),at)}
     }
 
     @Synchronized
