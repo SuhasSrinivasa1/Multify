@@ -532,14 +532,15 @@ class TradingRepository @Inject constructor(
     private var lastPaidCandleSweep=0L
     private val paidCandleScanSeen=LinkedHashMap<String,Long>()
     @Volatile private var candleResearchHealth="Waiting for first valid market snapshot"
+    @Volatile private var candleNetworkHealth="5m fetch not attempted"
     // Independent market ranking, then intersect with available raw completed 15m data.
     // Fixed scores, quality tiers and recommendations are not selection inputs.
     // No 5m bars are fabricated from 15m history.
-    private fun evaluatePaidCandleResearch(at:Long,prices:Map<String,Double>,opens:Map<String,Double>,universe:Set<String>){
-        if(at<lastPaidCandleSweep)return
+    private fun evaluatePaidCandleResearch(at:Long,prices:Map<String,Double>,opens:Map<String,Double>,universe:Set<String>):Boolean{
+        if(at<lastPaidCandleSweep)return false
         lastPaidCandleSweep=at
         val now=System.currentTimeMillis()
-        if(marketCriticalTradeInFlight)return
+        if(marketCriticalTradeInFlight)return false
         val ranked=com.multify.traderpro.engine.IndependentRangeShadowPolicy.rank(prices,opens,universe)
         val inputs=ranked.asSequence().mapNotNull{candidate->
             val ref=fixedShadowReferences[candidate.symbol.uppercase(Locale.US)]?:return@mapNotNull null
@@ -551,6 +552,15 @@ class TradingRepository @Inject constructor(
             if(bars.size<10||com.multify.traderpro.engine.CandleResearchPolicy.sessionBars(bars,15,source).isEmpty())
                 return@mapNotNull null
             paidCandleScanSeen[candidate.symbol]=receipt.scanStartMs
+            val range=com.multify.traderpro.engine.IndependentRangeShadowPolicy.evaluateCompleted(
+                candidate.copy(price=ref.evaluation.features.ltp),bars,source)
+            auditLogger.logAsync("WORKING_RANGE_INDEPENDENT_SHADOW","PAID_15M_CANDIDATE_V10006",mapOf(
+                "symbol" to candidate.symbol,"sweep_at_ms" to at,"source_at_ms" to source,
+                "scan_at_ms" to receipt.scanStartMs,"open_move_pct" to candidate.movePct,
+                "price" to range.candidate.price,"bars" to range.bars,"state" to range.reason,
+                "reasons" to range.decision?.reasons,"vwap_extension_atr" to range.decision?.vwapExtensionAtr,
+                "near_qualifier" to (range.decision?.reasons?.size==1),"fixed_scores_used" to false,
+                "order_authority" to false,"extra_api_calls" to 0))
             CandleResearchStore.Input(candidate.symbol,15,bars,source,null,ref.evaluation.features.ltp,
                 source="CANDLE_INDEPENDENT_OPEN_MOVE_RANK_SHARED_15M")
         }.take(8).toList()
@@ -563,8 +573,9 @@ class TradingRepository @Inject constructor(
                 "independent_rank" to "POSITIVE_OPEN_MOVE","fixed_scores_used" to false,
                 "extra_api_calls" to 0,"research_only" to true))
         }else if(paidCandleScanSeen.isEmpty())candleResearchHealth="Waiting for current completed 15m histories"
+        return inputs.isNotEmpty()
     }
-    internal fun candleResearchStatus():String=candleResearchHealth
+    internal fun candleResearchStatus():String=candleResearchHealth+" · "+candleNetworkHealth
     internal fun candleResearchSnapshot() = candleResearchStore.snapshot().copy(
         cachedSymbols=candleHistoryCache.coveredSymbols(),universeSymbols=nseSymbols.symbols().distinct().size)
     internal fun drainCandleResearchAlerts() = candleResearchStore.drainAlerts(System.currentTimeMillis())
@@ -588,7 +599,7 @@ class TradingRepository @Inject constructor(
         // Local research never consumes an Alpha API permit. Run before network admission.
         val universe=nseSymbols.symbols().toSet()
         observeIndependentRangeShadow(market.updatedAtMs,market.previousLtps,market.sessionOpenLtps,universe)
-        evaluatePaidCandleResearch(market.updatedAtMs,market.previousLtps,market.sessionOpenLtps,universe)
+        val localEvaluated=evaluatePaidCandleResearch(market.updatedAtMs,market.previousLtps,market.sessionOpenLtps,universe)
         val api=GrowwApiUsageLedger.snapshot()
         val live=api.categories.first{it.category==GrowwApiUsageLedger.Category.LIVE_DATA}
         val historical=api.categories.first{it.category==GrowwApiUsageLedger.Category.HISTORICAL}
@@ -604,24 +615,24 @@ class TradingRepository @Inject constructor(
                 live.usedLastMinute,live.appPerMinuteLimit,historical.usedLastMinute,
                 historical.appPerMinuteLimit,brokerReady,latestBrokerCooldownUntilMs=latestCooldown,
                 lastObserved429AtMs=last429)){
-            candleResearchHealth="5m fetch deferred: scan / API headroom / protection; local 15m evaluated when available"
+            candleNetworkHealth="5m deferred: scan / API headroom / protection"
             auditLogger.logAsync("CANDLE_RESEARCH","INDEPENDENT_DISCOVERY_DEFERRED",mapOf(
                 "reason" to "FIXED_PRIORITY_OR_CAPACITY_OR_PROTECTION",
                 "candidate_source" to "FULL_NSE_LTP_ROTATION","fixed_recommendations_used" to false,
                 "live_used_last_minute" to live.usedLastMinute,
                 "historical_used_last_minute" to historical.usedLastMinute,
                 "fixed_due_in_ms" to millisUntilNextFixedScan(),"managed_holdings" to MarketDataPriorityAdmissionPolicy.hasManagedHoldings))
-            return false
+            return localEvaluated
         }
         val selection=candleMarketDiscoveryStore.select(today,market.previousLtps,
-            market.sessionOpenLtps,market.updatedAtMs,nseSymbols.symbols().toSet())?:return false
+            market.sessionOpenLtps,market.updatedAtMs,nseSymbols.symbols().toSet())?:return localEvaluated
         val candidate=selection.candidate
-        val token=ensureToken()?:return false
+        val token=ensureToken()?:return localEvaluated
         val pendingAfterAuth=pendingFixedSweepMutex.withLock{pendingFixedSweep?.completion?.isCompleted==false}
         if(fixedSweepPreparationActive||pendingAfterAuth||fixedApiPriorityRequested||marketCriticalTradeInFlight||
             MarketDataPriorityAdmissionPolicy.hasManagedHoldings||!marketDataAvailableForFixed()||
-            millisUntilNextFixedScan()<FixedShadowSamplingPolicy.MIN_FIXED_HEADROOM_MS)return false
-        if(!candleMarketDiscoveryStore.reserve(today,candidate.symbol,nowMs))return false
+            millisUntilNextFixedScan()<FixedShadowSamplingPolicy.MIN_FIXED_HEADROOM_MS)return localEvaluated
+        if(!candleMarketDiscoveryStore.reserve(today,candidate.symbol,nowMs))return localEvaluated
         val referenceAt=selection.sweepAtMs
         val referenceTime=ZonedDateTime.ofInstant(Instant.ofEpochMilli(referenceAt),INDIA)
         val cached=candleHistoryCache.read(candidate.symbol)
@@ -641,11 +652,12 @@ class TradingRepository @Inject constructor(
                 }
             }
             if(history==null){
+                candleNetworkHealth="5m history unavailable or timed out"
                 auditLogger.logAsync("CANDLE_RESEARCH","INDEPENDENT_HISTORY_UNAVAILABLE",mapOf(
                     "symbol" to candidate.symbol,"timeout_ms" to timeout,"attempted" to attempted,
                     "daily_attempts" to candleMarketDiscoveryStore.dailyAttempts(today),
                     "extra_historical_requests" to if(attempted)1 else 0,"fixed_inputs_used" to false))
-                return attempted
+                return attempted||localEvaluated
             }
             val fetched=history.candles.mapNotNull{x->
                 if(x.size<6)null else runCatching{
@@ -658,6 +670,7 @@ class TradingRepository @Inject constructor(
             val five=candleHistoryCache.merge(candidate.symbol,fetched,referenceAt)
             val fifteen=com.multify.traderpro.engine.CandleResearchPolicy.aggregate5mTo15m(five,referenceAt)
             if(five.size<30||fifteen.size<10){
+                candleNetworkHealth="5m history insufficient"
                 auditLogger.logAsync("CANDLE_RESEARCH","INDEPENDENT_HISTORY_INSUFFICIENT",mapOf(
                     "symbol" to candidate.symbol,"bars_5m" to five.size,"bars_15m" to fifteen.size,
                     "minimum_5m" to 30,"minimum_15m" to 10,"fixed_inputs_used" to false))
@@ -675,6 +688,7 @@ class TradingRepository @Inject constructor(
                     selection.marketBreadthPct,five,5,fixedOverlap)
             )
             candleResearchStore.evaluate(inputs,System.currentTimeMillis())
+            candleNetworkHealth="5m and aggregated 15m evaluated: "+candidate.symbol
             auditLogger.logAsync("CANDLE_RESEARCH","INDEPENDENT_FULL_UNIVERSE_SAMPLE",mapOf(
                 "symbol" to candidate.symbol,"source" to "CANDLE_FULL_NSE_LTP_ROTATION",
                 "pulse_pct" to candidate.pulsePct,"since_first_sweep_baseline_pct" to candidate.sinceBaselinePct,
@@ -699,7 +713,8 @@ class TradingRepository @Inject constructor(
                 "http_code" to (error as? HttpException)?.code(),
                 "extra_historical_requests" to if(attempted)1 else 0,
                 "same_sweep_retry" to false,"research_only" to true))
-            return attempted
+            candleNetworkHealth="5m request failed"
+            return attempted||localEvaluated
         }
     }
     /** One paced NSE history seed/refresh after hours. No live signal or order is generated. */
