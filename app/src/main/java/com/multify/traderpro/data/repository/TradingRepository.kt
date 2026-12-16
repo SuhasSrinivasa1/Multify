@@ -541,8 +541,8 @@ class TradingRepository @Inject constructor(
         lastPaidCandleSweep=at
         val now=System.currentTimeMillis()
         if(marketCriticalTradeInFlight)return false
-        val ranked=com.multify.traderpro.engine.IndependentRangeShadowPolicy.rank(prices,opens,universe)
-        val inputs=ranked.asSequence().mapNotNull{candidate->
+        val ranked=com.multify.traderpro.engine.CandleMarketDiscoveryPolicy.rank(prices,prices,opens,universe)
+        val inputs=ranked.candidates.asSequence().mapNotNull{candidate->
             val ref=fixedShadowReferences[candidate.symbol.uppercase(Locale.US)]?:return@mapNotNull null
             val receipt=fixedResearchQuoteReceipts[candidate.symbol.uppercase(Locale.US)]?:return@mapNotNull null
             val source=ref.quoteCapturedAtMs
@@ -553,16 +553,16 @@ class TradingRepository @Inject constructor(
                 return@mapNotNull null
             paidCandleScanSeen[candidate.symbol]=receipt.scanStartMs
             val range=com.multify.traderpro.engine.IndependentRangeShadowPolicy.evaluateCompleted(
-                candidate.copy(price=ref.evaluation.features.ltp),bars,source)
+                com.multify.traderpro.engine.IndependentRangeShadowPolicy.Candidate(candidate.symbol,ref.evaluation.features.ltp,candidate.sinceBaselinePct),bars,source)
             auditLogger.logAsync("WORKING_RANGE_INDEPENDENT_SHADOW","PAID_15M_CANDIDATE_V10006",mapOf(
                 "symbol" to candidate.symbol,"sweep_at_ms" to at,"source_at_ms" to source,
-                "scan_at_ms" to receipt.scanStartMs,"open_move_pct" to candidate.movePct,
+                "scan_at_ms" to receipt.scanStartMs,"open_move_pct" to candidate.sinceBaselinePct,
                 "price" to range.candidate.price,"bars" to range.bars,"state" to range.reason,
                 "reasons" to range.decision?.reasons,"vwap_extension_atr" to range.decision?.vwapExtensionAtr,
                 "near_qualifier" to (range.decision?.reasons?.size==1),"fixed_scores_used" to false,
                 "order_authority" to false,"extra_api_calls" to 0))
             CandleResearchStore.Input(candidate.symbol,15,bars,source,null,ref.evaluation.features.ltp,
-                source="CANDLE_INDEPENDENT_OPEN_MOVE_RANK_SHARED_15M")
+                marketBreadthPct=ranked.marketBreadthPct,source="CANDLE_INDEPENDENT_OPEN_MOVE_RANK_SHARED_15M")
         }.take(8).toList()
         while(paidCandleScanSeen.size>256)paidCandleScanSeen.remove(paidCandleScanSeen.keys.first())
         if(inputs.isNotEmpty()){
@@ -570,7 +570,7 @@ class TradingRepository @Inject constructor(
             candleResearchHealth="Evaluated "+inputs.size+" shared 15m histories; 5m requires separate data"
             auditLogger.logAsync("CANDLE_RESEARCH","PAID_15M_REUSE_V10006",mapOf(
                 "symbols" to inputs.map{it.symbol},"market_snapshot_at_ms" to at,
-                "independent_rank" to "POSITIVE_OPEN_MOVE","fixed_scores_used" to false,
+                "independent_rank" to "ABSOLUTE_OPEN_MOVE_BOTH_DIRECTIONS","fixed_scores_used" to false,
                 "extra_api_calls" to 0,"research_only" to true))
         }else if(paidCandleScanSeen.isEmpty())candleResearchHealth="Waiting for current completed 15m histories"
         return inputs.isNotEmpty()
@@ -582,9 +582,9 @@ class TradingRepository @Inject constructor(
 
     /**
      * Independent Candle discovery from the complete shared NSE LTP snapshot.
-     * Fixed recommendations/ranks/factor scores and Fixed shadow references are never inputs.
-     * Only the underlying market-data snapshot is shared; one bounded Alpha 5m history
-     * request supplies both 5m and locally aggregated completed 15m candle research.
+     * Fixed recommendations/ranks/factor scores never select candidates. Shared raw completed
+     * 15m bars are reused locally; one bounded Alpha 5m history request supplies additional
+     * 5m and locally aggregated completed 15m candle research when quota permits.
      */
     suspend fun runIndependentCandleResearchCycle():Boolean {
         val now=ZonedDateTime.now(INDIA)
