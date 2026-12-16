@@ -20,6 +20,7 @@ import kotlinx.coroutines.delay
     var filter by remember { mutableStateOf("All") }
     var catalog by remember { mutableStateOf(false) }
     var period by remember { mutableStateOf("All retained") }
+    var showHistory by remember { mutableStateOf(false) }
     LaunchedEffect(Unit){while(true){data=vm.candleResearchSnapshot();health=vm.candleResearchStatus();delay(15_000L)}}
     fun fmt(x:Double)=String.format(Locale.US,"%.2f",x)
     fun mins(x:Long)=String.format(Locale.US,"%.1f",x/60_000.0)
@@ -31,6 +32,7 @@ import kotlinx.coroutines.delay
             Text(health,style=MaterialTheme.typography.bodySmall)
             Text("Single Alpha · independently ranked shared 15m candles; 5m fetched only with spare capacity.",style=MaterialTheme.typography.labelSmall)
             DisclosureSection("Data and methodology",initiallyExpanded=false) {
+            Text("One directional watch per symbol per 60-minute research episode. Weak or conflicting evidence produces no watch. Direction votes use prior trend, VWAP, RSI, MACD and available companion trend. No additional API calls. The thresholds are unvalidated research heuristics.")
             Text("74 directional research rules. Full NSE LTP rotation selects candidates independently; one Alpha 5m history call per 12 minutes (maximum 8/day) feeds both 5m and locally aggregated completed 15m analysis.")
             Text("Underlying full-market LTP and already-paid completed 15m bars may be shared. Fixed recommendation, factor score and rank are not discovery inputs. Coverage is limited to available raw bars. Spread/order-book liquidity is not inferred from LTP. The remaining gap-heavy/low-frequency book patterns are deferred rather than falsely labelled as validated.")
             Text("Latest evaluation: "+(s?.evaluatedSymbols?:0)+" distinct symbols.")
@@ -48,16 +50,28 @@ import kotlinx.coroutines.delay
             TextButton(onClick={catalog=!catalog}){Text(if(catalog)"Hide pattern library" else "Show 74-rule pattern library")}
         }
         if(catalog)items(s?.catalog.orEmpty()){spec->Text(spec.bull+" / "+spec.bear)}
-        item{Text("Observed setups",style=MaterialTheme.typography.titleMedium)}
-        val rows=s?.rows.orEmpty().filter{filter=="All"||(filter=="Long"&&it.match.side==1)||(filter=="Short"&&it.match.side==-1)}.take(150)
-        if(rows.isEmpty())item{Text("No eligible completed-bar setups recorded yet. Missing data is not a signal.")}
+        item{
+            Text(if(showHistory)"Latest selected research episode per stock" else "Active single-direction watches",style=MaterialTheme.typography.titleMedium)
+            TextButton(onClick={showHistory=!showHistory}){Text(if(showHistory)"Show active watches" else "Show selected history")}
+            val traces=s?.directionTraces.orEmpty()
+            val latest=traces.takeLast(30)
+            if(latest.isNotEmpty())Text("Recent decisions: "+latest.groupingBy{it.reason}.eachCount().entries.joinToString(" · "){it.key.replace('_',' ')+": "+it.value},style=MaterialTheme.typography.labelSmall)
+            Text("Earlier two-sided records are retained for export, not mixed into current watches or results.",style=MaterialTheme.typography.labelSmall)
+        }
+        val selected=s?.rows.orEmpty().filter{it.match.logicVersion==com.multify.traderpro.engine.CandleOneSidePolicy.VERSION}
+            .sortedByDescending{it.detectedAtMs}.distinctBy{it.symbol.uppercase(Locale.US)}
+        val rows=selected.filter{(showHistory||it.status in setOf("WATCH_TRIGGER","TRIGGERED"))&&
+            (filter=="All"||(filter=="Long"&&it.match.side==1)||(filter=="Short"&&it.match.side==-1))}.take(150)
+        if(rows.isEmpty())item{Text("No eligible single-direction watch. Weak, missing or conflicting evidence is not a signal.")}
         items(rows,key={it.id}){row->
             val m=row.match
             Card(Modifier.fillMaxWidth()){Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
                 Text(row.symbol+" · "+(if(m.side==1)"LONG" else "SHORT")+" · "+row.minutes+"m",style=MaterialTheme.typography.titleMedium)
                 Text(m.pattern+" · "+row.status.replace('_',' ')+" · Research only")
+                row.directionScore?.let{Text("Directional evidence margin: "+it+" · heuristic, not probability",style=MaterialTheme.typography.labelSmall)}
                 DisclosureSection("Pattern evidence",initiallyExpanded=false) {
                 Text(m.patternFamily+" · "+m.logicVersion)
+                row.directionEvidence?.let{Text("Direction votes: "+it)}
                 m.historicalContext?.let{h->
                     Text("Complete prior sessions "+h.completeSessions+" · 5/10/20-session returns "+listOf(h.return5Pct,h.return10Pct,h.return20Pct).joinToString(" / "){it?.let{v->fmt(v)+"%"}?:"N/A"})
                     Text("RSI14 "+(h.rsi14?.let{fmt(it)}?:"N/A")+" · slope "+(h.rsiSlope?.let{fmt(it)}?:"N/A")+" · MACD histogram "+(h.macdHistogram?.let{fmt(it)}?:"N/A")+" · slope "+(h.macdHistogramSlope?.let{fmt(it)}?:"N/A"))
@@ -107,7 +121,7 @@ import kotlinx.coroutines.delay
                     " · 95% Wilson "+(total.winRateLower95Pct?.let{fmt(it)+"%"}?:"N/A")+
                     "–"+(total.winRateUpper95Pct?.let{fmt(it)+"%"}?:"N/A"))
                 Text("Target-first "+total.target+" / stop-first "+total.stop+" · pending "+total.pending)
-                Text("No entry "+total.noEntry+" · ambiguous "+total.ambiguous+" · censored "+total.censored)
+                Text("No entry / invalidated "+total.noEntry+" · ambiguous "+total.ambiguous+" · censored "+total.censored)
                 Text("Median MFE "+(total.medianMfePct?.let{fmt(it)+"%"}?:"N/A")+
                     " · median MAE "+(total.medianMaePct?.let{fmt(it)+"%"}?:"N/A"))
                 Text("Winning returns +"+fmt(total.winningReturnSumPct)+" pp · losing returns "+fmt(total.losingReturnSumPct)+" pp")
