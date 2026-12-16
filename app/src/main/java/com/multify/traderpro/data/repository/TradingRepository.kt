@@ -12397,9 +12397,8 @@ class TradingRepository @Inject constructor(
         // An external/manual holding or GTT must never become app-owned exposure.
         // Once both snapshots were obtained, skip repeat *idle* polls even when
         // they contain somebody else's positions/GTTs. The per-BUY gateway independently
-        // forces fresh Alpha holdings/positions; app-owned rows or unresolved entries
-        // always retain the original fast SELL-monitor cadence. Active-GTT monitoring
-        // for app-owned protection remains on its separate non-idle path.
+        // forces fresh Alpha holdings/positions and a complete active-GTT list; app-owned
+        // rows or unresolved entries always retain the original fast SELL-monitor cadence.
         if (IdleBrokerPollingPolicy.maySkip(
             marketOpen = marketOpen,
             localOpenRows = if (noTrackedPositions) 0 else 1,
@@ -15906,6 +15905,27 @@ class TradingRepository @Inject constructor(
             managedDao.openPositions().none { it.symbol.equals(symbol, true) }) {
             "BUY blocked: $symbol already exists in Groww/app holdings; ownership must stay separate"
         }
+        // A fresh broker holdings check does not reveal standalone active GTTs.
+        // Force a complete Alpha active-GTT list before every BUY; if the list is
+        // incomplete/unavailable, activeGttsBySymbol throws and this order is not sent.
+        val activeGttsBeforeBuy = activeGttsBySymbol(token, force = true)
+        val activeGttSymbols = activeGttsBeforeBuy.filterValues { it.isNotEmpty() }.keys
+        val sameSymbolActiveGtts = activeGttsBeforeBuy[key].orEmpty()
+        if (com.multify.traderpro.engine.BuyGttConflictPolicy.hasActiveConflict(key, activeGttSymbols)) {
+            auditLogger.log("SAFETY", "BUY_BLOCKED_ACTIVE_GTT_CONFLICT", mapOf(
+                "symbol" to symbol,
+                "same_symbol_active_gtt_count" to sameSymbolActiveGtts.size,
+                "fresh_alpha_active_gtt_list" to true,
+                "broker_order_submitted" to false
+            ))
+            error("BUY blocked: active Groww GTT exists for $symbol; reconcile it before entry")
+        }
+        auditLogger.log("SAFETY", "BUY_ACTIVE_GTT_PREFLIGHT_CLEAR", mapOf(
+            "symbol" to symbol,
+            "same_symbol_active_gtt_count" to 0,
+            "fresh_alpha_active_gtt_list" to true,
+            "broker_order_submitted" to false
+        ))
         val allOwnedOpen = managedDao.openPositions().filter(::appOwned)
         val unprotected = allOwnedOpen.filterNot(::appPositionProtected)
         // If a manual MIS long exists, recheck its broker SELL SL-M before ANY
