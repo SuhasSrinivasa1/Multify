@@ -102,13 +102,28 @@ def build_graph(rows,master=None):
         if isinstance(row,dict):
             item=normalize_event(row.get("kind"),row.get("id") or row.get("source_id"),row.get("payload") or {},master)
             if item: nodes.append(item)
-    decisions=[x for x in nodes if x.get("decision_at_ms") is not None and x.get("kind") in ("fixed","working_range","candle","equity","swing","forecast","univest")]
+    decisions=[x for x in nodes if x.get("decision_at_ms") is not None and x.get("kind") in ("fixed","working_range","candle","equity","swing","forecast","univest","daily_top_five")]
     max_age={"news":7*86400_000,"factor":2*3600_000,"institutional":120*86400_000,"fundamental":400*86400_000,"equity":400*86400_000,"outcome":60*86400_000,"execution":14*86400_000,"protection":14*86400_000,"daily_top_five":30*86400_000}
-    edges=[]; seen=set()
+    edges=[]; seen=set(); by_symbol=defaultdict(list); by_isin=defaultdict(list)
+    for node in nodes:
+        if node.get("symbol"): by_symbol[str(node["symbol"]).upper()].append(node)
+        if node.get("isin"): by_isin[str(node["isin"]).upper()].append(node)
+    max_age={"news":7*86400_000,"factor":2*3600_000,"institutional":120*86400_000,
+        "fundamental":400*86400_000,"equity":400*86400_000,"outcome":60*86400_000,
+        "execution":14*86400_000,"protection":14*86400_000,"daily_top_five":30*86400_000}
     for decision in decisions:
-        if not decision.get("symbol"): continue
-        for event in nodes:
-            if event["evidence_id"]==decision["evidence_id"] or event.get("symbol")!=decision["symbol"]: continue
+        if not decision.get("symbol") and not decision.get("isin"): continue
+        candidates=[]; candidate_ids=set()
+        for event in (by_isin.get(str(decision.get("isin") or "").upper(),[]) if decision.get("isin") else [])+(
+            by_symbol.get(str(decision.get("symbol") or "").upper(),[]) if decision.get("symbol") else []):
+            if event["evidence_id"] not in candidate_ids:
+                candidates.append(event); candidate_ids.add(event["evidence_id"])
+        for event in candidates:
+            if event["evidence_id"]==decision["evidence_id"]: continue
+            if decision.get("isin") and event.get("isin") and str(decision["isin"]).upper()!=str(event["isin"]).upper(): continue
+            if decision.get("symbol") and event.get("symbol") and str(decision["symbol"]).upper()!=str(event["symbol"]).upper(): continue
+            if not (decision.get("isin") and event.get("isin") and str(decision["isin"]).upper()==str(event["isin"]).upper()) and not (
+                decision.get("symbol") and event.get("symbol") and str(decision["symbol"]).upper()==str(event["symbol"]).upper()): continue
             anchor=event.get("available_at_ms") or event.get("published_at_ms")
             if anchor is not None and abs(anchor-decision["decision_at_ms"])>max_age.get(event["kind"],7*86400_000): continue
             rel=relation(event,decision["decision_at_ms"]); key=(decision["evidence_id"],event["evidence_id"],rel)
@@ -116,13 +131,15 @@ def build_graph(rows,master=None):
             seen.add(key)
             edges.append({"edge_id":sha({"decision":key[0],"evidence":key[1],"relation":rel}),
                 "recommendation_id":decision["source_id"],"recommendation_strategy":decision["strategy"],
-                "evidence_id":event["evidence_id"],"evidence_kind":event["kind"],"symbol":decision["symbol"],
+                "evidence_id":event["evidence_id"],"evidence_kind":event["kind"],"symbol":decision.get("symbol") or event.get("symbol"),
                 "isin":decision.get("isin") or event.get("isin"),"relation":rel,
                 "point_in_time_eligible":rel=="AVAILABLE_BEFORE_DECISION","published_at_ms":event.get("published_at_ms"),
                 "received_at_ms":event.get("received_at_ms"),"available_at_ms":event.get("available_at_ms"),
                 "decision_at_ms":decision["decision_at_ms"],"sentiment":event.get("sentiment","UNKNOWN"),
                 "source":event.get("source"),"source_verified":event.get("source_verified",False),
                 "source_hash":event.get("source_hash"),"sample_n":event.get("sample_n")})
+            if len(edges)>=50000: break
+        if len(edges)>=50000: break
     counts=Counter(x["kind"] for x in nodes); resolved=sum(1 for x in nodes if x["kind"]=="news" and x.get("symbol"))
     unresolved=sum(1 for x in nodes if x["kind"]=="news" and not x.get("symbol")); rel_counts=Counter(x["relation"] for x in edges)
     return {"schema":"phayra-evidence-graph-v1","status":"DESCRIPTIVE_POINT_IN_TIME_LINKS",

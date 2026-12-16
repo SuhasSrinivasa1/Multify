@@ -5,7 +5,7 @@ Parent: v10.0.9 consolidated, fb9a2e1df16212ecb72f1e9f276f71f76554cf0a. This is 
 
 ## Implemented
 - Point-in-time content-addressed evidence graph for Fixed, Working Range, Candle, news, institutional, equity/fundamental, swing, Forecast, Univest, outcome, execution and protection event families.
-- Android diagnostic ZIP ingestion for Working Range recommendations, Candle research, Equity/fundamental reports, Forecast, Univest, outcome chronology, Fixed progression, 5m shadows, daily shadow review and decision-evidence events. Sensitive order/GTT/account identifiers are stripped.
+- Android diagnostic ZIP ingestion for Working Range recommendations, Candle research, Equity/fundamental reports, latest-per-symbol EOD/PE/large-watch/adaptive-low SQLite records, named institutional bulk/block/promoter disclosures, Forecast, Univest, outcome chronology, Fixed progression, 5m shadows, daily shadow review and decision-evidence events. Sensitive order/GTT/account identifiers are stripped.
 - Exact NSE symbol-master issuer matching; ambiguous and missing matches stay UNKNOWN.
 - Separate published, received, available and decision timestamps; after-receipt and post-decision evidence cannot become pre-decision evidence.
 - NSE announcements, NSE financial-results and BSE announcement feed polling, with bounded downloads and source/status records.

@@ -9,10 +9,10 @@ import consolidated as core
 import learning
 import workstation
 import credentials
-import evidence, data_sources, benchmark, engineering, fine_tune
+import evidence, data_sources, benchmark, engineering, fine_tune, research_archive
 from urllib.parse import urlsplit, parse_qs
 
-VERSION='2026.12.16-intelligence.2'
+VERSION='2026.12.16-intelligence.3'
 RSS='https://archives.nseindia.com/content/RSS/Online_announcements.xml'
 SECTIONS=('Fixed','Working Range','Candle','Equity','News','Institutional','Forecast','Univest','API')
 CATEGORIES=('earnings','contract','governance','regulatory','capital','management','other')
@@ -132,6 +132,7 @@ def ingest(home,path):
                     payload['decisionAtMs']=row.get('at_ms') or row.get('atMs')
                 identity=version+':decision_evidence:'+sha({'category':category_name,'event':event_name,'at_ms':row.get('at_ms'),'payload':payload})
                 if len(canon(payload))<=128*1024: add(c,kind,identity,payload)
+        research_archive.ingest(z,version,lambda kind,identity,payload:add(c,kind,identity,payload))
         c.execute('INSERT INTO imports VALUES(?)',(key,))
 def records(home,kind):
     with connect(home) as c: rows=c.execute('SELECT id,revision,payload FROM events WHERE kind=? ORDER BY id,revision',(kind,)).fetchall()

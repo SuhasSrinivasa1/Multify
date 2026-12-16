@@ -23,6 +23,12 @@ class EvidenceTests(unittest.TestCase):
         self.assertIn("AVAILABLE_BEFORE_DECISION",relations); self.assertIn("PUBLISHED_AFTER_DECISION",relations)
         self.assertIn("PUBLISHED_BUT_NOT_RECEIVED_AT_DECISION",relations)
         self.assertEqual(sum(x["point_in_time_eligible"] for x in graph["edges"]),1)
+    def test_isin_mismatch_blocks_false_symbol_join(self):
+        rows=[{"kind":"fixed","id":"F1","payload":{"symbol":"ABC","isin":"INE000001","generatedAtMs":1000}},
+              {"kind":"news","id":"N1","payload":{"symbol":"ABC","isin":"INE000002","publishedAtMs":900,"firstSeenAtMs":950}}]
+        self.assertEqual(evidence.build_graph(rows)["edge_count"],0)
+        rows[1]["payload"].pop("isin")
+        self.assertEqual(evidence.build_graph(rows)["edge_count"],1)
     def test_external_import_deduplicates_by_hash(self):
         with tempfile.TemporaryDirectory() as d:
             home=Path(d); folder=home/"evidence-inbox"; folder.mkdir()
