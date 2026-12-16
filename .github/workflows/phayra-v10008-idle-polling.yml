@@ -109,7 +109,7 @@ jobs:
           printf '%s\n' 'Separate side-by-side TEST package. Keep AutoBuy OFF. Do not run two authenticated trading-engine packages at the same time. Verify current Groww positions and protective GTTs before changing installed packages. The only runtime change is the 120-second idle read-only external inventory/GTT recheck when no app-owned/unresolved CNC rows, pending entries or critical trades exist. App-owned holding protection and per-BUY forced-fresh Alpha holdings/positions checks are unchanged. This TEST does not add a per-BUY active-GTT-list preflight; review that separately before enabling AutoBuy. Fixed scoring, 15m inputs, confirmation, targets, SELL and trailing rules remain frozen. This is not a profitability improvement or production-approved release. Device and broker acceptance remain open.' > build/daily-delivery/INSTALLATION-WARNING.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: Phayra-v10.0.7-One-Side-Candle-TEST
+          name: Phayra-v10.0.8-Idle-Portfolio-Polling-TEST
           path: build/daily-delivery/
           if-no-files-found: error
           retention-days: 14
