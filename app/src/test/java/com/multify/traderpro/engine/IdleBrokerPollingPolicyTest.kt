@@ -25,9 +25,13 @@ class IdleBrokerPollingPolicyTest {
         assertFalse(skip(gttMs = 1000, nowMs = 181_000))
     }
 
-    @Test fun nonemptyExternalInventoryKeepsOriginalFortyFiveSecondHeartbeat() {
-        assertTrue(skip(nowMs = 45_999, intervalMs = 45_000))
-        assertFalse(skip(nowMs = 46_000, intervalMs = 45_000))
+    @Test fun nonemptyExternalInventoryUsesTwoMinuteIdleHeartbeatOnly() {
+        assertTrue(skip(nowMs = 45_999, intervalMs = 120_000))
+        assertTrue(skip(nowMs = 120_999, intervalMs = 120_000))
+        assertFalse(skip(nowMs = 121_000, intervalMs = 120_000))
+        assertFalse(skip(positions = 1, nowMs = 45_999, intervalMs = 120_000))
+        assertFalse(skip(pending = true, nowMs = 45_999, intervalMs = 120_000))
+        assertFalse(skip(inFlight = true, nowMs = 45_999, intervalMs = 120_000))
     }
 
     @Test fun tenMinuteAfterHoursHeartbeatAppliesOnlyToVerifiedEmptyIdlePortfolio() {
