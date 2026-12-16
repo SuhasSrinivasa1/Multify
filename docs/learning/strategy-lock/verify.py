@@ -160,6 +160,10 @@ FIXED_DISPLAY_APPROVED = set(["app/build.gradle.kts","app/src/main/java/com/mult
 FIXED_TIMING_SHADOW_REVISION = "b399a1b0e6c3a42aa438c90ff158eeaa5892db76"
 FIXED_TIMING_SHADOW_APPROVED = set(["app/build.gradle.kts","app/src/main/java/com/multify/traderpro/engine/FixedTimingShadowPolicy.kt","app/src/main/java/com/multify/traderpro/data/repository/TradingRepository.kt","app/src/main/java/com/multify/traderpro/service/TradingEngineService.kt"])
 
+# Owner-approved single Alpha research scheduling and Range presentation.
+ALPHA_ONLY_RESEARCH_REVISION = "275439b47ea5161db8b66927d447ea633e0f317e"
+ALPHA_ONLY_RESEARCH_APPROVED = set(["app/build.gradle.kts","app/src/main/java/com/multify/traderpro/data/logging/WorkingRangeRecommendationStore.kt","app/src/main/java/com/multify/traderpro/data/repository/TradingRepository.kt","app/src/main/java/com/multify/traderpro/engine/IndependentRangeShadowPolicy.kt","app/src/main/java/com/multify/traderpro/engine/RangeTimingResearchPolicy.kt","app/src/main/java/com/multify/traderpro/service/TradingEngineService.kt","app/src/main/java/com/multify/traderpro/ui/screens/CandleResearchScreen.kt","app/src/main/java/com/multify/traderpro/ui/screens/FixedLiteApp.kt","app/src/main/java/com/multify/traderpro/ui/screens/TraderViewModel.kt"])
+
 def main():
     m = json.loads(MANIFEST.read_text(encoding="utf-8"))
     if (m["schema"] != "phayra-strategy-source-lock-v1" or
@@ -224,7 +228,10 @@ def main():
     fixed_timing_shadow = tree(FIXED_TIMING_SHADOW_REVISION)
     if {p for p, _ in differences(fixed_display, fixed_timing_shadow)} != FIXED_TIMING_SHADOW_APPROVED:
         raise SystemExit("STRATEGY_LOCK_FAIL: timing shadow exceeds reviewed paths")
-    delta = differences(fixed_timing_shadow, tree("HEAD"))
+    alpha_only_research = tree(ALPHA_ONLY_RESEARCH_REVISION)
+    if {p for p, _ in differences(fixed_timing_shadow, alpha_only_research)} != ALPHA_ONLY_RESEARCH_APPROVED:
+        raise SystemExit("STRATEGY_LOCK_FAIL: Alpha-only research exceeds reviewed paths")
+    delta = differences(alpha_only_research, tree("HEAD"))
     dirty = {p.decode("utf-8") for p in git("diff", "--name-only", "-z", "HEAD").split(b"\0") if p}
     dirty |= {p.decode("utf-8") for p in git("ls-files", "--others", "--exclude-standard", "-z").split(b"\0") if p}
     delta.extend((p, "WORKTREE") for p in sorted(dirty) if in_scope(p))
@@ -232,7 +239,7 @@ def main():
         for path, reason in delta:
             print(reason, path, file=sys.stderr)
         raise SystemExit("STRATEGY_LOCK_FAIL: explicit owner approval and a new reviewed source lock required")
-    print("STRATEGY_LOCK_PASS:", len(fixed_timing_shadow), "files match approved timing shadow overlay", FIXED_TIMING_SHADOW_REVISION, "immediate display overlay", FIXED_DISPLAY_REVISION, "portfolio v2 overlay", PORTFOLIO_V2_REVISION, "morning auth overlay", MORNING_AUTH_REVISION, "research continuity overlay", RESEARCH_CONTINUITY_REVISION, "clarity overlay", CLARITY_REVISION, "manual trade delivery", MANUAL_TRADE_DELIVERY_REVISION, "manual MIS target overlay", MANUAL_MIS_TARGET_REVISION, "portfolio display overlay", PORTFOLIO_DISPLAY_REVISION, "history overlay", CANDLE_HISTORY_REVISION, "independence overlay", CANDLE_INDEPENDENCE_REVISION, "reliability overlay", RELIABILITY_TEST_REVISION, "evidence overlay", EVIDENCE_TEST_REVISION, "swing overlay", SWING_ALERT_TEST_REVISION, "candle/news overlay", CANDLE_NEWS_REVISION, "candle overlay", CANDLE_TEST_REVISION, "performance overlay", PERFORMANCE_TEST_REVISION, "previous overlay", REVISION, "original baseline", BASELINE)
+    print("STRATEGY_LOCK_PASS:", len(alpha_only_research), "files match approved Alpha-only research overlay", ALPHA_ONLY_RESEARCH_REVISION, "timing shadow overlay", FIXED_TIMING_SHADOW_REVISION, "immediate display overlay", FIXED_DISPLAY_REVISION, "portfolio v2 overlay", PORTFOLIO_V2_REVISION, "morning auth overlay", MORNING_AUTH_REVISION, "research continuity overlay", RESEARCH_CONTINUITY_REVISION, "clarity overlay", CLARITY_REVISION, "manual trade delivery", MANUAL_TRADE_DELIVERY_REVISION, "manual MIS target overlay", MANUAL_MIS_TARGET_REVISION, "portfolio display overlay", PORTFOLIO_DISPLAY_REVISION, "history overlay", CANDLE_HISTORY_REVISION, "independence overlay", CANDLE_INDEPENDENCE_REVISION, "reliability overlay", RELIABILITY_TEST_REVISION, "evidence overlay", EVIDENCE_TEST_REVISION, "swing overlay", SWING_ALERT_TEST_REVISION, "candle/news overlay", CANDLE_NEWS_REVISION, "candle overlay", CANDLE_TEST_REVISION, "performance overlay", PERFORMANCE_TEST_REVISION, "previous overlay", REVISION, "original baseline", BASELINE)
 
 if __name__ == "__main__":
     main()
