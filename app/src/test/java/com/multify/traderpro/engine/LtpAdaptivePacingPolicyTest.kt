@@ -20,4 +20,14 @@ class LtpAdaptivePacingPolicyTest {
         assertEquals(8000L, LtpAdaptivePacingPolicy.on429(
             LtpAdaptivePacingPolicy.State(5000L,1000L),10000L).gapMs)
     }
+    @Test fun elevatedGapRecoversOnlyAfterTwentySuccessfulResponsesAndCleanWindow() {
+        val slowed=LtpAdaptivePacingPolicy.on429(LtpAdaptivePacingPolicy.State(4000L,1L),1000L)
+        var state=slowed
+        repeat(19){state=LtpAdaptivePacingPolicy.onSuccess(state,121001L+it)}
+        assertEquals(8000L,state.gapMs)
+        state=LtpAdaptivePacingPolicy.onSuccess(state,121020L)
+        assertEquals(7500L,state.gapMs)
+        assertEquals(0,state.cleanResponses)
+        assertEquals(8000L,LtpAdaptivePacingPolicy.on429(state,121021L).gapMs)
+    }
 }
