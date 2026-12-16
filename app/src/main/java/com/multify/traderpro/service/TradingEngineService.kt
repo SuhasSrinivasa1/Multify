@@ -62,6 +62,7 @@ class TradingEngineService : Service() {
     private var positionMonitorJob: Job? = null
     private var fixedScanJob: Job? = null
     private var candleResearchJob: Job? = null
+    private val candleWorkerStartGate=com.multify.traderpro.engine.FixedSingleWorkerStartGate()
     // V902_PREFETCH_FIELD_BEGIN
     private var fixedEarlyPrefetchObserverJob: Job? = null
     // V902_PREFETCH_FIELD_END
@@ -793,8 +794,8 @@ class TradingEngineService : Service() {
      * then owns its own universe rotation, sampling budget, candle features and learning journal.
      */
     private fun startCandleResearchWorker() {
-        if(candleResearchJob?.isActive==true)return
-        candleResearchJob=scope.launch(Dispatchers.IO.limitedParallelism(1)) {
+        val launched=candleWorkerStartGate.startIfAbsent {
+        scope.launch(Dispatchers.IO.limitedParallelism(1),start=kotlinx.coroutines.CoroutineStart.LAZY) {
             auditLogger.logAsync("CANDLE_RESEARCH","INDEPENDENT_WORKER_STARTED",mapOf(
                 "candidate_source" to "FULL_NSE_LTP_ROTATION",
                 "fixed_recommendation_input" to false,"fixed_shadow_reference_input" to false,
@@ -815,6 +816,8 @@ class TradingEngineService : Service() {
                 delay(15_000L)
             }
         }
+        }
+        if(launched!=null)candleResearchJob=launched
     }
 
     private fun startFixedScanWorker() {
