@@ -28,3 +28,4 @@ FIXED_PUBLICATION_V9083,OutcomeEvidence,actual_publication_and_matched_horizon,1
 CANDLE_NET_V9083,CandleResearch,cost_adjusted_win_loss_and_censor,1,18,0,0,0,18,,0.30,SHADOW_ONLY,zero resolved; no rate,existing 15m and sampled 5m only
 RANGE_TIMING_V10006,WorkingRange,first_qualification_display_and_combined_warning,0,0,0,0,0,0,,0.30,SHADOW_ONLY,no execution change,Matched episode outcomes pending
 ALPHA_LOCAL_RESEARCH_V10006,CandleResearch,local_completed_bar_reuse_before_network_admission,0,0,0,0,0,0,,0.30,SHADOW_ONLY,verify local throughput and no extra wire calls,Single Alpha baseline partial review only
+CANDLE_ONE_SIDE_V10007,CandleResearch,symbol_episode_single_direction_arbitration,0,0,0,0,0,0,,0.30,SHADOW_ONLY,one-sided research display and accounting only,No matched live outcomes; preserve legacy rows and compare paired raw observations

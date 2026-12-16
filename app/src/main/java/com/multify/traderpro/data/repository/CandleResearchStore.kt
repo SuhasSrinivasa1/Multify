@@ -5,6 +5,8 @@ import android.util.AtomicFile
 import com.google.gson.Gson
 import com.multify.traderpro.engine.CandleResearchPolicy as P
 import com.multify.traderpro.engine.FixedCandle
+import com.multify.traderpro.engine.CandleOneSidePolicy as OneSide
+import java.util.Locale
 import java.io.File
 import java.time.Instant
 import kotlin.math.sqrt
@@ -17,7 +19,8 @@ internal class CandleResearchStore(context:Context){
         val enteredAtMs:Long?=null,val lastBarAtMs:Long=0L,val exitPrice:Double?=null,
         val netPct:Double?=null,val mfePct:Double?=null,val maePct:Double?=null,
         val timeToEntryMs:Long?=null,val timeToExitMs:Long?=null,
-        val barsToEntry:Int?=null,val barsToExit:Int?=null
+        val barsToEntry:Int?=null,val barsToExit:Int?=null,
+        val directionScore:Int?=null,val directionEvidence:String?=null
     )
     data class Stat(
         val pattern:String,val minutes:Int,val events:Int,val target:Int,val stop:Int,
@@ -37,15 +40,18 @@ internal class CandleResearchStore(context:Context){
         val winRateLower95Pct:Double?,val winRateUpper95Pct:Double?,
         val evidenceState:String
     )
+    data class DirectionTrace(val symbol:String,val asOf:Long,val reason:String,val evidence:String)
     data class Snapshot(
         val rows:List<Row>,val stats:List<Stat>,val evaluatedSymbols:Int,
         val lastEvaluatedAtMs:Long,val catalog:List<P.Spec>,val todayStats:List<Stat>,
         val weekStats:List<Stat>,val overall:Stat,val todayOverall:Stat,val weekOverall:Stat,
         val contextStats:List<ContextStat> = emptyList(),val independentSignalCount:Int=0,
         val fixedOverlapCount:Int=0,val fixedOverlapRatePct:Double?=null,
-        val fixedDirectionalAgreementPct:Double?=null,val cachedSymbols:Int=0,val universeSymbols:Int=0
+        val fixedDirectionalAgreementPct:Double?=null,val cachedSymbols:Int=0,val universeSymbols:Int=0,
+        val directionTraces:List<DirectionTrace> = emptyList()
     )
-    private data class State(val rows:List<Row> = emptyList(),val evaluatedSymbols:Int=0,val lastEvaluatedAtMs:Long=0L)
+    private data class State(val rows:List<Row> = emptyList(),val evaluatedSymbols:Int=0,val lastEvaluatedAtMs:Long=0L,
+        val directionTraces:List<DirectionTrace> = emptyList())
     private val file=AtomicFile(File(context.filesDir,"candle_research_v1.json"))
     private val gson=Gson()
     private var state:State?=null
@@ -69,7 +75,7 @@ internal class CandleResearchStore(context:Context){
     }
     private fun load():State=state?:runCatching{
         gson.fromJson(file.readFully().toString(Charsets.UTF_8),State::class.java)
-    }.getOrNull()?.let{it.copy(rows=it.rows.orEmpty().map(::normalizeRow))}?.also{state=it}
+    }.getOrNull()?.let{it.copy(rows=it.rows.orEmpty().map(::normalizeRow),directionTraces=it.directionTraces.orEmpty())}?.also{state=it}
         ?:State().also{state=it}
     private fun save(s:State){
         val out=file.startWrite()
@@ -94,8 +100,10 @@ internal class CandleResearchStore(context:Context){
         val prior=load()
         val rows=prior.rows.associateBy{it.id}.toMutableMap()
         val fresh=mutableListOf<Row>()
+        val candidates=linkedMapOf<String,MutableList<OneSide.Candidate>>()
+        val traces=prior.directionTraces.orEmpty().toMutableList()
         for(input in inputs){
-            val symbol=input.symbol
+            val symbol=input.symbol.uppercase(Locale.US)
             val minutes=input.minutes
             val asOf=input.asOf
             val step=minutes*60_000L
@@ -118,7 +126,10 @@ internal class CandleResearchStore(context:Context){
                     val target=if(m.side==1)bar.high>=m.target else bar.low<=m.target
                     r=r.copy(lastBarAtMs=bar.ts)
                     if(r.enteredAtMs==null){
-                        if(!trigger)continue
+                        if(!trigger){
+                            if(stop && m.logicVersion==OneSide.VERSION){r=r.copy(status="INVALIDATED_BEFORE_TRIGGER");break}
+                            continue
+                        }
                         val gap=m.side*(bar.open-m.entry)>0
                         if(gap||stop||target){r=r.copy(status="AMBIGUOUS_ENTRY");break}
                         r=r.copy(status="TRIGGERED",enteredAtMs=bar.ts,
@@ -151,18 +162,43 @@ internal class CandleResearchStore(context:Context){
             if(!detectNew||now-asOf !in 0..120_000L)continue
             val matches=P.detect(input.bars,minutes,asOf,input.atr,input.ltp,
                 input.marketBreadthPct,input.companionBars,input.companionMinutes)
+            val list=candidates.getOrPut(symbol){mutableListOf()}
             for(m in matches){
                 val enriched=m.copy(discoverySource=input.source,fixedOverlap=input.fixedOverlap,
                     fixedDirectionalAgreement=input.fixedOverlap&&m.side==1)
-                val id=symbol+"|"+minutes+"|"+enriched.barAtMs+"|"+enriched.pattern
-                if(id in rows)continue
-                val row=Row(id,symbol,minutes,now,enriched,referenceAtMs=asOf)
-                rows[id]=row;fresh+=row
+                list+=OneSide.Candidate(enriched,minutes,asOf)
             }
         }
+        // All available timeframes in this evaluation compete before any new row is published.
+        // A persisted 60-minute symbol episode prevents flips and repeated alerts even after an early exit.
+        for((symbol,options) in candidates){
+            val decision=OneSide.select(options)
+            val winner=decision.chosen
+            val locked=rows.values.any{it.symbol.equals(symbol,true)&&it.match.logicVersion==OneSide.VERSION&&
+                OneSide.overlaps(it.detectedAtMs,now)}
+            val reason=if(locked)"EXISTING_EPISODE" else decision.reason
+            val evidence=decision.scores.joinToString(" | "){s->
+                val c=s.candidate
+                c.minutes.toString()+"m:"+c.match.pattern+":"+s.support+"/"+s.oppose+":"+s.evidence
+            }.take(6000)
+            // Deduplicate repeated scans of the same completed interval, including no-pattern observations.
+            val anchor=options.maxOfOrNull{it.match.barAtMs}?:inputs.filter{it.symbol.equals(symbol,true)&&it.minutes>0}
+                .maxOfOrNull{val step=it.minutes*60_000L;(it.asOf/step-1)*step}?:now
+            val trace=DirectionTrace(symbol,anchor,reason,evidence)
+            if(traces.none{it.symbol==trace.symbol&&it.asOf==trace.asOf&&it.reason==trace.reason&&it.evidence==trace.evidence})traces+=trace
+            if(locked||winner==null)continue
+            val c=winner.candidate
+            val enriched=c.match.copy(logicVersion=OneSide.VERSION)
+            val id=symbol+"|"+c.minutes+"|"+enriched.barAtMs+"|"+enriched.pattern
+            if(id in rows)continue
+            val row=Row(id,symbol,c.minutes,now,enriched,referenceAtMs=c.asOf,
+                directionScore=winner.margin,directionEvidence=winner.evidence)
+            rows[id]=row;fresh+=row
+        }
         val kept=rows.values.map{expire(it,now)}.sortedByDescending{it.detectedAtMs}.take(5000)
-        val next=if(inputs.isEmpty())prior.copy(rows=kept) else State(kept,inputs.map{it.symbol}.distinct().size,now)
-        if(next.rows!=prior.rows)save(next)else state=next
+        val retained=traces.takeLast(250)
+        val next=if(inputs.isEmpty())prior.copy(rows=kept) else State(kept,inputs.map{it.symbol}.distinct().size,now,retained)
+        if(next.rows!=prior.rows||next.directionTraces!=prior.directionTraces)save(next)else state=next
         fresh.forEach{pending[it.id]=it}
         while(pending.size>200)pending.remove(pending.keys.first())
     }
@@ -212,13 +248,20 @@ internal class CandleResearchStore(context:Context){
                         com.multify.traderpro.engine.CandleOutcomeAccountingPolicy.net(r.match.side,r.match.entry,price)?.let{net->kotlin.math.abs(net-r.netPct)<1e-6}
                     }==true)
             }.getOrDefault(false)
-            if(valid&&r.id !in rows){rows[r.id]=r;added++}
+            val conflicts=r.match.logicVersion==OneSide.VERSION&&rows.values.any{
+                it.match.logicVersion==OneSide.VERSION&&it.symbol.equals(r.symbol,true)&&OneSide.overlaps(it.detectedAtMs,r.detectedAtMs)}
+            if(valid&&!conflicts&&r.id !in rows){rows[r.id]=r;added++}
         }
-        if(added>0)save(prior.copy(rows=rows.values.sortedByDescending{it.detectedAtMs}.take(5000)))
+        val traces=(prior.directionTraces.orEmpty()+parsed.directionTraces.orEmpty().takeLast(250).filter{
+            runCatching{it.symbol.matches(Regex("[A-Z0-9&._-]{1,32}"))&&it.asOf>0&&it.evidence.length<=6000&&it.reason.length<=80}.getOrDefault(false)
+        }).distinct().takeLast(250)
+        if(added>0||traces!=prior.directionTraces)save(prior.copy(rows=rows.values.sortedByDescending{it.detectedAtMs}.take(5000),directionTraces=traces))
         return added
     }
     @Synchronized fun drainAlerts(now:Long):List<Row>{
-        val result=pending.values.filter{now-it.detectedAtMs in 0..120_000L}
+        val current=load().rows.associateBy{it.id}
+        val result=pending.values.mapNotNull{current[it.id]}.filter{it.match.logicVersion==OneSide.VERSION&&
+            it.status=="WATCH_TRIGGER"&&now-it.detectedAtMs in 0..120_000L}.distinctBy{it.symbol}
         pending.clear()
         return result
     }
@@ -236,7 +279,7 @@ internal class CandleResearchStore(context:Context){
             val sessions=closedRows.map{day(it)}.distinct().size
             return Stat(pattern,minutes,v.size,v.count{it.status=="TARGET_FIRST"},v.count{it.status=="STOP_FIRST"},
                 v.size-closed.size,closed.takeIf{it.isNotEmpty()}?.average(),sessions,
-                wins,losses,closed.count{it==0.0},v.count{it.status=="NO_ENTRY_OBSERVED"},
+                wins,losses,closed.count{it==0.0},v.count{it.status in setOf("NO_ENTRY_OBSERVED","INVALIDATED_BEFORE_TRIGGER")},
                 v.count{it.status.startsWith("AMBIGUOUS")},v.count{it.status.startsWith("CENSORED")},
                 v.count{it.status in setOf("WATCH_TRIGGER","TRIGGERED")},closed.filter{it>0}.sum(),
                 closed.filter{it<0}.sum(),if(closed.isEmpty())null else wins*100.0/closed.size,
@@ -249,7 +292,7 @@ internal class CandleResearchStore(context:Context){
             .map{(key,v)->stat(key.first,key.second,v)}.sortedByDescending{it.events}
         val today=java.time.LocalDate.now(P.india)
         val weekStart=today.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))
-        val currentRows=s.rows.filter{it.match.logicVersion==P.VERSION}
+        val currentRows=s.rows.filter{it.match.logicVersion==OneSide.VERSION}
         val todayRows=currentRows.filter{day(it)==today};val weekRows=currentRows.filter{day(it) in weekStart..today}
         val contextStats=currentRows.groupBy{listOf(it.match.pattern,it.minutes.toString(),it.match.trendRegime,
             it.match.marketRegime,volumeBucket(it)).joinToString("|")}.map{(key,v)->
@@ -269,6 +312,7 @@ internal class CandleResearchStore(context:Context){
             stats(todayRows),stats(weekRows),stat("All",0,currentRows),stat("Today",0,todayRows),
             stat("Week",0,weekRows),contextStats,independent.size,overlap,
             independent.takeIf{it.isNotEmpty()}?.let{overlap*100.0/it.size},
-            independent.filter{it.match.fixedOverlap}.takeIf{it.isNotEmpty()}?.let{agree*100.0/it.size})
+            independent.filter{it.match.fixedOverlap}.takeIf{it.isNotEmpty()}?.let{agree*100.0/it.size},
+            directionTraces=s.directionTraces.orEmpty())
     }
 }
