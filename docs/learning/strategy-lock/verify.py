@@ -168,7 +168,7 @@ ALPHA_ONLY_RESEARCH_APPROVED = set(["app/build.gradle.kts","app/src/main/java/co
 CANDLE_ONE_SIDE_REVISION = "231dc87503fd6ce0bf92b9d43449b42c8b696223"
 CANDLE_ONE_SIDE_APPROVED = set(["app/build.gradle.kts","app/src/main/java/com/multify/traderpro/data/repository/CandleResearchStore.kt","app/src/main/java/com/multify/traderpro/engine/CandleOneSidePolicy.kt","app/src/main/java/com/multify/traderpro/service/TradingEngineService.kt","app/src/main/java/com/multify/traderpro/ui/screens/CandleResearchScreen.kt"])
 
-# Owner-authorized v10.0.8 idle external inventory polling and truthful telemetry TEST.
+# Owner-authorized v10.0.8 idle inventory polling, truthful telemetry and fail-closed BUY GTT preflight TEST.
 IDLE_POLLING_REVISION = "8e5915f4b22347f9c16efb050c079add233bc2b7"
 IDLE_POLLING_APPROVED = set([
     "app/build.gradle.kts",
@@ -257,7 +257,7 @@ def main():
         for path, reason in delta:
             print(reason, path, file=sys.stderr)
         raise SystemExit("STRATEGY_LOCK_FAIL: explicit owner approval and a new reviewed source lock required")
-    print("STRATEGY_LOCK_PASS:", len(idle_polling), "files match approved v10.0.8 idle polling overlay", IDLE_POLLING_REVISION, "single-direction Candle overlay", CANDLE_ONE_SIDE_REVISION, "Alpha-only research overlay", ALPHA_ONLY_RESEARCH_REVISION, "timing shadow overlay", FIXED_TIMING_SHADOW_REVISION, "immediate display overlay", FIXED_DISPLAY_REVISION, "portfolio v2 overlay", PORTFOLIO_V2_REVISION, "morning auth overlay", MORNING_AUTH_REVISION, "research continuity overlay", RESEARCH_CONTINUITY_REVISION, "clarity overlay", CLARITY_REVISION, "manual trade delivery", MANUAL_TRADE_DELIVERY_REVISION, "manual MIS target overlay", MANUAL_MIS_TARGET_REVISION, "portfolio display overlay", PORTFOLIO_DISPLAY_REVISION, "history overlay", CANDLE_HISTORY_REVISION, "independence overlay", CANDLE_INDEPENDENCE_REVISION, "reliability overlay", RELIABILITY_TEST_REVISION, "evidence overlay", EVIDENCE_TEST_REVISION, "swing overlay", SWING_ALERT_TEST_REVISION, "candle/news overlay", CANDLE_NEWS_REVISION, "candle overlay", CANDLE_TEST_REVISION, "performance overlay", PERFORMANCE_TEST_REVISION, "previous overlay", REVISION, "original baseline", BASELINE)
+    print("STRATEGY_LOCK_PASS:", len(idle_polling), "files match approved v10.0.8 idle polling and BUY GTT safety overlay", IDLE_POLLING_REVISION, "single-direction Candle overlay", CANDLE_ONE_SIDE_REVISION, "Alpha-only research overlay", ALPHA_ONLY_RESEARCH_REVISION, "timing shadow overlay", FIXED_TIMING_SHADOW_REVISION, "immediate display overlay", FIXED_DISPLAY_REVISION, "portfolio v2 overlay", PORTFOLIO_V2_REVISION, "morning auth overlay", MORNING_AUTH_REVISION, "research continuity overlay", RESEARCH_CONTINUITY_REVISION, "clarity overlay", CLARITY_REVISION, "manual trade delivery", MANUAL_TRADE_DELIVERY_REVISION, "manual MIS target overlay", MANUAL_MIS_TARGET_REVISION, "portfolio display overlay", PORTFOLIO_DISPLAY_REVISION, "history overlay", CANDLE_HISTORY_REVISION, "independence overlay", CANDLE_INDEPENDENCE_REVISION, "reliability overlay", RELIABILITY_TEST_REVISION, "evidence overlay", EVIDENCE_TEST_REVISION, "swing overlay", SWING_ALERT_TEST_REVISION, "candle/news overlay", CANDLE_NEWS_REVISION, "candle overlay", CANDLE_TEST_REVISION, "performance overlay", PERFORMANCE_TEST_REVISION, "previous overlay", REVISION, "original baseline", BASELINE)
 
 if __name__ == "__main__":
     main()
