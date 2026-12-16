@@ -58,6 +58,8 @@ class WorkingRangeRecommendationStore(context: Context) {
     )
     private val gson = Gson()
     private val lock = Any()
+    private val displayRows = kotlinx.coroutines.flow.MutableStateFlow<List<WorkingRangeRecommendationDto>>(emptyList())
+    internal val immediateRows: kotlinx.coroutines.flow.StateFlow<List<WorkingRangeRecommendationDto>> = displayRows
     private val droppedQueueItems = AtomicLong(0L)
     private val failedEvidenceScan = AtomicLong(0L)
     private val queue = ThreadPoolExecutor(
@@ -642,6 +644,9 @@ class WorkingRangeRecommendationStore(context: Context) {
         val editor = prefs.edit().putString(KEY_ROWS, gson.toJson(rows))
         appendStats(editor)
         editor.apply()
+        // Presentation-only: observe first match and subsequent invalidation without waiting for dashboard.
+        val day=LocalDate.now(ZoneId.of("Asia/Kolkata")).toString()
+        displayRows.value=recent(day)
     }
 
     private fun persistOrderIntentDurablyLocked(): Boolean {

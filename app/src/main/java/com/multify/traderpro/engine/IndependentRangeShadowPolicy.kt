@@ -26,9 +26,12 @@ internal object IndependentRangeShadowPolicy {
             Candidate(symbol,price,(price/open-1)*100)
         }.filter{it.movePct>0}.sortedWith(compareByDescending<Candidate>{it.movePct}.thenBy{it.symbol})
     fun evaluate(c:Candidate,raw:List<FixedCandle>,asOf:Long):Observation {
+        return evaluateCompleted(c,CandleResearchPolicy.aggregate5mTo15m(raw,asOf),asOf)
+    }
+    fun evaluateCompleted(c:Candidate,raw15:List<FixedCandle>,asOf:Long):Observation {
         val at=Instant.ofEpochMilli(asOf).atZone(india)
         if(!NseEquitySessionCalendar.isOpen(at))return Observation(c,0,"OUTSIDE_SESSION")
-        val bars=CandleResearchPolicy.aggregate5mTo15m(raw,asOf)
+        val bars=raw15.filter{it.ts>0&&it.ts+900_000L<=asOf}.distinctBy{it.ts}.sortedBy{it.ts}
         val session=CandleResearchPolicy.sessionBars(bars,15,asOf)
         // Require latest completed current-session bar and a warmed EMA50.
         if(session.isEmpty()||asOf-(session.last().ts+900_000L) !in 0L until 900_000L)

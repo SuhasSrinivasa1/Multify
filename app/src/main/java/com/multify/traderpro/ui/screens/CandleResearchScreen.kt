@@ -16,10 +16,11 @@ import kotlinx.coroutines.delay
 
 @Composable internal fun CandleResearchScreen(vm:TraderViewModel){
     var data by remember { mutableStateOf<CandleResearchStore.Snapshot?>(null) }
+    var health by remember { mutableStateOf("Waiting for worker status") }
     var filter by remember { mutableStateOf("All") }
     var catalog by remember { mutableStateOf(false) }
     var period by remember { mutableStateOf("All retained") }
-    LaunchedEffect(Unit){while(true){data=vm.candleResearchSnapshot();delay(15_000L)}}
+    LaunchedEffect(Unit){while(true){data=vm.candleResearchSnapshot();health=vm.candleResearchStatus();delay(15_000L)}}
     fun fmt(x:Double)=String.format(Locale.US,"%.2f",x)
     fun mins(x:Long)=String.format(Locale.US,"%.1f",x/60_000.0)
     val s=data
@@ -27,9 +28,11 @@ import kotlinx.coroutines.delay
         item{
             Text("Independent Candle Intelligence",style=MaterialTheme.typography.titleLarge)
             Text("Research only · no BUY/SELL authority · no Fixed scoring or execution dependency")
+            Text(health,style=MaterialTheme.typography.bodySmall)
+            Text("Single Alpha · independently ranked shared 15m candles; 5m fetched only with spare capacity.",style=MaterialTheme.typography.labelSmall)
             DisclosureSection("Data and methodology",initiallyExpanded=false) {
             Text("74 directional research rules. Full NSE LTP rotation selects candidates independently; one Alpha 5m history call per 12 minutes (maximum 8/day) feeds both 5m and locally aggregated completed 15m analysis.")
-            Text("Only the underlying full-market LTP snapshot is shared. Fixed recommendation, factor score, rank and shadow references are not discovery inputs. Spread/order-book liquidity is not inferred from LTP. The remaining gap-heavy/low-frequency book patterns are deferred rather than falsely labelled as validated.")
+            Text("Underlying full-market LTP and already-paid completed 15m bars may be shared. Fixed recommendation, factor score and rank are not discovery inputs. Coverage is limited to available raw bars. Spread/order-book liquidity is not inferred from LTP. The remaining gap-heavy/low-frequency book patterns are deferred rather than falsely labelled as validated.")
             Text("Latest evaluation: "+(s?.evaluatedSymbols?:0)+" distinct symbols.")
             Text("Historical cache: "+(s?.cachedSymbols?:0)+" / "+(s?.universeSymbols?:0)+" NSE symbols have retained bars (not necessarily current or complete). Nightly rotation 18:00–22:00 IST, up to 60 attempts, 2-minute spacing.")
             val overlap=s?.fixedOverlapRatePct

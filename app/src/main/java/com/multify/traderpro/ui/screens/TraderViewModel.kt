@@ -57,6 +57,8 @@ class TraderViewModel @Inject constructor(
     private val intelligencePreview: com.multify.traderpro.data.repository.IntelligencePreviewRepository
 ) : ViewModel() {
     internal val fixedImmediateDisplay = repository.fixedImmediateDisplay
+    internal val rangeImmediateDisplay = repository.rangeImmediateDisplay()
+    internal fun candleResearchStatus()=repository.candleResearchStatus()
     private val remote = MutableStateFlow(RemoteState())
     private val equityResearch = MutableStateFlow(EquityResearchSnapshot())
     private val researchScanning = MutableStateFlow(false)
