@@ -172,8 +172,7 @@ CANDLE_ONE_SIDE_APPROVED = set(["app/build.gradle.kts","app/src/main/java/com/mu
 IDLE_POLLING_REVISION = "888d2b1bbb92a83593d0e95bf2717d3ac428e452"
 IDLE_POLLING_APPROVED = set([
     "app/build.gradle.kts",
-    "app/src/main/java/com/multify/traderpro/data/repository/TradingRepository.kt",
-    "app/src/test/java/com/multify/traderpro/engine/IdleBrokerPollingPolicyTest.kt"
+    "app/src/main/java/com/multify/traderpro/data/repository/TradingRepository.kt"
 ])
 
 def main():
