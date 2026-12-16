@@ -332,6 +332,7 @@ class TradingRepository @Inject constructor(
     private val _fixedDeliveryEvents = MutableSharedFlow<Long>(extraBufferCapacity = 8)
     val fixedDeliveryEvents: SharedFlow<Long> = _fixedDeliveryEvents.asSharedFlow()
     internal val fixedImmediateDisplay = fixedRecommendationStore.immediateDisplay
+    internal fun rangeImmediateDisplay()=workingRangeRecommendationStore.immediateRows
     // Transport-only signal consumed by the foreground service's lifecycle scope.
     // The full market sweep can be prepared while detail works; no repository-owned
     // background job survives service shutdown.
