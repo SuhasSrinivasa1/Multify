@@ -9,6 +9,7 @@ Parent: v10.0.9 consolidated, fb9a2e1df16212ecb72f1e9f276f71f76554cf0a. This is 
 - Separate published, received, available and decision timestamps; after-receipt and post-decision evidence cannot become pre-decision evidence.
 - NSE announcements, NSE financial-results and BSE announcement feed polling, with bounded downloads and source/status records.
 - Deterministic local Ollama LLM benchmark for schema, citation, no-lookahead, sample and trade-authority checks.
+- Historical benchmark and no-repeat corpus injected into research-role prompts with document path and SHA-256 provenance.
 - Constrained autonomous code generation and draft PR creation for issues explicitly labelled phayra-agent. The allowlist excludes all Android trading/runtime and broker execution code.
 - Optional gated LoRA candidate training from VERIFIED matured examples, with sample/day thresholds and no automatic promotion.
 - New desktop UI pages for evidence, LLM benchmarks and autonomous engineering.

@@ -41,6 +41,7 @@ The consolidated TEST branch adds:
 - Separate publication, receipt, availability and decision timestamps. A headline received after a recommendation is never treated as pre-decision information.
 - NSE announcements, NSE financial-results and BSE announcement feed polling; sentiment labels are keyword evidence only, not trading instructions.
 - A repeatable local Ollama benchmark over the same structured evidence/abstention test cases for every installed model.
+- Historical benchmark corpus retrieval (Master Learnings, Benchmarks, No-Repeat Register, Decision Register, Release Gate and governance references) injected into LLM research prompts with source paths and SHA-256 identities.
 - A constrained engineering agent that processes only GitHub issues labelled phayra-agent, generates new files only in desktop/consolidated or dated learning changes, runs fixed tests and opens DRAFT PRs. It cannot modify existing application code or tests. No auto-merge or deployment.
 - A gated LoRA candidate-training path. It requires verified historical training rows, at least 100 records across 20 independent days, PHAYRA_ENABLE_LORA=1, a local base model and a compatible CUDA GPU. Candidate weights are never promoted automatically.
 

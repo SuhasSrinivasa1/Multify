@@ -1,6 +1,6 @@
 # Phayra autonomous engineering and model governance
 
-The desktop package implements a constrained local engineering loop, a repeatable Ollama benchmark, a point-in-time evidence graph and an optional LoRA candidate trainer.
+The desktop package implements a constrained local engineering loop, a repeatable Ollama benchmark, a point-in-time evidence graph, historical benchmark-corpus retrieval in LLM prompts and an optional LoRA candidate trainer.
 
 ## Autonomous PR agent
 Only open GitHub issues labelled phayra-agent are considered. A local Ollama model generates a unified diff in an isolated worktree. The path allowlist is new files only under desktop/consolidated and docs/learning/changes. Existing files, tests, governance, strategy-lock, release gates, Android code and broker code cannot be modified by the agent. Existing tests, governance, strategy-lock, Android production code, Fixed, Forecast, broker, AutoBuy, SELL, GTT, Settings and credentials are protected. Fixed tests run before a branch is pushed and a DRAFT pull request is opened. The agent never merges or deploys.

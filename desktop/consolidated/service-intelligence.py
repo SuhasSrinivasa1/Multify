@@ -15,7 +15,7 @@ def main():
         launch('bootout',DOMAIN+'/'+LABEL,check=False); PLIST.unlink(missing_ok=True); return
     if PLIST.exists(): p.error('Uninstall existing service first')
     root=Path(__file__).resolve().parent
-    subprocess.run([sys.executable,'-m','unittest','-v','test_consolidated.py','test_intelligence.py','test_workstation.py','test_evidence.py','test_benchmark.py','test_engineering.py','test_fine_tune.py'],cwd=root,check=True)
+    subprocess.run([sys.executable,'-m','unittest','-v','test_consolidated.py','test_intelligence.py','test_workstation.py','test_evidence.py','test_benchmark.py','test_engineering.py','test_fine_tune.py','test_learning_corpus.py'],cwd=root,check=True)
     HOME.mkdir(parents=True,exist_ok=True); PLIST.parent.mkdir(parents=True,exist_ok=True)
     args=[sys.executable,str(root/'intelligence.py'),'--watch-github','--news','--benchmark','--ollama-auto']
     if a.news: args.append('--news')

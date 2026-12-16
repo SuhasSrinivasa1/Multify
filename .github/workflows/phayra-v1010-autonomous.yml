@@ -97,7 +97,7 @@ jobs:
           cp docs/learning/benchmarks/v10.1.0-autonomous-baseline.md build/daily-delivery/
           cp docs/learning/governance/AUTONOMY_POLICY.md build/daily-delivery/
           cp docs/learning/governance/EVIDENCE_EVENT_SCHEMA.md build/daily-delivery/
-          zip -r build/daily-delivery/Phayra-Desktop-v10.1.0.zip desktop/consolidated
+          zip -r build/daily-delivery/Phayra-Desktop-v10.1.0.zip desktop/consolidated docs/learning
           printf '%s\n' 'Side-by-side TEST package with a distinct application ID. It is not an in-place production upgrade. Keep AutoBuy OFF during acceptance. Do not run two authenticated trading-engine packages simultaneously. The existing daily TOTP policy remains. No broker calls are made by CI. P0 broker acceptance remains open; do not treat build success as proof of live GTT or order safety.' > build/daily-delivery/INSTALLATION-WARNING.txt
           (cd build/daily-delivery && sha256sum *.apk *.zip > SHA256.txt)
       - uses: actions/upload-artifact@v4

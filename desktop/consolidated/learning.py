@@ -35,6 +35,31 @@ def references(home):
                 ["Embedded research snapshots",len(j["researchSnapshots"])],["Embedded forecasts",len(j["longForecasts"])],
                 ["Embedded champions",len(j["champions"])],["Seed CSV records",len(seed)],["Reference pack SHA-256",file_hash(p)]]
     except Exception as e: return [["Reference pack","ERROR: "+type(e).__name__]]
+def benchmark_context(home):
+    # Load the sanitized historical benchmark and governance corpus from the bundled
+    # repository, a local clone, or an explicitly installed reference folder.
+    roots=(ROOT.parents[1]/"docs"/"learning",
+           Path(home)/"repos"/"Multify"/"docs"/"learning",
+           Path(home)/"reference"/"learning")
+    names=("MASTER_LEARNINGS.md","BENCHMARKS.md","NO_REPEAT_REGISTER.md",
+           "DECISION_REGISTER.md","RELEASE_GATE.md","governance/CONSTITUTION.md",
+           "governance/RESEARCH_ROADMAP.md","governance/FACTOR_DICTIONARY.md")
+    for root in roots:
+        if not root.is_dir(): continue
+        sources=[]; remaining=42000
+        for name in names:
+            path=root/name
+            if not path.is_file() or path.is_symlink() or path.stat().st_size>512*1024: continue
+            content=path.read_text(encoding="utf-8",errors="replace")
+            content=content[:min(9000,remaining)]
+            if not content: continue
+            sources.append({"path":name,"sha256":hashlib.sha256(path.read_bytes()).hexdigest(),"content":content})
+            remaining-=len(content)
+            if remaining<=0: break
+        if sources:
+            return {"status":"LOADED","root_kind":"BUNDLED_OR_LOCAL_REFERENCE","sources":sources}
+    return {"status":"NOT_AVAILABLE","sources":[]}
+
 def services(home):
     rows=[]
     for name,label in (("github","GitHub watcher"),("local_model","Local model"),("timing","Timing replay")):
