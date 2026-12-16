@@ -7,7 +7,7 @@ PLIST=Path.home()/'Library/LaunchAgents'/(LABEL+'.plist')
 DOMAIN='gui/'+str(os.getuid())
 def launch(*args,check=True): return subprocess.run(['/bin/launchctl',*args],check=check)
 def main():
-    p=argparse.ArgumentParser(); p.add_argument('action',choices=['install','status','uninstall']); p.add_argument('--news',action='store_true'); p.add_argument('--knowledge-repo',default=''); p.add_argument('--ollama-model',default=''); a=p.parse_args()
+    p=argparse.ArgumentParser(); p.add_argument('action',choices=['install','status','uninstall']); p.add_argument('--news',action='store_true'); p.add_argument('--auth-daily',action='store_true'); p.add_argument('--knowledge-repo',default=''); p.add_argument('--ollama-model',default=''); a=p.parse_args()
     if sys.platform!='darwin': p.error('macOS only')
     os.umask(0o077)
     if a.action=='status': raise SystemExit(launch('print',DOMAIN+'/'+LABEL,check=False).returncode)
@@ -19,6 +19,7 @@ def main():
     HOME.mkdir(parents=True,exist_ok=True); PLIST.parent.mkdir(parents=True,exist_ok=True)
     args=[sys.executable,str(root/'intelligence.py'),'--watch-github']
     if a.news: args.append('--news')
+    if a.auth_daily: args.append('--auth-daily')
     if a.knowledge_repo: args+=['--knowledge-repo',a.knowledge_repo]
     if a.ollama_model: args+=['--ollama-model',a.ollama_model]
     config={'Label':LABEL,'ProgramArguments':args,'WorkingDirectory':str(root),'RunAtLoad':True,'KeepAlive':True,'ThrottleInterval':60,'StandardOutPath':str(HOME/'intelligence.stdout.log'),'StandardErrorPath':str(HOME/'intelligence.stderr.log'),'EnvironmentVariables':{'PATH':'/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin','PYTHONUNBUFFERED':'1'}}

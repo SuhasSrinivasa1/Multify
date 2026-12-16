@@ -10,6 +10,7 @@ import sys
 import threading
 import zipfile
 import learning
+from contextlib import closing
 from collections import Counter
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -80,7 +81,7 @@ def load(z,name,default):
     return [json.loads(s) for s in raw.splitlines() if s.strip()] if name.endswith("jsonl") else json.loads(raw)
 def ingest(home,path):
     h=hashlib.sha256(path.read_bytes()).hexdigest()
-    with db(home) as c:
+    with closing(db(home)) as c, c:
         if c.execute("SELECT 1 FROM imports WHERE hash=?",(h,)).fetchone(): return
         with zipfile.ZipFile(path) as z:
             if len(z.namelist())!=len(set(z.namelist())): raise ValueError("duplicate ZIP member")
@@ -107,7 +108,7 @@ def ingest(home,path):
                     c.execute("INSERT OR IGNORE INTO records VALUES(?,?,?,?,?)",(kind,ident,key,version,json.dumps(data,allow_nan=False)))
             c.execute("INSERT INTO imports VALUES(?,?,?)",(h,path.name,version))
 def report(home):
-    with db(home) as c:
+    with closing(db(home)) as c, c:
         imports=c.execute("SELECT name,version FROM imports ORDER BY name").fetchall()
         rows=c.execute("SELECT kind,key,version,payload FROM records").fetchall()
     recs={}; audit=[]; factors=[]
@@ -201,7 +202,7 @@ def main():
         backups=home/"backups"; backups.mkdir(exist_ok=True)
         dest=backups/(str(datetime.now(IST).date())+".sqlite3")
         if not dest.exists():
-            with db(home) as src,sqlite3.connect(dest.with_suffix(".tmp")) as dst:
+            with closing(db(home)) as src,closing(sqlite3.connect(dest.with_suffix(".tmp"))) as dst:
                 src.backup(dst)
                 if dst.execute("PRAGMA integrity_check").fetchone()[0]!="ok": raise RuntimeError("backup integrity")
             dest.with_suffix(".tmp").replace(dest)

@@ -8,7 +8,7 @@ mkdir -p "$HOME_DIR/inbox" "$HOME_DIR/reference"
 if [ -d private_evidence ]; then
   for f in private_evidence/*.zip; do
     [ -f "$f" ] || continue
-    case "$f" in *Historical_Reference_Pack*) cp -n "$f" "$HOME_DIR/reference/" ;; *) cp -n "$f" "$HOME_DIR/inbox/" ;; esac
+    case "$f" in *Historical_Reference_Pack*) if [ ! -e "$HOME_DIR/reference/$(basename "$f")" ]; then cp "$f" "$HOME_DIR/reference/"; fi ;; *) if [ ! -e "$HOME_DIR/inbox/$(basename "$f")" ]; then cp "$f" "$HOME_DIR/inbox/"; fi ;; esac
   done
 fi
 echo "Open http://127.0.0.1:8765 in your browser; Control-C stops the service."

@@ -8,6 +8,8 @@ from pathlib import Path
 import consolidated as core
 import learning
 import workstation
+import credentials
+from urllib.parse import urlsplit, parse_qs
 
 VERSION='2026.12.16-intelligence.1'
 RSS='https://archives.nseindia.com/content/RSS/Online_announcements.xml'
@@ -199,32 +201,53 @@ def snapshot(home):
 def gh(args,data=None):
     return subprocess.run(['gh','api','--hostname','github.com',*args],input=canon(data) if data is not None else None,text=True,capture_output=True,timeout=30,check=True).stdout
 
+PUBLIC_REPO='SuhasSrinivasa1/Phayra-Knowledge'
+PUBLIC_REGIMES={'BREADTH_BULL','BREADTH_BEAR','BREADTH_NEUTRAL','UNKNOWN'}
+PUBLIC_SLOTS={f'{a//100:02}:{a%100:02}-{b//100:02}:{b%100:02}' for a,b in core.SLOTS}
+PUBLIC_TAGS={'VWAP_GT4_ATR','VWAP_LE4_ATR','VWAP_UNKNOWN','HIGH_RSI_FALLING','RSI_OTHER','RSI_UNKNOWN','HIGH_ATR','LOWER_ATR','ATR_UNKNOWN','RVOL_GE2','RVOL_LT2','RVOL_UNKNOWN'}
+PUBLIC_COUNTS=('fixed_cases','range_matches','candle_occurrences','news_count','study_count')
+def count(x): return type(x) is int and 0<=x<=10**9
+
+def public_lesson(lesson):
+    # Rebuild from fixed vocabulary; never serialize the original lesson, LLM text,
+    # symbols, account IDs, dates, source paths, raw observations or study returns.
+    out={'schema':2,'policy':'PHAYRA_PUBLIC_AGGREGATE_V1','status':'DESCRIPTIVE_NOT_VALIDATED'}
+    for k in PUBLIC_COUNTS:
+        v=lesson.get(k)
+        if not count(v): raise ValueError('invalid aggregate count')
+        out[k]=v
+    out['fixed_by_context']=sorted({tuple(r) for r in lesson.get('fixed_by_context',[]) if isinstance(r,(list,tuple)) and len(r)==3 and isinstance(r[0],str) and r[0] in PUBLIC_REGIMES and isinstance(r[1],str) and r[1] in PUBLIC_SLOTS and count(r[2]) and r[2]>=5})
+    out['context_outcomes']=sorted({tuple(r) for r in lesson.get('context_outcomes',[]) if isinstance(r,(list,tuple)) and len(r)==6 and isinstance(r[0],str) and r[0] in PUBLIC_REGIMES and isinstance(r[1],str) and r[1] in PUBLIC_SLOTS and type(r[2]) is int and r[2] in (5,15) and isinstance(r[3],str) and r[3] in PUBLIC_TAGS and count(r[4]) and count(r[5]) and 5<=r[4] and r[5]<=r[4]})
+    # Normalize tuple/list representation before validation and content addressing.
+    return json.loads(canon(out))
+
 def sync(home,repo,report):
-    if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',repo): raise ValueError('repository format')
-    meta=json.loads(gh(['repos/'+repo]));
-    if meta.get('private') is not True or meta.get('full_name','').lower()!=repo.lower(): raise ValueError('private knowledge repository required')
-    branch=meta['default_branch']; lesson=report['lesson']; identity=report['lesson_id']; path='knowledge/phayra/'+identity+'.json'
+    if repo.lower()!=PUBLIC_REPO.lower(): raise ValueError('Only the designated public Phayra-Knowledge repository is allowed')
+    meta=json.loads(gh(['repos/'+repo]))
+    if meta.get('private') is not False or meta.get('full_name','').lower()!=repo.lower(): raise ValueError('public knowledge repository required')
+    branch=meta['default_branch']; lesson=public_lesson(report['lesson']); identity=sha(lesson); path='knowledge/phayra/'+identity+'.json'
     endpoint='repos/'+repo+'/contents/'+path
-    # Check existence first. Failure to read is not proof of absence; creation without SHA cannot overwrite.
     try: gh([endpoint,'-f','ref='+branch,'--method','GET'])
     except subprocess.CalledProcessError:
-        gh([endpoint,'--method','PUT','--input','-'],{'message':'Phayra sanitized research '+identity[:12],'content':base64.b64encode(canon(lesson).encode()).decode(),'branch':branch})
-    # Retrieve prior structured records; do not execute or trust remote prose.
+        gh([endpoint,'--method','PUT','--input','-'],{'message':'Phayra public aggregate '+identity[:12],'content':base64.b64encode(canon(lesson).encode()).decode(),'branch':branch})
     listing=json.loads(gh(['repos/'+repo+'/contents/knowledge/phayra','--method','GET','-f','ref='+branch]))
     if not isinstance(listing,list): raise ValueError('knowledge listing invalid')
-    imported=0
+    imported=0; fetched=0
     with connect(home) as c:
+        # Bounded network cost, only content-addressed allowlisted aggregate records.
         for item in listing[:1000]:
             name=item.get('name','')
-            if not re.fullmatch(r'[0-9a-f]{64}\.json',name) or item.get('size',0)>16000: continue
+            if not re.fullmatch(r'[0-9a-f]{64}\.json',name) or not 0<item.get('size',0)<=16000: continue
             ident=name[:-5]
             if c.execute('SELECT 1 FROM lessons WHERE id=?',(ident,)).fetchone(): continue
-            obj=json.loads(gh(['repos/'+repo+'/contents/knowledge/phayra/'+name,'--method','GET','-f','ref='+branch])); value=json.loads(base64.b64decode(obj['content']))
-            if not isinstance(value,dict) or sha(value)!=ident or set(value)!=set(lesson) or value.get('schema')!=1 or value.get('status')!='DESCRIPTIVE_NOT_VALIDATED': continue
-            if not all(type(value.get(k)) is int and value[k]>=0 for k in ('fixed_cases','range_matches','candle_occurrences','news_count','study_count')): continue
-            # Remote aggregate is untrusted research, never used for live decisions.
+            if fetched>=10: break
+            fetched+=1
+            try:
+                obj=json.loads(gh(['repos/'+repo+'/contents/knowledge/phayra/'+name,'--method','GET','-f','ref='+branch])); value=json.loads(base64.b64decode(obj['content'],validate=False))
+                if not isinstance(value,dict) or sha(value)!=ident or value!=public_lesson(value): continue
+            except (ValueError,TypeError,KeyError,subprocess.CalledProcessError): continue
             c.execute('INSERT OR IGNORE INTO lessons VALUES(?,?,?)',(ident,now(),canon(value))); imported+=1
-    return {'state':'SYNCED','imported':imported,'id':identity,'repo':repo}
+    return {'state':'SYNCED_PUBLIC_AGGREGATES','imported':imported,'id':identity,'repo':repo}
 
 def agent_notes(home,model,report):
     # All roles share one local model; no tool execution, shell, credentials or raw headlines.
@@ -243,7 +266,7 @@ def agent_notes(home,model,report):
     return {'state':'HYPOTHESES_SAVED','at':notes['created']}
 
 def main():
-    p=argparse.ArgumentParser(); p.add_argument('--home',type=Path,default=Path.home()/'Library/Application Support/PhayraConsolidated'); p.add_argument('--port',type=int,default=8765); p.add_argument('--knowledge-repo',default=''); p.add_argument('--watch-github',action='store_true'); p.add_argument('--ollama-model',default=''); p.add_argument('--news',action='store_true'); p.add_argument('--once',action='store_true'); a=p.parse_args()
+    p=argparse.ArgumentParser(); p.add_argument('--home',type=Path,default=Path.home()/'Library/Application Support/PhayraConsolidated'); p.add_argument('--port',type=int,default=8765); p.add_argument('--knowledge-repo',default=''); p.add_argument('--watch-github',action='store_true'); p.add_argument('--ollama-model',default=''); p.add_argument('--news',action='store_true'); p.add_argument('--auth-daily',action='store_true'); p.add_argument('--once',action='store_true'); a=p.parse_args()
     os.umask(0o077); home=a.home.expanduser(); home.mkdir(parents=True,exist_ok=True)
     for d in ('inbox','reference','replay','backups'): (home/d).mkdir(exist_ok=True)
     import fcntl
@@ -284,6 +307,7 @@ def main():
     if a.once: print(home/'intelligence.json'); return
     jobs=[('evidence',60,refresh)]
     if a.news: jobs.append(('NSE news',300,lambda:news_fetch(home)))
+    if a.auth_daily: jobs.append(('Groww Alpha daily check',60,lambda:credentials.daily_check(home)))
     if a.knowledge_repo: jobs.append(('knowledge sync',3600,lambda:sync(home,a.knowledge_repo,state['report'])))
     if a.ollama_model: jobs.append(('LLM research roles',3600,lambda:agent_notes(home,a.ollama_model,state['report'])))
     for name,interval,fn in jobs: threading.Thread(target=loop,args=(name,interval,fn),daemon=True).start()
@@ -295,10 +319,13 @@ def main():
                 self.send_response(401); self.send_header('WWW-Authenticate','Basic realm="Phayra local"'); self.send_header('Cache-Control','no-store'); self.end_headers(); return
             if self.path=='/api/intelligence': body=canon(state['report']).encode(); ctype='application/json'
             elif self.path=='/baseline': body=core.page(state['original'],list(errors)); ctype='text/html; charset=utf-8'
-            elif self.path in workstation.ROUTES:
+            elif urlsplit(self.path).path in workstation.ROUTES:
                 notes_path=home/'agent_latest.json'
                 notes=json.loads(notes_path.read_text()) if notes_path.exists() else {'status':'WAITING','text':'Configure local Ollama to generate research hypotheses.'}
-                body=workstation.view(self.path,state['report'],state['original'],services.copy(),list(errors),home,notes); ctype='text/html; charset=utf-8'
+                url=urlsplit(self.path)
+                try: params={k:v[0] for k,v in parse_qs(url.query,max_num_fields=20).items() if k in ('q','filter') and v}
+                except ValueError: self.send_error(400); return
+                body=workstation.view(url.path,state['report'],state['original'],services.copy(),list(errors),home,notes,params); ctype='text/html; charset=utf-8'
             else: self.send_error(404); return
             self.send_response(200); self.send_header('Content-Type',ctype); self.send_header('Cache-Control','no-store'); self.send_header('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"); self.send_header('X-Content-Type-Options','nosniff'); self.end_headers(); self.wfile.write(body)
         def log_message(self,*args): pass

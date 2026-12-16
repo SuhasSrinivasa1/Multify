@@ -1,0 +1,18 @@
+PHAYRA ALPHA — SINGLE ACCOUNT / PUBLIC LEARNING UPDATE
+
+1. Stop the old foreground website using Control-C, or uninstall the old login service from its directory.
+2. Extract this ZIP and run:
+   cd ~/Downloads/Phayra-Alpha
+   bash install-intelligence.command --watch-github --news --knowledge-repo SuhasSrinivasa1/Phayra-Knowledge
+3. Open http://127.0.0.1:8765/ ; username admin, existing password retained.
+4. From another Terminal in the new folder:
+   python3 credentials.py status
+   python3 credentials.py check
+   If TLS certificate verification fails: python3 -m pip install --user certifi
+   Then rerun the check once. Never disable TLS verification.
+5. After verifying connectivity, add --auth-daily to startup for one scheduled Alpha check per IST weekday at/after 08:30; complete daily Groww approval first. Tokens are discarded; live scanning/trading is not implemented.
+6. Optional Ollama: add --ollama-model qwen3:4b after installing and starting Ollama and downloading the model.
+7. Optional background login service: stop foreground first, then:
+   python3 service-intelligence.py install --news --auth-daily --knowledge-repo SuhasSrinivasa1/Phayra-Knowledge
+
+Existing credentials, local data and password remain in ~/Library/Application Support/PhayraConsolidated. No Beta account needed. Public synchronization excludes raw data and secrets; only coarse aggregate research is published. Historical Beta evidence is retained as historical evidence only. Read ALPHA_README.md.
