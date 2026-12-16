@@ -3,7 +3,7 @@
 ## Autonomous engineering
 - The agent processes only open GitHub issues carrying the explicit phayra-agent label.
 - It uses a local Ollama model and an isolated Git worktree.
-- Generated patches are restricted to desktop/consolidated and docs/learning/changes.
+- Generated patches are restricted to new files only under desktop/consolidated and docs/learning/changes. Existing application files, existing tests, governance, strategy-lock and release gates cannot be modified by the agent.
 - The agent cannot edit Android production code, Fixed, Forecast, AutoBuy, SELL, GTT, broker, settings, credentials, manifests or release signing.
 - It runs the desktop unit suite, strategy-lock verifier and governance verifier before committing.
 - It may push a branch and open a DRAFT pull request. It never merges, releases or deploys.

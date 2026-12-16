@@ -19,14 +19,7 @@ jobs:
       - name: Desktop Phayra regression suite
         run: |
           python3 -m py_compile desktop/consolidated/*.py
-          python3 -m unittest -v \
-            desktop/consolidated/test_consolidated.py \
-            desktop/consolidated/test_intelligence.py \
-            desktop/consolidated/test_workstation.py \
-            desktop/consolidated/test_evidence.py \
-            desktop/consolidated/test_benchmark.py \
-            desktop/consolidated/test_engineering.py \
-            desktop/consolidated/test_fine_tune.py
+          python3 -m unittest discover -s desktop/consolidated -p 'test_*.py' -v
       - name: Verify frozen Fixed region and untouched Settings
         run: |
           python - <<'PY'

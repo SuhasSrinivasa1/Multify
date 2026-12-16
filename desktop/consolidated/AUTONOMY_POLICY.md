@@ -3,7 +3,7 @@
 The desktop package implements a constrained local engineering loop, a repeatable Ollama benchmark, a point-in-time evidence graph and an optional LoRA candidate trainer.
 
 ## Autonomous PR agent
-Only open GitHub issues labelled phayra-agent are considered. A local Ollama model generates a unified diff in an isolated worktree. The path allowlist is desktop/consolidated and docs/learning/changes. Existing tests, governance, strategy-lock, Android production code, Fixed, Forecast, broker, AutoBuy, SELL, GTT, Settings and credentials are protected. Fixed tests run before a branch is pushed and a DRAFT pull request is opened. The agent never merges or deploys.
+Only open GitHub issues labelled phayra-agent are considered. A local Ollama model generates a unified diff in an isolated worktree. The path allowlist is new files only under desktop/consolidated and docs/learning/changes. Existing files, tests, governance, strategy-lock, release gates, Android code and broker code cannot be modified by the agent. Existing tests, governance, strategy-lock, Android production code, Fixed, Forecast, broker, AutoBuy, SELL, GTT, Settings and credentials are protected. Fixed tests run before a branch is pushed and a DRAFT pull request is opened. The agent never merges or deploys.
 
 ## Model benchmarking
 Every locally installed Ollama model receives the same evidence and abstention cases. The deterministic evaluator checks output schema, known evidence IDs, point-in-time availability, sample bounds, independent-day bounds and trade-authority prohibition. Model scores are comparative diagnostics; automatic promotion is disabled.

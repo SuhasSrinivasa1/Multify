@@ -63,3 +63,10 @@ User-authorized, isolated research feature: exact EOD-derived EMA20 zone and fre
 
 ## v9.0.83 evidence reliability TEST
 Exact runtime revision 5216980bc016612969785e590ff9f9e0cdf78f45, v9.0.82 parent. All earlier locks retained; canonical Fixed source region byte-identical. Diagnostic publication-time, candle net accounting and recovery warnings; existing swing alert preserved. No new strategy or order authority.
+
+
+## v10.1.0 autonomous research TEST overlay
+
+Owner-authorized release identity delta: commit 63e890a93806f47dcfa815fc15b491cb67f6135a changes only app/build.gradle.kts relative to the v10.0.9 consolidated overlay. The delta changes versionCode/versionName and the side-by-side TEST application ID suffix. The Fixed canonical source region, 40-factor strategy, 15-minute production inputs, confirmation, Forecast, broker execution, stops, targets, SELL and GTT code remain unchanged.
+
+All prior baseline and version overlays remain mandatory. The verifier adds an exact v10.1.0 overlay and checks the working tree against that commit. The original source-manifest.json is preserved; this is an explicit, documented overlay, not a regenerated baseline manifest.

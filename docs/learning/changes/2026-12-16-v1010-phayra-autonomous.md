@@ -18,7 +18,7 @@ Parent: v10.0.9 consolidated, fb9a2e1df16212ecb72f1e9f276f71f76554cf0a. This is 
 Android source already contains NSE/BSE news ingestion, official NSE EOD/PE and AMFI market-cap context, named-client bulk/block institutional research, AutoBuy execution controls, order reconciliation and GTT protection checks. The named FII/DII classification is a conservative subset and not a complete investor-category feed. EOD P/E/market cap are not a complete live fundamental statement feed.
 
 ## Safety boundaries
-No Fixed, Forecast, execution, stop, target, GTT, order or Settings source was changed. No broker API call is made by CI. The desktop agent cannot modify those source files. AutoBuy is not enabled by this branch. Alpha-only execution and optional read-only Beta rules remain as in the parent.
+No Fixed, Forecast, execution, stop, target, GTT, order or Settings source was changed. The sole in-scope source-lock delta is app/build.gradle.kts (versionCode/versionName and side-by-side TEST application ID); docs/learning/strategy-lock/verify.py records this as a new exact v10.1.0 overlay while preserving the original baseline and all previous overlays. No broker API call is made by CI. The desktop agent cannot modify those source files. AutoBuy is not enabled by this branch. Alpha-only execution and optional read-only Beta rules remain as in the parent.
 
 ## Tests
 Desktop deterministic tests added for evidence identity, exact issuer matching, point-in-time edges, benchmark abstention, invalid/future citations, engineering path allowlist and fine-tuning dataset gates. Android existing regression and emulator tests run in CI. Build and tests are necessary, not proof of broker acceptance.
