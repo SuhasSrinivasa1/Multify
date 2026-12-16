@@ -17,3 +17,6 @@ G-015,P2,Android performance and UI,OPEN,P0-P3 acceptance,Device frame heap GC D
 G-016,P1,Repository required checks,ADMIN_REQUIRED,Strategy lock README,Owner configures protected active branch and required check
 G-017,P1,Historical raw evidence availability,OPEN,Source inventory,Recover prior original exports privately and deduplicate before comparison
 G-018,P1,Golden release and rollback acceptance,OPEN,Golden APK registry,Device restore and broker reconciliation before promotion
+G-019,P1,Unified point-in-time evidence export,OPEN,v10.1.0 evidence graph; Android export linkage not broker-validated,Export strategy/news/institutional/fundamental events with stable IDs and source timestamps into Phayra
+G-020,P1,LLM benchmark and candidate fine-tune validation,OPEN,v10.1.0 deterministic benchmark; local model/GPU run pending,Run same held-out suite on installed models and validate LoRA candidate before any promotion
+G-021,P1,Autonomous engineering permission and PR gate,OPEN,v10.1.0 constrained local agent; GitHub auth and labelled issue required,Verify gh permission scope and one draft PR from a labelled issue; no auto-merge

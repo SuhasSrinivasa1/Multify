@@ -51,3 +51,8 @@ Before any edit or build read [strategy-lock/README.md](strategy-lock/README.md)
 ## Permanent governance framework
 
 Read [governance/README.md](governance/README.md) and its constitution, issue register, APK identity register, safety contract, factor dictionary, architecture, source registry, benchmark champions, release scorecard, migration and recovery manuals before each change. Run python -B docs/learning/governance/verify.py as well as the existing learning and strategy-lock checks. Formal validated champions are distinct from in-sample research leaders and remain unassigned without matched evidence.
+
+
+## v10.1.0 Phayra automation
+
+Read governance/AUTONOMY_POLICY.md and governance/EVIDENCE_EVENT_SCHEMA.md before using the evidence graph, LLM benchmark, fine-tuning or autonomous PR agent. The engineering agent is restricted to desktop research and dated change notes and opens draft PRs only. It cannot edit Android trading execution or strategy locks.
