@@ -3133,6 +3133,15 @@ class TradingRepository @Inject constructor(
         )
     }
 
+    // Diagnostic-only status for the service; no new calls or scheduling authority.
+    fun fixedScanDeferredByBroker(): Boolean = fixedScanDeferredBroker
+    fun fixedPrefetchResearchReason(): String {
+        val betaReady=betaResearchAuthenticated()
+        val lead=fixedSweepAdaptiveLead.expectedLeadMs(betaReady,true)
+        return com.multify.traderpro.engine.ConsolidatedResearchPolicy.prefetchReason(
+            millisUntilNextFixedScan(),lead,fixedApiPriorityRequested||marketCriticalTradeInFlight)
+    }
+
     suspend fun runFixedPriorityCycle(): Boolean {
         fixedApiPriorityRequested = true
         return scanApiCycleMutex.withLock {
@@ -6541,7 +6550,21 @@ class TradingRepository @Inject constructor(
                 "recommendation_id" to row.id,"symbol" to row.symbol,"prior_active_ids" to older.map { it.id },
                 "challenger_would_defer" to older.isNotEmpty(),"observed_after_scan" to true,
                 "production_changed" to false,"research_only" to true))
-            val referenceAt = fixedShadowReferences[row.symbol]?.quoteCapturedAtMs
+            val reference = fixedShadowReferences[row.symbol.uppercase(Locale.US)]?.takeIf {
+                it.quoteCapturedAtMs in serviceScanStartMs..scanReadyAtMs }
+            val referenceAt = reference?.quoteCapturedAtMs
+            val bars = reference?.let {
+                com.multify.traderpro.engine.ConsolidatedResearchPolicy.completedBars(
+                    it.evaluation.features.candles,it.quoteCapturedAtMs)
+            }.orEmpty()
+            val priorBar = synchronized(fixedTimingShadowBars) {
+                fixedTimingShadowBars[date+"|"+row.symbol]?.lastOrNull()?.ts
+            }
+            auditLogger.logAsync("FIXED_BAR_CONFIRMATION_SHADOW","PUBLICATION_BAR_COMPARISON_V10009",mapOf(
+                "recommendation_id" to row.id,"symbol" to row.symbol,
+                "prior_watch_completed_bar" to priorBar,"publication_completed_bar" to bars.lastOrNull()?.ts,
+                "comparison" to com.multify.traderpro.engine.ConsolidatedResearchPolicy.barProgress(priorBar,bars.lastOrNull()?.ts),
+                "prior_watch_not_assumed_first_primary" to true,"research_only" to true))
             val clientLag = com.multify.traderpro.engine.FixedScanLatencyShadowPolicy
                 .localQuoteToReadyMs(referenceAt, serviceScanStartMs, scanReadyAtMs)
             mapOf(
@@ -11323,7 +11346,7 @@ class TradingRepository @Inject constructor(
                 val feat=ref.evaluation.features
                 val bars=com.multify.traderpro.engine.ConsolidatedResearchPolicy.completedBars(
                     feat.candles,ref.quoteCapturedAtMs)
-                val prior=fixedTimingShadowBars.put(k,bars)
+                val prior=synchronized(fixedTimingShadowBars){fixedTimingShadowBars.put(k,bars)}
                 val extension=p.extension(row.price,feat.vwap,feat.atr14)
                 auditLogger.logAsync("FIXED_TIMING_SHADOW","FIRST_PRIMARY_FEATURES_V10005",mapOf(
                     "symbol" to row.symbol,"scan_at_ms" to row.scanAtMs,"ready_at_ms" to row.readyAtMs,
@@ -15952,6 +15975,23 @@ class TradingRepository @Inject constructor(
             "broker_order_submitted" to false
         ))
         val allOwnedOpen = managedDao.openPositions().filter(::appOwned)
+        // The active list is already paid for. Reconcile each app-owned CNC stop
+        // against its broker identity, rather than trusting a local ACTIVE flag.
+        val missingLiveProtection=allOwnedOpen.filter { position ->
+            position.product.equals("CNC",true) &&
+                activeGttsBeforeBuy[position.symbol.uppercase(Locale.US)].orEmpty().none { gtt ->
+                    gtt.smartOrderId.isNotBlank() && gtt.smartOrderId==position.smartOrderId &&
+                    gtt.quantity==position.quantity && gtt.order?.transactionType.equals("SELL",true) &&
+                    com.multify.traderpro.engine.GttProtectionReadinessPolicy.verified(
+                        position.smartOrderMode,gtt.smartOrderId,gtt.status)
+                }
+        }
+        if(missingLiveProtection.isNotEmpty()){
+            auditLogger.log("SAFETY","BUY_BLOCKED_UNVERIFIED_LIVE_GTT_V10009",mapOf(
+                "symbols" to missingLiveProtection.map{it.symbol},
+                "fresh_active_list" to true,"broker_order_submitted" to false))
+            error("New BUY blocked: existing CNC protection not confirmed in fresh Alpha GTT list")
+        }
         val unprotected = allOwnedOpen.filterNot(::appPositionProtected)
         // If a manual MIS long exists, recheck its broker SELL SL-M before ANY
         // further Alpha entry (CNC auto or manual). A locally cached pending state
