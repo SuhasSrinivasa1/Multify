@@ -1000,7 +1000,7 @@ internal fun LiteManualScreen(state: TraderUiState, viewModel: TraderViewModel) 
 
 
 @Composable
-internal fun LiteRangeScreen(state: TraderUiState, immediateRows: List<WorkingRangeRecommendationDto> = emptyList()) {
+internal fun LiteRangeScreen(state: TraderUiState, immediateRows: List<WorkingRangeRecommendationDto>? = null) {
     val rows = state.dashboard?.workingRangeRecommendations.orEmpty()
         .sortedWith(compareBy<WorkingRangeRecommendationDto> { it.state != "IN_RANGE" }.thenByDescending { it.confirmedAtMs })
     val confirmed = rows.count { it.state == "IN_RANGE" }
@@ -1008,7 +1008,7 @@ internal fun LiteRangeScreen(state: TraderUiState, immediateRows: List<WorkingRa
     val clock by produceState(System.currentTimeMillis()) { while(true){value=System.currentTimeMillis();kotlinx.coroutines.delay(1000L)} }
     val marketOpen=NseEquitySessionCalendar.isFixedScanWindow(Instant.ofEpochMilli(clock).atZone(ZoneId.of("Asia/Kolkata")))
     val pending = if(marketOpen && state.settings.fixedScannerEnabled && state.settings.brokerAuthenticated && !state.brokerReconnectRequired)
-        (immediateRows.ifEmpty{rows}).filter{it.state=="PENDING_CONFIRMATION" && clock-it.lastObservedAtMs in 0L..180_000L}
+        (immediateRows?:rows).filter{it.state=="PENDING_CONFIRMATION" && clock-it.lastObservedAtMs in 0L..180_000L}
         else emptyList()
     val visibleRows = if (showHistory) rows.filterNot{it.state=="PENDING_CONFIRMATION"} else rows.filter { it.state == "IN_RANGE" }
     LazyColumn(
