@@ -69,6 +69,7 @@ private enum class LiteTone { POSITIVE, WARNING, NEGATIVE, INFO, NEUTRAL }
 fun FixedLiteApp(viewModel: TraderViewModel = hiltViewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val immediateFixed by viewModel.fixedImmediateDisplay.collectAsStateWithLifecycle()
+    val immediateRange by viewModel.rangeImmediateDisplay.collectAsStateWithLifecycle()
     var page by rememberSaveable { mutableStateOf(LitePage.FIXED) }
     var confirmBuy by remember { mutableStateOf<String?>(null) }
     var confirmEnable by remember { mutableStateOf<String?>(null) }
@@ -170,7 +171,7 @@ fun FixedLiteApp(viewModel: TraderViewModel = hiltViewModel()) {
                 LitePage.RESEARCH -> ResearchHub { page=it }
                 LitePage.CANDLE_RESEARCH -> CandleResearchScreen(viewModel)
                 LitePage.FIXED -> LiteFixedScreen(state, viewModel::generateFixed, immediateRows = immediateFixed) { confirmBuy = it }
-                LitePage.WORKING_RANGE -> LiteRangeScreen(state)
+                LitePage.WORKING_RANGE -> LiteRangeScreen(state, immediateRange)
                 LitePage.MANUAL -> LiteManualScreen(state, viewModel)
                 LitePage.LARGE_CAP -> LargeCapResearchScreen(state,viewModel::refreshResearchView)
                 LitePage.SIX_MONTH_LOW -> SixMonthLowResearchScreen(state,viewModel::scanLowRangeNow) {
@@ -999,12 +1000,17 @@ internal fun LiteManualScreen(state: TraderUiState, viewModel: TraderViewModel) 
 
 
 @Composable
-internal fun LiteRangeScreen(state: TraderUiState) {
+internal fun LiteRangeScreen(state: TraderUiState, immediateRows: List<WorkingRangeRecommendationDto> = emptyList()) {
     val rows = state.dashboard?.workingRangeRecommendations.orEmpty()
         .sortedWith(compareBy<WorkingRangeRecommendationDto> { it.state != "IN_RANGE" }.thenByDescending { it.confirmedAtMs })
     val confirmed = rows.count { it.state == "IN_RANGE" }
     var showHistory by rememberSaveable { mutableStateOf(false) }
-    val visibleRows = if (showHistory) rows else rows.filter { it.state == "IN_RANGE" }
+    val clock by produceState(System.currentTimeMillis()) { while(true){value=System.currentTimeMillis();kotlinx.coroutines.delay(1000L)} }
+    val marketOpen=NseEquitySessionCalendar.isFixedScanWindow(Instant.ofEpochMilli(clock).atZone(ZoneId.of("Asia/Kolkata")))
+    val pending = if(marketOpen && state.settings.fixedScannerEnabled && state.settings.brokerAuthenticated && !state.brokerReconnectRequired)
+        (immediateRows.ifEmpty{rows}).filter{it.state=="PENDING_CONFIRMATION" && clock-it.lastObservedAtMs in 0L..180_000L}
+        else emptyList()
+    val visibleRows = if (showHistory) rows.filterNot{it.state=="PENDING_CONFIRMATION"} else rows.filter { it.state == "IN_RANGE" }
     LazyColumn(
         Modifier.fillMaxSize().testTag("working-range-screen"),
         contentPadding = PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 24.dp),
@@ -1032,6 +1038,17 @@ internal fun LiteRangeScreen(state: TraderUiState) {
                 { MetricTile("Candidates", rows.size.toString(), "Retained observations") },
                 { MetricTile("Confirmed", confirmed.toString(), "IN_RANGE after distinct scans", tone = if (confirmed > 0) LiteTone.POSITIVE else LiteTone.NEUTRAL) }
             )
+        }
+        if(pending.isNotEmpty()){
+            item(key="range-pending-title"){SectionTitle("Early Range watch","First qualifying scan · not a BUY")}
+            items(pending,key={"range-watch-"+it.symbol}){row->
+                LiteCard {
+                    Text(row.symbol+" · "+rupees(row.firstQualifiedPrice),fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleMedium)
+                    StatusPill("CONFIRMATION 1/2",LiteTone.INFO)
+                    Text("VWAP "+num(row.vwapExtensionAtr)+" ATR · RSI "+num(row.rsi),style=MaterialTheme.typography.labelSmall)
+                    Text("Research observation only; next independent scan must confirm.",style=MaterialTheme.typography.labelSmall)
+                }
+            }
         }
         item(key = "range-title") {
             SectionTitle("Current range candidates", "$confirmed confirmed · research status")
@@ -1070,6 +1087,10 @@ private fun WorkingRangeCard(row: WorkingRangeRecommendationDto,research: com.mu
             StatusPill(prettyState(row.state), tone)
         }
         Text(prettyState(row.autoBuyState),style=MaterialTheme.typography.labelSmall)
+        Text("First qualification "+rupees(row.firstQualifiedPrice)+" · entry drift "+pct(row.driftFromFirstQualifiedPct),style=MaterialTheme.typography.bodySmall)
+        if(com.multify.traderpro.engine.RangeTimingResearchPolicy.extended(row.vwapExtensionAtr,row.driftFromFirstQualifiedPct,row.rsiSlope)){
+            Text("Timing caution · possible extended entry (research only)",color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.labelSmall)
+        }
         DisclosureSection("details",initiallyExpanded=false) {
         CompactTradePrices(row.entryPrice, row.targetPrice,
             row.entryPrice.takeIf { it.isFinite() && it > 0.0 }?.let(com.multify.traderpro.engine.WorkingRangeExitPolicy::stopPrice))
