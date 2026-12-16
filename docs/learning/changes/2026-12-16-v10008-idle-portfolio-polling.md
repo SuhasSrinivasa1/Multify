@@ -30,9 +30,9 @@ The audit event now distinguishes:
 
 ## Safety invariants preserved
 
-This change does **not** slow the app-owned holding protection path. App-owned/unresolved rows, pending entries and critical trades do not enter the idle skip path. Every BUY continues to force fresh Alpha holdings/positions reads. Existing app-owned GTT creation, modification, verification and SELL protection paths are unchanged. This TEST does not add a per-BUY active-GTT-list preflight; that remains a separate P1 safety review item before enabling AutoBuy. BUY/SELL, child SELL, GTT creation/modification/reconciliation, stop-loss, trail-arm, ratchet and watchdog behaviour are otherwise unchanged.
+This change does **not** slow the app-owned holding protection path. App-owned/unresolved rows, pending entries and critical trades do not enter the idle skip path. Every BUY now forces fresh Alpha holdings/positions reads **and** a complete active-GTT list read. An active GTT for the same symbol blocks the BUY; an unavailable or incomplete active-GTT list also prevents order submission. The new `BuyGttConflictPolicyTest` verifies case-insensitive same-symbol blocking and fail-closed blank-symbol handling. Existing app-owned GTT creation, modification, verification and SELL protection paths are unchanged. BUY/SELL, child SELL, GTT creation/modification/reconciliation, stop-loss, trail-arm, ratchet and watchdog thresholds are otherwise unchanged.
 
-The 120-second interval applies only to idle read-only external inventory observation. It is not a trading-signal or profitability change.
+The 120-second interval applies only to idle read-only external inventory/GTT observation. It is not a trading-signal or profitability change.
 
 ## Frozen areas
 
