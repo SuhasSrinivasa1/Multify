@@ -1344,7 +1344,8 @@ class TradingEngineService : Service() {
             }+if(symbols.size>6)"\n+"+(symbols.size-6)+" more; see Research" else ""
             manager.notify(69000+side,NotificationCompat.Builder(this,channel)
                 .setSmallIcon(R.drawable.ic_stat_trader).setContentTitle("Candle research "+direction+" · "+symbols.joinToString().take(100))
-                .setContentText("Conditional trigger · research only · no order")
+                .setContentText("Single directional conditional watch · research only · no order")
+                .setTimeoutAfter((group.minOf{it.detectedAtMs}+60*60_000L-System.currentTimeMillis()).coerceAtLeast(1L))
                 .setStyle(NotificationCompat.BigTextStyle().bigText(message))
                 .setAutoCancel(true).build())
         }

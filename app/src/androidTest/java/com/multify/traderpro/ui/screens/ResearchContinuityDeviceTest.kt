@@ -35,6 +35,39 @@ class ResearchContinuityDeviceTest {
         compose.onNodeWithText("Swing",substring=false).performClick()
         compose.onNodeWithText("Swing history incomplete",substring=true).assertExists()
     }
+    @Test fun candleOneSideRestoreRejectsOverlappingEpisodesAndPreservesLegacy(){
+        val base=InstrumentationRegistry.getInstrumentation().targetContext
+        val temp=File(base.cacheDir,"candle-one-side-"+UUID.randomUUID()).apply{mkdirs()}
+        val context=object:ContextWrapper(base){override fun getFilesDir():File=temp}
+        val store=com.multify.traderpro.data.repository.CandleResearchStore(context)
+        val gson=com.google.gson.Gson()
+        val at=java.time.ZonedDateTime.parse("2026-12-15T10:30:00+05:30[Asia/Kolkata]").toInstant().toEpochMilli()
+        fun row(side:Int,minutes:Int,legacy:Boolean=false):com.multify.traderpro.data.repository.CandleResearchStore.Row{
+            val pattern=if(side==1)"NR4 bullish breakout" else "NR4 bearish breakdown"
+            val barAt=at-minutes*60_000L
+            val match=com.multify.traderpro.engine.CandleResearchPolicy.Match(pattern,side,100.0,
+                100.0+side*3,100.0-side*2,barAt,20.0,40.0,40.0,1.0,98.0,102.0,1.1,"test",2.0,
+                logicVersion=if(legacy)com.multify.traderpro.engine.CandleResearchPolicy.VERSION
+                    else com.multify.traderpro.engine.CandleOneSidePolicy.VERSION)
+            return com.multify.traderpro.data.repository.CandleResearchStore.Row(
+                "TRIVENI|"+minutes+"|"+barAt+"|"+pattern,"TRIVENI",minutes,at,match)
+        }
+        try{
+            val initial=store.snapshot()
+            assertEquals(2,store.restore(gson.toJson(initial.copy(rows=listOf(row(1,15),row(-1,5),row(-1,15,true))))))
+            val snapshot=store.snapshot()
+            assertEquals(2,snapshot.rows.size)
+            assertEquals(1,snapshot.overall.events)
+            assertEquals(1,snapshot.rows.count{it.match.logicVersion==com.multify.traderpro.engine.CandleOneSidePolicy.VERSION})
+            val bar=com.multify.traderpro.engine.FixedCandle(at,99.0,99.5,97.0,98.0,100.0)
+            store.evaluate(listOf(com.multify.traderpro.data.repository.CandleResearchStore.Input(
+                "TRIVENI",15,listOf(bar),at+900_000L,2.0,98.0)),at+900_000L,detectNew=false)
+            val result=store.snapshot().rows.single{it.match.logicVersion==com.multify.traderpro.engine.CandleOneSidePolicy.VERSION}
+            assertEquals("INVALIDATED_BEFORE_TRIGGER",result.status)
+            assertNull(result.netPct)
+            assertEquals(0,store.restore(gson.toJson(initial.copy(rows=listOf(row(-1,5))))))
+        }finally{temp.deleteRecursively()}
+    }
     @Test fun isolatedPortableHistoricalRoundTripPreservesExistingDay(){
         val base=InstrumentationRegistry.getInstrumentation().targetContext
         val temp=File(base.cacheDir,"portable-test-"+UUID.randomUUID()).apply{mkdirs()}

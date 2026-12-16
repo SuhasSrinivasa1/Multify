@@ -13,6 +13,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable internal fun CandleResearchScreen(vm:TraderViewModel){
     var data by remember { mutableStateOf<CandleResearchStore.Snapshot?>(null) }
@@ -21,7 +23,10 @@ import kotlinx.coroutines.delay
     var catalog by remember { mutableStateOf(false) }
     var period by remember { mutableStateOf("All retained") }
     var showHistory by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit){while(true){data=vm.candleResearchSnapshot();health=vm.candleResearchStatus();delay(15_000L)}}
+    LaunchedEffect(Unit){while(true){
+        val result=withContext(Dispatchers.IO){vm.candleResearchSnapshot() to vm.candleResearchStatus()}
+        data=result.first;health=result.second;delay(15_000L)
+    }}
     fun fmt(x:Double)=String.format(Locale.US,"%.2f",x)
     fun mins(x:Long)=String.format(Locale.US,"%.1f",x/60_000.0)
     val s=data
@@ -90,8 +95,9 @@ import kotlinx.coroutines.delay
                 Text("Research quality "+(m.qualityScore?.let{it.toString()+"/10"}?:"incomplete")+
                     " pre-trigger heuristic /10 (maximum 9 before trigger), not a probability · "+m.qualityComponents)
                 Text(m.context)
-                Text("Discovery "+m.discoverySource+" · Fixed overlap "+(if(m.fixedOverlap)"YES" else "NO")+
-                    " (annotation only; "+(if(m.fixedDirectionalAgreement)"direction aligned" else "not direction-aligned/overlap")+")")
+                Text("Discovery "+m.discoverySource+" · Fixed overlap "+
+                    (if(m.discoverySource!="CANDLE_FULL_NSE_LTP_ROTATION")"NOT MEASURED" else if(m.fixedOverlap)"YES" else "NO")+
+                    " (annotation only)")
                 Text("Observed "+Instant.ofEpochMilli(row.detectedAtMs).atZone(ZoneId.of("Asia/Kolkata")).format(DateTimeFormatter.ofPattern("dd MMM HH:mm:ss"))+" IST")
                 Text("Reference "+Instant.ofEpochMilli(row.referenceAtMs).atZone(ZoneId.of("Asia/Kolkata")).format(DateTimeFormatter.ofPattern("HH:mm:ss"))+" IST · client receipt, not verified exchange tick age")
                 Text("Research R:R 1.5:1 · not tick-rounded executable prices")

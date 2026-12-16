@@ -181,7 +181,9 @@ internal class CandleResearchStore(context:Context){
                 val c=s.candidate
                 c.minutes.toString()+"m:"+c.match.pattern+":"+s.support+"/"+s.oppose+":"+s.evidence
             }.take(6000)
-            val anchor=options.maxOfOrNull{it.match.barAtMs}?:inputs.filter{it.symbol.equals(symbol,true)}.maxOfOrNull{it.asOf}?:now
+            // Deduplicate repeated scans of the same completed interval, including no-pattern observations.
+            val anchor=options.maxOfOrNull{it.match.barAtMs}?:inputs.filter{it.symbol.equals(symbol,true)&&it.minutes>0}
+                .maxOfOrNull{val step=it.minutes*60_000L;(it.asOf/step-1)*step}?:now
             val trace=DirectionTrace(symbol,anchor,reason,evidence)
             if(traces.none{it.symbol==trace.symbol&&it.asOf==trace.asOf&&it.reason==trace.reason&&it.evidence==trace.evidence})traces+=trace
             if(locked||winner==null)continue
@@ -251,7 +253,7 @@ internal class CandleResearchStore(context:Context){
             if(valid&&!conflicts&&r.id !in rows){rows[r.id]=r;added++}
         }
         val traces=(prior.directionTraces.orEmpty()+parsed.directionTraces.orEmpty().takeLast(250).filter{
-            it.symbol.matches(Regex("[A-Z0-9&._-]{1,32}"))&&it.asOf>0&&it.evidence.length<=6000&&it.reason.length<=80
+            runCatching{it.symbol.matches(Regex("[A-Z0-9&._-]{1,32}"))&&it.asOf>0&&it.evidence.length<=6000&&it.reason.length<=80}.getOrDefault(false)
         }).distinct().takeLast(250)
         if(added>0||traces!=prior.directionTraces)save(prior.copy(rows=rows.values.sortedByDescending{it.detectedAtMs}.take(5000),directionTraces=traces))
         return added
@@ -303,7 +305,7 @@ internal class CandleResearchStore(context:Context){
                 sessions,(wins+1.0)/(resolved.size+2.0)*100.0,lohi.first,lohi.second,
                 evidence(resolved.size,sessions))
         }.sortedWith(compareByDescending<ContextStat>{it.resolved}.thenByDescending{it.events}).take(80)
-        val independent=currentRows.filter{it.match.discoverySource in setOf("CANDLE_FULL_NSE_LTP_ROTATION","CANDLE_INDEPENDENT_OPEN_MOVE_RANK_SHARED_15M")}
+        val independent=currentRows.filter{it.match.discoverySource=="CANDLE_FULL_NSE_LTP_ROTATION"}
         val overlap=independent.count{it.match.fixedOverlap}
         val agree=independent.count{it.match.fixedDirectionalAgreement}
         return Snapshot(s.rows,stats(currentRows),s.evaluatedSymbols,s.lastEvaluatedAtMs,P.catalog,
