@@ -156,6 +156,10 @@ PORTFOLIO_V2_APPROVED = set(["app/build.gradle.kts","app/src/main/java/com/multi
 FIXED_DISPLAY_REVISION = "db70a4546cca0d5e8ead55b275242b37856cb597"
 FIXED_DISPLAY_APPROVED = set(["app/build.gradle.kts","app/src/main/java/com/multify/traderpro/engine/FixedImmediateDisplayPolicy.kt","app/src/main/java/com/multify/traderpro/data/repository/FixedRecommendationStore.kt","app/src/main/java/com/multify/traderpro/data/repository/TradingRepository.kt","app/src/main/java/com/multify/traderpro/ui/screens/TraderViewModel.kt","app/src/main/java/com/multify/traderpro/ui/screens/FixedLiteApp.kt"])
 
+# Owner-approved bounded timing research; unchanged production Fixed model.
+FIXED_TIMING_SHADOW_REVISION = "b399a1b0e6c3a42aa438c90ff158eeaa5892db76"
+FIXED_TIMING_SHADOW_APPROVED = set(["app/build.gradle.kts","app/src/main/java/com/multify/traderpro/engine/FixedTimingShadowPolicy.kt","app/src/main/java/com/multify/traderpro/data/repository/TradingRepository.kt","app/src/main/java/com/multify/traderpro/service/TradingEngineService.kt"])
+
 def main():
     m = json.loads(MANIFEST.read_text(encoding="utf-8"))
     if (m["schema"] != "phayra-strategy-source-lock-v1" or
@@ -217,7 +221,10 @@ def main():
     fixed_display = tree(FIXED_DISPLAY_REVISION)
     if {p for p, _ in differences(portfolio_v2, fixed_display)} != FIXED_DISPLAY_APPROVED:
         raise SystemExit("STRATEGY_LOCK_FAIL: immediate display exceeds reviewed paths")
-    delta = differences(fixed_display, tree("HEAD"))
+    fixed_timing_shadow = tree(FIXED_TIMING_SHADOW_REVISION)
+    if {p for p, _ in differences(fixed_display, fixed_timing_shadow)} != FIXED_TIMING_SHADOW_APPROVED:
+        raise SystemExit("STRATEGY_LOCK_FAIL: timing shadow exceeds reviewed paths")
+    delta = differences(fixed_timing_shadow, tree("HEAD"))
     dirty = {p.decode("utf-8") for p in git("diff", "--name-only", "-z", "HEAD").split(b"\0") if p}
     dirty |= {p.decode("utf-8") for p in git("ls-files", "--others", "--exclude-standard", "-z").split(b"\0") if p}
     delta.extend((p, "WORKTREE") for p in sorted(dirty) if in_scope(p))
@@ -225,7 +232,7 @@ def main():
         for path, reason in delta:
             print(reason, path, file=sys.stderr)
         raise SystemExit("STRATEGY_LOCK_FAIL: explicit owner approval and a new reviewed source lock required")
-    print("STRATEGY_LOCK_PASS:", len(fixed_display), "files match approved immediate display overlay", FIXED_DISPLAY_REVISION, "portfolio v2 overlay", PORTFOLIO_V2_REVISION, "morning auth overlay", MORNING_AUTH_REVISION, "research continuity overlay", RESEARCH_CONTINUITY_REVISION, "clarity overlay", CLARITY_REVISION, "manual trade delivery", MANUAL_TRADE_DELIVERY_REVISION, "manual MIS target overlay", MANUAL_MIS_TARGET_REVISION, "portfolio display overlay", PORTFOLIO_DISPLAY_REVISION, "history overlay", CANDLE_HISTORY_REVISION, "independence overlay", CANDLE_INDEPENDENCE_REVISION, "reliability overlay", RELIABILITY_TEST_REVISION, "evidence overlay", EVIDENCE_TEST_REVISION, "swing overlay", SWING_ALERT_TEST_REVISION, "candle/news overlay", CANDLE_NEWS_REVISION, "candle overlay", CANDLE_TEST_REVISION, "performance overlay", PERFORMANCE_TEST_REVISION, "previous overlay", REVISION, "original baseline", BASELINE)
+    print("STRATEGY_LOCK_PASS:", len(fixed_timing_shadow), "files match approved timing shadow overlay", FIXED_TIMING_SHADOW_REVISION, "immediate display overlay", FIXED_DISPLAY_REVISION, "portfolio v2 overlay", PORTFOLIO_V2_REVISION, "morning auth overlay", MORNING_AUTH_REVISION, "research continuity overlay", RESEARCH_CONTINUITY_REVISION, "clarity overlay", CLARITY_REVISION, "manual trade delivery", MANUAL_TRADE_DELIVERY_REVISION, "manual MIS target overlay", MANUAL_MIS_TARGET_REVISION, "portfolio display overlay", PORTFOLIO_DISPLAY_REVISION, "history overlay", CANDLE_HISTORY_REVISION, "independence overlay", CANDLE_INDEPENDENCE_REVISION, "reliability overlay", RELIABILITY_TEST_REVISION, "evidence overlay", EVIDENCE_TEST_REVISION, "swing overlay", SWING_ALERT_TEST_REVISION, "candle/news overlay", CANDLE_NEWS_REVISION, "candle overlay", CANDLE_TEST_REVISION, "performance overlay", PERFORMANCE_TEST_REVISION, "previous overlay", REVISION, "original baseline", BASELINE)
 
 if __name__ == "__main__":
     main()
