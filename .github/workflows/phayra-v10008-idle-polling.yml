@@ -71,7 +71,7 @@ jobs:
             "PublicationOutcomeEvidencePolicyTest","CandleOutcomeAccountingPolicyTest",
             "ResearchLtpBatchJournalTest","NewsStructuredFilingTest",
             "IndependentRangeShadowPolicyTest","SwingObservedForwardPolicyTest","DailyTopFivePortableBackupTest",
-            "MorningAuthenticationPolicyTest","PortfolioResearchV2Test","PortfolioShadowPolicyTest","PortfolioLadderPolicyTest","FixedImmediateDisplayPolicyTest","FixedTimingShadowPolicyTest","RangeTimingResearchPolicyTest","CandleOneSidePolicyTest","IdleBrokerPollingPolicyTest"
+            "MorningAuthenticationPolicyTest","PortfolioResearchV2Test","PortfolioShadowPolicyTest","PortfolioLadderPolicyTest","FixedImmediateDisplayPolicyTest","FixedTimingShadowPolicyTest","RangeTimingResearchPolicyTest","CandleOneSidePolicyTest","IdleBrokerPollingPolicyTest","BuyGttConflictPolicyTest"
           ):
               assert any(name in x.attrib.get("name","") for x in rows),name
           print("Android tests passed",sum(int(x.attrib.get("tests",0)) for x in rows))
