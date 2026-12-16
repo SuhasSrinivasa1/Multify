@@ -23,4 +23,4 @@ Recommended payload fields:
 
 The importer hashes the file and payload, deduplicates repeated imports, and preserves missing fields as UNKNOWN. A record is point-in-time eligible only if the actual availability time is no later than the recommendation decision. A source URL alone does not prove the issuer match or truth of the headline.
 
-The v10.1.0 desktop branch can ingest these records. Automatic Android-to-desktop export remains an open integration item; do not describe imported research as live until the export/receipt path is verified.
+The v10.1.0 desktop branch also imports the existing Android diagnostic ZIP streams (Fixed progression, Working Range recommendations, Candle research, Equity/fundamental reports, Forecast, Univest, outcome chronology and decision-evidence journal). Sensitive order/GTT/account IDs are stripped. Place a ZIP in the local inbox for ingestion. Automatic Android-to-desktop file transfer remains open; until it is verified, call this periodic diagnostic-import correlation, not a live streaming feed.

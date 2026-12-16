@@ -36,7 +36,8 @@ Full live strategy parity (Fixed A/B, original Working Range confirmation, 74 Ca
 ## v10.1.0 research automation additions
 
 The consolidated TEST branch adds:
-- A content-addressed evidence graph joining imported Fixed, Working Range, Candle, news, institutional, equity/fundamental, swing and other research events by verified symbol/ISIN.
+- A content-addressed evidence graph joining imported Fixed, Working Range, Candle, news, institutional, equity/fundamental, swing, outcome, execution and protection events by symbol/ISIN.
+- Android diagnostic ZIP import for working_range_recommendations_v9021, candle_research_v1, research, forecasts, Univest, outcome chronology, 5m shadows, Fixed progression, daily shadow review and decision_evidence journal. Sensitive order/GTT/account identifiers are stripped. Client journal events are never labelled broker-confirmed.
 - Exact unique issuer resolution against the official NSE symbol master. No fuzzy ticker guessing. Unresolved and ambiguous headlines remain unresolved.
 - Separate publication, receipt, availability and decision timestamps. A headline received after a recommendation is never treated as pre-decision information.
 - NSE announcements, NSE financial-results and BSE announcement feed polling; sentiment labels are keyword evidence only, not trading instructions.

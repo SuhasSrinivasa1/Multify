@@ -3,7 +3,7 @@ from __future__ import annotations
 import csv, hashlib, json, math, re, sqlite3, unicodedata
 from collections import Counter, defaultdict
 from pathlib import Path
-ALLOWED_KINDS={"fixed","factor","news","working_range","candle","institutional","fundamental","equity","swing","forecast","univest"}
+ALLOWED_KINDS={"fixed","factor","news","working_range","candle","institutional","fundamental","equity","swing","forecast","univest","outcome","execution","protection","daily_top_five"}
 SYMBOL_RE=re.compile(r"^[A-Z0-9][A-Z0-9&.\-]{0,29}$")
 def canon(value): return json.dumps(value,sort_keys=True,separators=(",",":"),ensure_ascii=False,allow_nan=False)
 def sha(value): return hashlib.sha256(canon(value).encode("utf-8")).hexdigest()
@@ -77,12 +77,12 @@ def normalize_event(kind,identity,payload,master):
         resolution=resolution or payload.get("issuerResolution") or ("SOURCE_SYMBOL" if symbol else "MISSING_SYMBOL")
     published=_first(payload,"publishedAtMs","published_at_ms","publicationAtMs","generatedAtMs","evaluation_completed_at_ms","asOfMs","as_of_ms")
     received=_first(payload,"firstSeenAtMs","receivedAtMs","received_at_ms","ingestedAtMs","observedAtMs")
-    if kind in ("fixed","working_range","candle","equity","swing","forecast","univest") and published is None:
+    if kind in ("fixed","working_range","candle","equity","swing","forecast","univest","daily_top_five") and published is None:
         published=_first(payload,"decisionAtMs","decision_at_ms","createdAtMs")
     available=max(x for x in (published,received) if x is not None) if published is not None or received is not None else None
     decision=_first(payload,"decisionAtMs","decision_at_ms","generatedAtMs","recommendationAtMs")
     if kind=="fixed" and decision is None: decision=published
-    strategy=payload.get("strategy") or {"fixed":"Fixed","working_range":"Working Range","candle":"Candle","equity":"Equity","swing":"Swing","forecast":"Forecast","univest":"Univest","institutional":"Institutional","fundamental":"Fundamentals","news":"News"}.get(kind,"UNCLASSIFIED")
+    strategy=payload.get("strategy") or payload.get("engine") or {"fixed":"Fixed","working_range":"Working Range","candle":"Candle","equity":"Equity","swing":"Swing","forecast":"Forecast","univest":"Univest","institutional":"Institutional","fundamental":"Fundamentals","news":"News","outcome":"Outcome","execution":"Execution","protection":"Protection","daily_top_five":"Daily Top 5"}.get(kind,"UNCLASSIFIED")
     source_id=str(identity); content_hash=sha(payload); evidence_id=sha({"kind":kind,"source_id":source_id,"content_hash":content_hash})
     return {"evidence_id":evidence_id,"kind":kind,"strategy":str(strategy),"source_id":source_id,"source_hash":content_hash,
         "source":payload.get("source") or payload.get("sourceUrl"),"source_verified":payload.get("sourceVerified") is True,
@@ -103,7 +103,7 @@ def build_graph(rows,master=None):
             item=normalize_event(row.get("kind"),row.get("id") or row.get("source_id"),row.get("payload") or {},master)
             if item: nodes.append(item)
     decisions=[x for x in nodes if x.get("decision_at_ms") is not None and x.get("kind") in ("fixed","working_range","candle","equity","swing","forecast","univest")]
-    max_age={"news":7*86400_000,"factor":2*3600_000,"institutional":120*86400_000,"fundamental":400*86400_000,"equity":400*86400_000}
+    max_age={"news":7*86400_000,"factor":2*3600_000,"institutional":120*86400_000,"fundamental":400*86400_000,"equity":400*86400_000,"outcome":60*86400_000,"execution":14*86400_000,"protection":14*86400_000,"daily_top_five":30*86400_000}
     edges=[]; seen=set()
     for decision in decisions:
         if not decision.get("symbol"): continue

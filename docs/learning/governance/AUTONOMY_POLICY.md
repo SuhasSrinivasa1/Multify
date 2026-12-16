@@ -12,7 +12,7 @@
 ## Evidence and news
 - Every event receives a content-addressed evidence ID and source hash.
 - NSE symbol identity is resolved only by an exact unique symbol or company-name match against the official NSE symbol master.
-- Publication time and system receipt time are distinct. Availability is the later of the two.
+- Publication time and system receipt time are distinct. Availability is the later of the two. Android diagnostic ZIP imports include strategy, outcome, execution and protection observations after sensitive order/GTT/account identifiers are stripped; these remain app-observed, not broker-confirmed.
 - Only events available no later than the recommendation decision can be marked point-in-time eligible.
 - Published-before-but-received-after, post-decision and unknown-time events remain separate categories.
 - News sentiment is keyword evidence, not truth or trade authority. Ambiguous or unresolved events are not promoted.

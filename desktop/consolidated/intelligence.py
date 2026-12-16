@@ -12,7 +12,7 @@ import credentials
 import evidence, data_sources, benchmark, engineering, fine_tune
 from urllib.parse import urlsplit, parse_qs
 
-VERSION='2026.12.16-intelligence.1'
+VERSION='2026.12.16-intelligence.2'
 RSS='https://archives.nseindia.com/content/RSS/Online_announcements.xml'
 SECTIONS=('Fixed','Working Range','Candle','Equity','News','Institutional','Forecast','Univest','API')
 CATEGORIES=('earnings','contract','governance','regulatory','capital','management','other')
@@ -39,6 +39,46 @@ def file_hash(p):
     with p.open('rb') as f:
         for b in iter(lambda:f.read(1024*1024),b''): h.update(b)
     return h.hexdigest()
+SENSITIVE_EVIDENCE_KEY=re.compile(r"(?:order.?id|gtt.?id|token|secret|api.?key|account|client.?id|password|authorization|phone|email|bank|upi)",re.I)
+DECISION_EVIDENCE_KIND={"FIXED_ENGINE":"fixed","FIXED_AUTO_BUY":"fixed","FORECAST_NEWS":"news",
+    "FORECAST_UNIVEST":"univest","MULTIFY_RESEARCH":"fundamental","SIGNAL":"univest",
+    "WORKING_RANGE":"working_range","CANDLE_RESEARCH":"candle","INSTITUTIONAL":"institutional",
+    "EQUITY":"equity","SWING":"swing","EXECUTION":"execution","PROTECTION":"protection",
+    "HOLDING":"execution","SELL":"execution","GTT":"protection"}
+def safe_evidence(value,depth=0):
+    if depth>5: return None
+    if isinstance(value,dict):
+        return {str(k):safe_evidence(v,depth+1) for k,v in value.items()
+                if not SENSITIVE_EVIDENCE_KEY.search(str(k)) and k not in ("raw_body","raw_headers","access_token","refresh_token")}
+    if isinstance(value,list): return [safe_evidence(x,depth+1) for x in value[:2000]]
+    if isinstance(value,str): return value[:8000]
+    if value is None or isinstance(value,(bool,int,float)): return value
+    return str(value)[:500]
+def archive_records(value):
+    if isinstance(value,list): return [x for x in value if isinstance(x,dict)]
+    if isinstance(value,dict):
+        for key in ("events","rows","records","items","recommendations","candidates","snapshots","observations","setups","decisions","reports","trades"):
+            if isinstance(value.get(key),list): return [x for x in value[key] if isinstance(x,dict)]
+        return [value] if value else []
+    return []
+def ingest_archive_event(c,kind,filename,row,version):
+    p=safe_evidence(row)
+    if not isinstance(p,dict): return
+    details=p.get("details")
+    if isinstance(details,dict):
+        for key,value in details.items(): p.setdefault(key,value)
+    p["version"]=version; p["source"]=p.get("source") or ("android-diagnostic:"+filename); p["sourceVerified"]=False
+    received=next((p.get(k) for k in ("receivedAtMs","firstSeenAtMs","observedAtMs","evaluation_completed_at_ms","at_ms","atMs","timestampMs") if number(p.get(k))),None)
+    if received is not None: p.setdefault("receivedAtMs",int(received))
+    decision=next((p.get(k) for k in ("decisionAtMs","recommendationAtMs","publishedAtMs","publicationAtMs","generatedAtMs","createdAtMs") if number(p.get(k))),None)
+    if decision is not None and kind in ("fixed","working_range","candle","equity","swing","forecast","univest","daily_top_five"):
+        p.setdefault("decisionAtMs",int(decision))
+    if "sample_n" not in p:
+        n=p.get("sampleCount") or p.get("sample_count")
+        if type(n) is int: p["sample_n"]=n
+    identity=version+":"+filename+":"+str(p.get("id") or p.get("recommendation_id") or p.get("event_id") or p.get("snapshot_key") or sha(p))
+    if len(canon(p))<=128*1024: add(c,kind,identity,p)
+
 def ingest(home,path):
     if path.is_symlink() or path.stat().st_size>LIMIT: raise ValueError('archive limit')
     key=file_hash(path)
@@ -59,6 +99,39 @@ def ingest(home,path):
                     p={f:r.get(f) for f in fields}; p['version']=version
                     identity=version+':'+str(r.get('id') or r.get('snapshot_key') or sha(p))
                     add(c,kind,identity,p)
+            optional_files=[
+                ('working_range','working_range_recommendations_v9021.json'),('candle','candle_research_v1.json'),
+                ('fundamental','research.json'),('forecast','long_forecasts.json'),('forecast','long_champions.json'),
+                ('forecast','forecast_research_snapshots.json'),('news','forecast_positive_evidence.json'),
+                ('univest','forecast_univest_same_day.jsonl'),('univest','forecast_univest_notification_capture.jsonl'),
+                ('univest','signals.json'),('outcome','research_outcome_chronology.jsonl'),
+                ('outcome','signal_price_observations.json'),('outcome','fixed_sampled_maturity_and_repeat_research.json'),
+                ('outcome','fixed_outcome_reconciliation_v9079.json'),('outcome','closed_long_trades.json'),
+                ('outcome','portfolio_shadow_research_v9060.json'),('execution','execution_samples.json'),
+                ('execution','fixed_auto_buy_orders.json'),('execution','forecast_auto_buy_orders.json'),
+                ('factor','fixed_5m_shadow_pairs.json'),('factor','fixed_market_pulse_research.json'),
+                ('factor','fixed_fast_candidates.json'),('factor','fixed_market_path.jsonl'),
+                ('fixed','fixed_scan_observations.json'),('fixed','fixed_primary_progression_v9017.json'),
+                ('fixed','fixed_first_primary_to_publication_study.json'),('fixed','fixed_publication_anchors_v9083.json'),
+                ('fixed','fixed_historical_research.json'),('fixed','fixed_imported_same_day_dedup.json'),
+                ('fixed','fixed_early_watch.json'),('daily_top_five','daily_shadow_review_v1.json')]
+            for kind,name in optional_files:
+                for row in archive_records(core.load(z,name,[])):
+                    ingest_archive_event(c,kind,name,row,version)
+            for row in core.load(z,'decision_evidence.jsonl',[]):
+                if not isinstance(row,dict): continue
+                category_name=str(row.get('category') or '').upper(); kind=DECISION_EVIDENCE_KIND.get(category_name)
+                if not kind: continue
+                event_name=str(row.get('event') or '')
+                details=safe_evidence(row.get('details') or {})
+                if not isinstance(details,dict): details={}
+                payload={**details,'category':category_name,'event':event_name,
+                    'source':'android-diagnostic:decision_evidence.jsonl','sourceVerified':False,
+                    'receivedAtMs':row.get('at_ms') or row.get('atMs'),'version':version}
+                if kind in ('fixed','working_range','candle','equity','swing','forecast','univest','daily_top_five') and any(x in event_name.upper() for x in ('PUBLISH','RECOMMEND','QUALIF','CONFIRM','SELECT')):
+                    payload['decisionAtMs']=row.get('at_ms') or row.get('atMs')
+                identity=version+':decision_evidence:'+sha({'category':category_name,'event':event_name,'at_ms':row.get('at_ms'),'payload':payload})
+                if len(canon(payload))<=128*1024: add(c,kind,identity,payload)
         c.execute('INSERT INTO imports VALUES(?)',(key,))
 def records(home,kind):
     with connect(home) as c: rows=c.execute('SELECT id,revision,payload FROM events WHERE kind=? ORDER BY id,revision',(kind,)).fetchall()

@@ -12,4 +12,4 @@ if [ -d private_evidence ]; then
     case "$f" in *Historical_Reference_Pack*) if [ ! -e "$HOME_DIR/reference/$(basename "$f")" ]; then cp "$f" "$HOME_DIR/reference/"; fi ;; *) if [ ! -e "$HOME_DIR/inbox/$(basename "$f")" ]; then cp "$f" "$HOME_DIR/inbox/"; fi ;; esac
   done
 fi
-exec python3 intelligence.py --news --benchmark --ollama-auto --autonomous-engineering --fine-tune "$@"
+exec python3 intelligence.py --watch-github --news --benchmark --ollama-auto --autonomous-engineering --fine-tune "$@"
