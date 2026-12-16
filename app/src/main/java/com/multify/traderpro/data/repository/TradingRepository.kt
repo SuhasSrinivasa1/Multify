@@ -511,14 +511,26 @@ class TradingRepository @Inject constructor(
         val policy=com.multify.traderpro.engine.IndependentRangeShadowPolicy
         val ranked=policy.rank(prices,opens,universe)
         val cached=candleHistoryCache.cachedSymbols()
+        // Reuse already-paid completed 15m history, anchored to the market snapshot.
+        // A later receipt cannot be used with an earlier quote; no lookahead.
+        val paid = fixedShadowReferences.entries.mapNotNull { (symbol, ref) ->
+            if (marketAt-ref.quoteCapturedAtMs in 0L..900_000L) {
+                val bars = com.multify.traderpro.engine.ConsolidatedResearchPolicy.completedBars(
+                    ref.evaluation.features.candles, ref.quoteCapturedAtMs)
+                if (bars.size >= 50) symbol to bars else null
+            } else null
+        }.toMap()
         val selected=(ranked.take(policy.MAX_CANDIDATES)+
-            ranked.filter{it.symbol in cached}.take(policy.MAX_CANDIDATES)).distinctBy{it.symbol}
+            ranked.filter{it.symbol in cached || it.symbol in paid}.take(policy.MAX_CANDIDATES)).distinctBy{it.symbol}
         for(candidate in selected){
-            val row=policy.evaluate(candidate,candleHistoryCache.read(candidate.symbol),marketAt)
+            val shared=paid[candidate.symbol]
+            val row=if(shared!=null) policy.evaluateCompleted(candidate,shared,marketAt)
+                else policy.evaluate(candidate,candleHistoryCache.read(candidate.symbol),marketAt)
             auditLogger.logAsync("WORKING_RANGE_INDEPENDENT_SHADOW","CANDIDATE_EVALUATED",mapOf(
                 "policy" to policy.VERSION,"symbol" to candidate.symbol,"price" to candidate.price,
                 "open_move_pct" to candidate.movePct,"sweep_at_ms" to marketAt,"bars" to row.bars,
                 "state" to row.reason,"reasons" to row.decision?.reasons,
+                "history_source" to if(shared!=null) "PAID_15M" else "LOCAL_5M_AGGREGATE",
                 "target_requirement_atr" to row.decision?.targetRequirementAtr,
                 "vwap_extension_atr" to row.decision?.vwapExtensionAtr,
                 "fixed_rank_used" to false,"order_authority" to false,"extra_groww_calls" to 0))
@@ -526,7 +538,8 @@ class TradingRepository @Inject constructor(
         auditLogger.logAsync("WORKING_RANGE_INDEPENDENT_SHADOW","SWEEP_COHORT",mapOf(
             "policy" to policy.VERSION,"sweep_at_ms" to marketAt,"universe" to universe.size,
             "positive_ranked" to ranked.size,"cache_symbols" to cached.size,
-            "ranked_with_cache" to ranked.count{it.symbol in cached},"sampled" to selected.size,
+            "ranked_with_cache" to ranked.count{it.symbol in cached || it.symbol in paid},"sampled" to selected.size,
+            "paid_15m_symbols" to paid.size,
             "selection" to "TOP_8_OPEN_MOVE_PLUS_TOP_8_CACHE_AVAILABLE","execution_authority" to false))
     }
     private var lastPaidCandleSweep=0L
@@ -6520,7 +6533,14 @@ class TradingRepository @Inject constructor(
         val produced = fixedRecommendationStore.recommendations(date)
             .filter { it.id in newlyPublishedIds }
             .sortedBy { it.generatedAtMs }
+        val allRows = fixedRecommendationStore.recommendations(date)
         val quotes = produced.map { row ->
+            val older = allRows.filter { it.id != row.id && it.symbol.equals(row.symbol,true) &&
+                it.generatedAtMs < row.generatedAtMs && it.status == "ACTIVE" }
+            auditLogger.logAsync("FIXED_EPISODE_SHADOW","UNRESOLVED_OVERLAP_V10009",mapOf(
+                "recommendation_id" to row.id,"symbol" to row.symbol,"prior_active_ids" to older.map { it.id },
+                "challenger_would_defer" to older.isNotEmpty(),"observed_after_scan" to true,
+                "production_changed" to false,"research_only" to true))
             val referenceAt = fixedShadowReferences[row.symbol]?.quoteCapturedAtMs
             val clientLag = com.multify.traderpro.engine.FixedScanLatencyShadowPolicy
                 .localQuoteToReadyMs(referenceAt, serviceScanStartMs, scanReadyAtMs)
@@ -11301,7 +11321,8 @@ class TradingRepository @Inject constructor(
                 fixedTimingShadowSeen[k]=row.scanAtMs
                 while(fixedTimingShadowSeen.size>128)fixedTimingShadowSeen.remove(fixedTimingShadowSeen.keys.first())
                 val feat=ref.evaluation.features
-                val bars=feat.candles
+                val bars=com.multify.traderpro.engine.ConsolidatedResearchPolicy.completedBars(
+                    feat.candles,ref.quoteCapturedAtMs)
                 val prior=fixedTimingShadowBars.put(k,bars)
                 val extension=p.extension(row.price,feat.vwap,feat.atr14)
                 auditLogger.logAsync("FIXED_TIMING_SHADOW","FIRST_PRIMARY_FEATURES_V10005",mapOf(
@@ -11311,6 +11332,10 @@ class TradingRepository @Inject constructor(
                     "risk" to p.risk(extension,feat.rsi14,feat.rsiSlope,feat.macdHistogramSlope),
                     "completed_candles" to bars.size,"prior_candles_available" to (prior!=null),
                     "completed_values_identical" to prior?.let{p.sameCompleted(it,bars)},
+                    "bar_progress_shadow" to com.multify.traderpro.engine.ConsolidatedResearchPolicy.barProgress(
+                        prior?.lastOrNull()?.ts,bars.lastOrNull()?.ts),
+                    "rvol_shadow" to com.multify.traderpro.engine.ConsolidatedResearchPolicy.volumeQuality(feat.rvol),
+                    "spread_shadow" to com.multify.traderpro.engine.ConsolidatedResearchPolicy.spreadQuality(feat.spreadBps),
                     "production_history_reused" to false,"research_only" to true))
             }
             // Prefer already received, real wire samples: no extra network traffic.
@@ -15995,18 +16020,34 @@ class TradingRepository @Inject constructor(
             "BUY blocked: ${capitalVerdict.reason} for ${symbol}"
         }
         // An unresolved order from any engine must be reconciled, not doubled.
-        val recentBrokerOrders = apiFactory.groww.orderList(bearer(token), page = 0)
-            .requirePayload("Alpha pending orders before BUY ${symbol}").orderList
-        val pendingProducts = if (manualMisEntry) setOf("CNC", "MIS") else setOf("CNC")
-        val unresolvedBrokerCncBuys = recentBrokerOrders.filter { row ->
-            row.transactionType.equals("BUY", true) &&
-                row.product.uppercase(Locale.US) in pendingProducts &&
-                row.orderStatus.orEmpty().uppercase(Locale.US) !in
-                    setOf("EXECUTED", "COMPLETED", "REJECTED", "CANCELLED", "FAILED")
+        // Groww returns at most 100 rows per page. Do not infer an empty pending
+        // book from page zero. Stop immediately on a conflict; fail closed if the
+        // book cannot be completely read within the bounded pagination budget.
+        val seenOrderIds = mutableSetOf<String>()
+        var completeOrderBook = false
+        var pagesRead = 0
+        for (page in 0 until 20) {
+            val brokerRows = apiFactory.groww.orderList(bearer(token), page = page, pageSize = 100)
+                .requirePayload("Alpha pending orders before BUY ${symbol}").orderList
+            pagesRead++
+            require(brokerRows.size <= 100 && brokerRows.all {
+                it.growwOrderId.isNotBlank() && seenOrderIds.add(it.growwOrderId)
+            }) { "BUY blocked: malformed or overlapping broker order pages" }
+            val pending = brokerRows.any { row ->
+                row.transactionType.orEmpty().uppercase(Locale.US) !in setOf("BUY","SELL") ||
+                    (row.transactionType.equals("BUY", true) &&
+                        row.orderStatus.orEmpty().uppercase(Locale.US) !in
+                            setOf("EXECUTED","COMPLETED","REJECTED","CANCELLED","FAILED"))
+            }
+            require(!pending) { "BUY blocked: pending or unverified broker BUY requires reconciliation" }
+            if (brokerRows.size < 100) {
+                completeOrderBook = true
+                break
+            }
         }
-        require(unresolvedBrokerCncBuys.isEmpty()) {
-            "BUY blocked: ${unresolvedBrokerCncBuys.size} pending broker CNC/MIS BUY order(s) require reconciliation"
-        }
+        require(completeOrderBook) { "BUY blocked: complete broker order book not verified" }
+        auditLogger.logAsync("SAFETY","ALPHA_PENDING_BOOK_VERIFIED_V10009",mapOf(
+            "pages" to pagesRead,"unique_order_ids" to seenOrderIds.size,"complete" to true))
         if (manualMisEntry) require(
             com.multify.traderpro.engine.MisIntradayLongPolicy.mayEnter(ZonedDateTime.now(INDIA))
         ) { "Manual MIS BUY blocked: 14:30 IST entry cutoff passed during preflight" }
