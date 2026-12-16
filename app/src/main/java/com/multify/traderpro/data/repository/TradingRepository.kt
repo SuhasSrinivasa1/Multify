@@ -3365,7 +3365,19 @@ class TradingRepository @Inject constructor(
                         "order_before_notification" to true,
                         "fixed_formula_changed" to false
                     ))
-                    _fixedDeliveryEvents.tryEmit(System.currentTimeMillis())
+                    val displayReadyAt = System.currentTimeMillis()
+                    _fixedDeliveryEvents.tryEmit(displayReadyAt)
+                    // Audit only after the existing order path. UI stream already emitted.
+                    val displayRows=fixedImmediateDisplay.value.filter{it.scanAtMs==lastFixedScanAtMs}
+                    if(displayRows.isNotEmpty()) auditLogger.logAsync("FIXED_ENTRY_TIMING", "IMMEDIATE_DISPLAY_READY_V10004", mapOf(
+                        "scan_at_ms" to lastFixedScanAtMs,"normal_delivery_ready_at_ms" to displayReadyAt,
+                        "rows" to displayRows.map{ row ->
+                            val receipt=fixedResearchQuoteReceipts[row.symbol.uppercase(Locale.US)]?.takeIf{it.scanStartMs==row.scanAtMs}?.receivedAtMs
+                            mapOf("symbol" to row.symbol,"observed_price" to row.price,"confirmed" to row.confirmed,
+                                "display_ready_at_ms" to row.readyAtMs,"source_client_received_at_ms" to receipt,
+                                "quote_to_display_ready_ms" to receipt?.let{row.readyAtMs-it},
+                                "lead_vs_normal_delivery_ms" to (displayReadyAt-row.readyAtMs))
+                        },"actual_render_verified" to false,"extra_api_calls" to 0,"trade_authority_changed" to false))
                 }
                 scanned
             } finally {
