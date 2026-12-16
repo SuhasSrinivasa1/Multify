@@ -7,6 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import consolidated as core
 import learning
+import workstation
 
 VERSION='2026.12.16-intelligence.1'
 RSS='https://archives.nseindia.com/content/RSS/Online_announcements.xml'
@@ -294,12 +295,10 @@ def main():
                 self.send_response(401); self.send_header('WWW-Authenticate','Basic realm="Phayra local"'); self.send_header('Cache-Control','no-store'); self.end_headers(); return
             if self.path=='/api/intelligence': body=canon(state['report']).encode(); ctype='application/json'
             elif self.path=='/baseline': body=core.page(state['original'],list(errors)); ctype='text/html; charset=utf-8'
-            elif self.path=='/':
-                r=state['report']; table=core.table
-                rows=[[x['symbol'],x['time'],x['market_regime'],x['reason'],x['prior'],x['mfe'],x['mae'],x['limits']] for x in r['cases']]
-                notes_path=home/'agent_latest.json'; notes=json.loads(notes_path.read_text()) if notes_path.exists() else {'status':'WAITING','text':'Configure local Ollama to generate research hypotheses.'}
-                sections=[('LLM research roles (unvalidated)',['Status','Notes'],[[notes.get('status'),notes.get('text')]]),('Context-linked Fixed outcomes (descriptive)',['Market','Slot','Interval','Tag','MFE observed','MFE ≥0.55'],r['context_outcomes']),('Service health',['Agent','Status'],list(services.copy().items())),('Import errors',['Archive','Error'],list(errors)),('Fixed decision evidence',['Symbol','IST','Market','Recorded reason','Earlier observations','MFE','MAE','Limits'],rows),('Range shadow reasons',['Minutes','Slot','Rule result','Count'],r['range']),('Candle shape research',['Minutes','Pattern','Distinct bars'],r['candles']),('News research (no trade signal)',['Category','Source','Headline','Published ms','Seen ms','Status'],r['news']),('Matched imported studies (unverified)',['Study'],[[x] for x in r['studies']]),('Permanent learning ledger',['ID','Recorded','Aggregate'],r['history'])]
-                body=('<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="60"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Phayra Intelligence</title><style>body{background:#111b29;color:#e7eef7;font:15px -apple-system,Arial,sans-serif;padding:22px}a{color:#9fe5d4}section{background:#1a283a;padding:16px;margin:15px 0;overflow:auto;border-radius:10px}table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid #40516a;padding:8px;text-align:left;vertical-align:top;overflow-wrap:anywhere}h1{color:#9fe5d4}</style><h1>Phayra Intelligence</h1><p>Research only. No live orders. <a href="/baseline">Consolidated benchmark dashboard</a></p><p>Market regimes are recorded labels, not live classifications. Candle shapes are three exploratory detectors, not 74-pattern parity. Equity/FII/DII require audited paired study input. News is categorized, not validated. Fixed and Forecast remain frozen.</p>'+''.join('<section><h2>'+html.escape(n)+'</h2>'+table(h,rows)+'</section>' for n,h,rows in sections)).encode(); ctype='text/html; charset=utf-8'
+            elif self.path in workstation.ROUTES:
+                notes_path=home/'agent_latest.json'
+                notes=json.loads(notes_path.read_text()) if notes_path.exists() else {'status':'WAITING','text':'Configure local Ollama to generate research hypotheses.'}
+                body=workstation.view(self.path,state['report'],state['original'],services.copy(),list(errors),home,notes); ctype='text/html; charset=utf-8'
             else: self.send_error(404); return
             self.send_response(200); self.send_header('Content-Type',ctype); self.send_header('Cache-Control','no-store'); self.send_header('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"); self.send_header('X-Content-Type-Options','nosniff'); self.end_headers(); self.wfile.write(body)
         def log_message(self,*args): pass

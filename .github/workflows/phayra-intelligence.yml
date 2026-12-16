@@ -17,8 +17,8 @@ jobs:
       - name: Compile and regression tests
         working-directory: desktop/consolidated
         run: |
-          python -m py_compile intelligence.py service-intelligence.py
-          python -m unittest -v test_consolidated.py test_intelligence.py
+          python -m py_compile intelligence.py service-intelligence.py workstation.py credentials.py
+          python -m unittest -v test_consolidated.py test_intelligence.py test_workstation.py
           bash -n install-intelligence.command
       - name: Authenticated loopback smoke test
         working-directory: desktop/consolidated
@@ -34,3 +34,6 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8765/)" = 401
           curl -fsS -u "admin:$(cat "$RUNNER_TEMP/intelligence/website-password.txt")" http://127.0.0.1:8765/api/intelligence > "$RUNNER_TEMP/intel.json"
           python -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["lesson"]["status"]=="DESCRIPTIVE_NOT_VALIDATED"' "$RUNNER_TEMP/intel.json"
+          for route in / /fixed /range /candles /news /studies /learning /benchmarks /system; do
+            curl -fsS -u "admin:$(cat "$RUNNER_TEMP/intelligence/website-password.txt")" "http://127.0.0.1:8765$route" -o /dev/null
+          done
