@@ -179,7 +179,8 @@ internal class CandleResearchStore(context:Context){
             val reason=if(locked)"EXISTING_EPISODE" else decision.reason
             val evidence=decision.scores.joinToString(" | "){s->
                 val c=s.candidate
-                c.minutes.toString()+"m:"+c.match.pattern+":"+s.support+"/"+s.oppose+":"+s.evidence
+                c.minutes.toString()+"m:"+c.match.pattern+":"+s.support+"/"+s.oppose+":"+s.evidence+
+                    ";volume_challenger="+com.multify.traderpro.engine.ConsolidatedResearchPolicy.volumeQuality(c.match.relativeVolume)
             }.take(6000)
             // Deduplicate repeated scans of the same completed interval, including no-pattern observations.
             val anchor=options.maxOfOrNull{it.match.barAtMs}?:inputs.filter{it.symbol.equals(symbol,true)&&it.minutes>0}
