@@ -147,8 +147,15 @@ internal class GrowwRateLimitInterceptor(
             ))
         }
         if (response.isSuccessful) synchronized(lock) {
-            if (path == "/v1/live-data/ltp")
-                alphaLtpPace = LtpAdaptivePacingPolicy.onSuccess(alphaLtpPace, SystemClock.elapsedRealtime())
+            if (path == "/v1/live-data/ltp") {
+                val previous = alphaLtpPace
+                alphaLtpPace = LtpAdaptivePacingPolicy.onSuccess(previous, SystemClock.elapsedRealtime())
+                if (alphaLtpPace.gapMs != previous.gapMs)
+                    auditLogger.logAsync("API_RATE_LIMIT","ALPHA_LTP_RECOVERY_STEP_V10009",mapOf(
+                        "previous_gap_ms" to previous.gapMs,"next_gap_ms" to alphaLtpPace.gapMs,
+                        "successful_responses_before_step" to previous.cleanResponses+1,
+                        "cooldown_changed" to false,"category_caps_changed" to false))
+            }
             AlphaReadPacingPolicy.lane(request.method, path)?.let { lane ->
                 readPace[lane] = AlphaReadPacingPolicy.onSuccess(
                     lane, readPace.getValue(lane), SystemClock.elapsedRealtime())
