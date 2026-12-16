@@ -1,0 +1,36 @@
+name: Phayra intelligence research validation
+on:
+  push:
+    branches: [phayra-autonomous-mac]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mac-research:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compile and regression tests
+        working-directory: desktop/consolidated
+        run: |
+          python -m py_compile intelligence.py service-intelligence.py
+          python -m unittest -v test_consolidated.py test_intelligence.py
+          bash -n install-intelligence.command
+      - name: Authenticated loopback smoke test
+        working-directory: desktop/consolidated
+        run: |
+          set -e
+          python intelligence.py --home "$RUNNER_TEMP/intelligence" --port 8765 > "$RUNNER_TEMP/intelligence.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            if [ -f "$RUNNER_TEMP/intelligence/website-password.txt" ] && curl -s http://127.0.0.1:8765/ -o /dev/null; then break; fi
+            sleep 1
+          done
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8765/)" = 401
+          curl -fsS -u "admin:$(cat "$RUNNER_TEMP/intelligence/website-password.txt")" http://127.0.0.1:8765/api/intelligence > "$RUNNER_TEMP/intel.json"
+          python -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["lesson"]["status"]=="DESCRIPTIVE_NOT_VALIDATED"' "$RUNNER_TEMP/intel.json"
