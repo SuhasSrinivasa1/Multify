@@ -58,7 +58,8 @@ class StudioTests(unittest.TestCase):
             self.assertIn('Order received',news); self.assertNotIn('Quarterly result',news)
             self.assertIn('No live data adapter',w.view('/studies',r,{}, {},[],h,{}).decode())
             self.assertIn('No desktop Forecast engine',w.view('/forecast',r,{}, {},[],h,{}).decode())
-            self.assertEqual(len(w.ROUTES),12)
+            self.assertEqual(len(w.ROUTES),15)
+        self.assertTrue({'/evidence','/llm-benchmarks','/engineering'}.issubset(w.ROUTES))
     def test_missing_slots_distinct_from_failure(self):
         body=w.slots({'fixed_slots':[['v','day','09:15-09:30',1,1,0,0,0,0]]})
         self.assertEqual(body.count('class="barrow"'),7)
