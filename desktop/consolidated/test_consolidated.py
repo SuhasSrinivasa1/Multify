@@ -27,5 +27,7 @@ class Tests(unittest.TestCase):
             self.assertEqual(len(out["fixed_records"]),1)
             self.assertEqual(out["fixed_slots"][0][2],"09:15-09:30")
             self.assertEqual(out["fixed_slots"][0][3:],[1,1,1,1,0,0])
+            self.assertEqual(len(out["fixed_slots"]),7)
+            self.assertTrue(all(row[3]==0 for row in out["fixed_slots"][1:]))
             self.assertFalse(out["live"])
 if __name__=="__main__": unittest.main()

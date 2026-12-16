@@ -9,6 +9,7 @@ import sqlite3
 import sys
 import threading
 import zipfile
+import learning
 from collections import Counter
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -138,6 +139,10 @@ def report(home):
         k=(r["version"],str(d.date()),str(r.get("candle_interval_minutes")),slot(r["evaluation_completed_at_ms"]))
         s=ranges.setdefault(k,[0,0]); s[0]+=1; s[1]+=not failures
         rejections.update(failures)
+    for v,day in {(k[0],k[1]) for k in buckets}:
+        for lo,hi in SLOTS:
+            label=f"{lo//100:02}:{lo%100:02}-{hi//100:02}:{hi%100:02}"
+            buckets.setdefault((v,day,label),[0,0,0,0,0,0])
     scans=Counter(); http=Counter(); incidents=[]
     for a in audit:
         d=stamp(a.get("timestamp_ms")); day=str(d.date()) if d else "unknown"
@@ -146,7 +151,7 @@ def report(home):
             x=a["details"]; http[(a["version"],str(x.get("account")),str(x.get("endpoint")).split("?")[0],str(x.get("http_status")))]+=1
         if a["event"]=="HTTP_429" or a["details"].get("http_status")==429:
             incidents.append([a["version"],str(d),a["event"],a["details"].get("account"),a["details"].get("endpoint"),a["details"].get("endpoint_60s_at_start")])
-    return {"imports":imports,"versions":VERSIONS,"fixed_slots":[list(k)+v for k,v in sorted(buckets.items())],
+    return {"references":learning.references(home),"services":learning.services(home),"imports":imports,"versions":VERSIONS,"fixed_slots":[list(k)+v for k,v in sorted(buckets.items())],
             "fixed_records":sorted(detail,key=lambda r:r[1]),"range_slots":[list(k)+v for k,v in sorted(ranges.items())],
             "range_rejections":rejections.most_common(),"scan_profiles":[list(k)+[v] for k,v in sorted(scans.items())],
             "http":[list(k)+[v] for k,v in sorted(http.items())],"429_events":incidents,"live":False}
@@ -155,7 +160,9 @@ def table(headers,rows):
     return "<table><thead><tr>"+"".join("<th>"+cell(x)+"</th>" for x in headers)+"</tr></thead><tbody>"+"".join("<tr>"+"".join("<td>"+cell(x)+"</td>" for x in row)+"</tr>" for row in rows)+"</tbody></table>" if rows else "<p>No evidence available.</p>"
 def page(r,errors):
     sections=[
-    ("Fixed time slots","Recorded recommendation excursions at unequal horizons; not target-before-stop or realized profit.",["Version","IST day","Slot","IDs","MFE observed","+0.50","+0.55","Target","MAE ≥2%"],r["fixed_slots"]),
+    ("Permanent reference assets","Separate historical datasets; never merged without identity reconciliation.",["Dataset","Records / status"],r["references"]),
+    ("Background research","Read-only GitHub watch, optional local LLM, optional post-Fixed replay. No automatic code or strategy changes.",["Service","State","Evidence"],r["services"]),
+    ("Fixed time slots","Recorded recommendation excursions at unequal horizons; zero IDs means no observations, not a failed slot. Not target-before-stop or realized profit.",["Version","IST day","Slot","IDs","MFE observed","+0.50","+0.55","Target","MAE ≥2%"],r["fixed_slots"]),
     ("Working Range","Retrospective envelope only; interval shown. No two-observation confirmation or execution.",["Version","IST day","Candle minutes","Slot","Snapshots","Envelope matches"],r["range_slots"]),
     ("Range rejection reasons","Multiple reasons may occur in one snapshot.",["Reason","Count"],r["range_rejections"]),
     ("Historical benchmarks","Pinned source versions, not verified binary rebuilds or measured winners. A/B engines not running here.",["Version","Commit","Family","Practice","Old stop %","Log status"],r["versions"]),
@@ -173,12 +180,16 @@ def main():
     p.add_argument("--home",type=Path,default=Path.home()/"Library/Application Support/PhayraConsolidated")
     p.add_argument("--port",type=int,default=8765)
     p.add_argument("--once",action="store_true")
+    p.add_argument("--watch-github",action="store_true")
+    p.add_argument("--ollama-model",default="")
     a=p.parse_args(); os.umask(0o077)
     home=a.home.expanduser(); home.mkdir(parents=True,exist_ok=True); inbox=home/"inbox"; inbox.mkdir(exist_ok=True)
     import fcntl
     lock=(home/"service.lock").open("a+")
     fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
     state={}; stop=threading.Event()
+    (home/"reference").mkdir(exist_ok=True)
+    (home/"replay").mkdir(exist_ok=True)
     def refresh():
         errors=[]
         for path in sorted(inbox.glob("*.zip")):
@@ -210,6 +221,7 @@ def main():
             try: refresh()
             except Exception as e: print("Refresh failed:",type(e).__name__,flush=True)
     threading.Thread(target=loop,daemon=True).start()
+    threading.Thread(target=learning.worker,args=(home,stop,a.watch_github,a.ollama_model),daemon=True).start()
     print(f"Research only: http://127.0.0.1:{a.port}",flush=True)
     server=ThreadingHTTPServer(("127.0.0.1",a.port),Handler)
     try: server.serve_forever()
