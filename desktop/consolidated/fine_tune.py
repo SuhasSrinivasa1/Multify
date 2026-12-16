@@ -34,6 +34,11 @@ def prepare(home):
     manifest={"state":"DATASET_PREPARED_NOT_TRAINED","created_at_ms":int(time.time()*1000),"accepted":stats["accepted"],
         "rejected":stats["rejected"],"independent_days":stats["independent_days"],"training_sha256":hashlib.sha256(target.read_bytes()).hexdigest()}
     (folder/"manifest.json").write_text(json.dumps(manifest,indent=2)); return manifest
+def choose_accelerator(torch_module):
+    if torch_module.cuda.is_available(): return "cuda"
+    mps=getattr(getattr(torch_module,"backends",None),"mps",None)
+    if mps is not None and mps.is_available(): return "mps"
+    return None
 def train_candidate(home,base_model):
     if os.environ.get("PHAYRA_ENABLE_LORA")!="1": return {"state":"WAITING_FOR_EXPLICIT_LORA_OPT_IN"}
     try:
@@ -42,22 +47,25 @@ def train_candidate(home,base_model):
         from transformers import AutoModelForCausalLM,AutoTokenizer,Trainer,TrainingArguments,DataCollatorForLanguageModeling
         from peft import LoraConfig,get_peft_model,TaskType
     except ImportError as exc: return {"state":"OPTIONAL_TRAINING_DEPENDENCIES_MISSING","missing":type(exc).__name__}
-    if not torch.cuda.is_available(): return {"state":"WAITING_FOR_COMPATIBLE_GPU","base_model":base_model}
+    device=choose_accelerator(torch)
+    if device is None: return {"state":"WAITING_FOR_CUDA_OR_APPLE_MPS","base_model":base_model}
     home=Path(home); dataset_path=home/"models"/"training"/"training.jsonl"
     if not dataset_path.is_file(): return {"state":"WAITING_FOR_PREPARED_DATASET"}
     tokenizer=AutoTokenizer.from_pretrained(base_model,local_files_only=True)
     if tokenizer.pad_token is None: tokenizer.pad_token=tokenizer.eos_token
     model=AutoModelForCausalLM.from_pretrained(base_model,local_files_only=True)
+    model.config.use_cache=False
     model=get_peft_model(model,LoraConfig(task_type=TaskType.CAUSAL_LM,r=8,lora_alpha=16,lora_dropout=0.05,target_modules=["q_proj","v_proj"]))
     dataset=load_dataset("json",data_files=str(dataset_path))["train"]
-    tokenized=dataset.map(lambda x:tokenizer(x["text"],truncation=True,max_length=1024),batched=True,remove_columns=dataset.column_names)
+    tokenized=dataset.map(lambda x:tokenizer(x["text"],truncation=True,max_length=768),batched=True,remove_columns=dataset.column_names)
     target=home/"models"/"candidates"/("lora-"+str(int(time.time())))
     args=TrainingArguments(output_dir=str(target),num_train_epochs=1,per_device_train_batch_size=1,gradient_accumulation_steps=4,
-        learning_rate=2e-4,logging_steps=10,save_strategy="epoch",report_to=[],fp16=True,save_total_limit=1)
+        learning_rate=2e-4,logging_steps=10,save_strategy="epoch",report_to=[],fp16=(device=="cuda"),bf16=False,
+        use_mps_device=(device=="mps"),dataloader_pin_memory=(device=="cuda"),gradient_checkpointing=True,save_total_limit=1)
     trainer=Trainer(model=model,args=args,train_dataset=tokenized,data_collator=DataCollatorForLanguageModeling(tokenizer=tokenizer,mlm=False))
     trainer.train(); model.save_pretrained(target); tokenizer.save_pretrained(target)
     manifest={"state":"CANDIDATE_TRAINED_NOT_PROMOTED","base_model":base_model,"created_at_ms":int(time.time()*1000),
-              "candidate_path":str(target),"promotion":"Requires identical held-out LLM benchmark and human approval."}
+              "candidate_path":str(target),"accelerator":device,"promotion":"Requires identical held-out LLM benchmark and human approval."}
     (target/"candidate-manifest.json").write_text(json.dumps(manifest,indent=2)); return manifest
 def prepare_and_train(home):
     report=prepare(home); base=os.environ.get("PHAYRA_BASE_MODEL","").strip()

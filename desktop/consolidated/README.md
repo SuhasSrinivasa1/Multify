@@ -16,3 +16,8 @@ No live market feed, exact Fixed engines, working-range confirmation, Candle, Eq
 ## Consolidated v10.1.0 research automation
 
 See INTELLIGENCE_README.md and AUTONOMY_POLICY.md. The desktop evidence graph is point-in-time and research-only. It can ingest external event rows from the local evidence-inbox JSONL directory using governance/EVIDENCE_EVENT_SCHEMA.md. It does not connect directly to the Android broker session. Android v10.1.0 TEST remains the live-data and broker UI; real-money AutoBuy remains user-controlled and subject to open broker acceptance.
+
+
+## Android research archive ingestion
+
+The evidence graph can import a private Android diagnostic ZIP placed in the Phayra evidence inbox. It reads Working Range, Candle, Fixed, Forecast, Univest and outcome JSON/JSONL streams; portable EOD/PE/large-watch/adaptive-low SQLite research; and named bulk/block/promoter institutional disclosures. It keeps the latest row per issuer in each research database, records archive-import time separately from row publication time, and strips broker order/GTT/account identifiers. The imported records are app-observed unless independently source-verified; this is periodic import, not a live streaming connection.

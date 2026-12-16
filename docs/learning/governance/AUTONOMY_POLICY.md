@@ -26,7 +26,7 @@
 - Results are comparative diagnostics, not proof of general intelligence.
 - Prompt/model routing can be compared; automatic model promotion is disabled.
 - Fine-tuning uses only VERIFIED, matured, point-in-time training examples with source IDs, at least 100 records and 20 independent days.
-- LoRA training requires PHAYRA_ENABLE_LORA=1, a local base model and a compatible CUDA GPU.
+- LoRA training requires PHAYRA_ENABLE_LORA=1, a local base model and a compatible CUDA or Apple MPS accelerator.
 - Fine-tuned weights remain candidates until the identical held-out benchmark improves without safety regression and an owner approves promotion.
 
 ## Trading safety
