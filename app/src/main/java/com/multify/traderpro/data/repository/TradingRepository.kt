@@ -12385,10 +12385,9 @@ class TradingRepository @Inject constructor(
             now,brokerInventorySnapshot?.atMs,activeGttSnapshot?.atMs,
             brokerInventorySnapshot?.let{it.holdings.isEmpty()&&it.positions.isEmpty()}==true,
             activeGttSnapshot?.bySymbol?.values?.all{it.isEmpty()}==true)
-        // A verified empty portfolio can use a slower inventory heartbeat. If an
-        // external/manual holding or GTT is present, retain the previous 45s cadence
-        // so external-GTT quarantine is not delayed. App-owned protection never uses
-        // this idle-only path.
+        // Idle external/manual inventory is read-only when no app-owned CNC rows, pending
+        // entries or critical trade exist. Recheck every 120s to avoid redundant broker reads;
+        // every BUY still forces fresh holdings/GTT reads, and app-owned protection never skips.
         val noTrackedPositions = !managedOpen && managedDao.openPositions().filter { it.product == "CNC" }.isEmpty()
         val idleRecheckIntervalMs = if (confirmedEmpty) EMPTY_PORTFOLIO_BROKER_RECHECK_MS
             else NONEMPTY_EXTERNAL_BROKER_RECHECK_MS
@@ -12413,7 +12412,8 @@ class TradingRepository @Inject constructor(
             val auditAt = lastIdlePortfolioAuditAtMs
             if (now - auditAt >= 60_000L) {
                 lastIdlePortfolioAuditAtMs = now
-                auditLogger.logAsync("PORTFOLIO_MONITOR", "VERIFIED_EMPTY_BROKER_POLL_SKIPPED", mapOf(
+                val idleSkipEvent = if (confirmedEmpty) "VERIFIED_EMPTY_BROKER_POLL_SKIPPED" else "EXTERNAL_IDLE_BROKER_POLL_SKIPPED_V10008"
+                auditLogger.logAsync("PORTFOLIO_MONITOR", idleSkipEvent, mapOf(
                     "next_reverify_after_ms" to idleRecheckIntervalMs,
                     "app_owned_holdings" to 0,
                     "pending_entries" to 0,
@@ -16310,7 +16310,7 @@ class TradingRepository @Inject constructor(
         private const val BULK_MARKET_DATA_429_COOLDOWN_MS = 1_500L
         private const val BROKER_INVENTORY_REFRESH_MS = 5_000L
         private const val EMPTY_PORTFOLIO_BROKER_RECHECK_MS = com.multify.traderpro.engine.ReliabilityEvidencePolicy.VERIFIED_EMPTY_HEARTBEAT_MS
-        private const val NONEMPTY_EXTERNAL_BROKER_RECHECK_MS = 45_000L
+        private const val NONEMPTY_EXTERNAL_BROKER_RECHECK_MS = 120_000L
         private const val ACTIVE_GTT_REFRESH_MS = 30_000L
         private const val ACTIVE_GTT_PAGE_SIZE = 50
         private const val MAX_ACTIVE_GTT_PAGES = 20
