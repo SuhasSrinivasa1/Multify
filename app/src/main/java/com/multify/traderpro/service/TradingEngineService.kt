@@ -127,8 +127,10 @@ class TradingEngineService : Service() {
                 if (scanStartedAtMs <= 0L) return@collect
                 if (!preferences.settings.first().fixedScannerEnabled) return@collect
                 try {
-                    val prepared = repository.prepareNextFixedDiscoverySweep()
+                    val reason=repository.fixedPrefetchResearchReason()
+                    val prepared = if(reason=="POSSIBLE")repository.prepareNextFixedDiscoverySweep() else false
                     auditLogger.logAsync("FIXED_PERFORMANCE", "EARLY_PREFETCH_SERVICE_RESULT", mapOf(
+                        "admission_research_reason" to reason,
                         "scan_started_at_ms" to scanStartedAtMs,
                         "prepared" to prepared,
                         "extra_full_market_sweeps" to 0,
@@ -987,9 +989,12 @@ class TradingEngineService : Service() {
                         val publishedIdsBefore = repository.fixedPublishedRecommendationIdsForScanAttribution()
                         val startedAt = System.currentTimeMillis()
                         GrowwHttpTraceLedger.beginFixedScan(scanId)
+                        var scanError: Throwable? = null
                         val scanned = try {
                             runCatching { repository.runFixedPriorityCycle() }
                                 .onFailure {
+                                    if (it is CancellationException) throw it
+                                    scanError=it
                                     if (it !is CancellationException) {
                                         auditLogger.log("RUNTIME", "FIXED_SCAN_ERROR", mapOf(
                                             "scan_id" to scanId,
@@ -1018,8 +1023,10 @@ class TradingEngineService : Service() {
                         // The 1-second worker polls are not actual failed scans.
                         val scanResult = when {
                             scanned -> "COMPLETED"
+                            scanError != null -> "FAILED"
+                            repository.fixedScanDeferredByBroker() -> "DEFERRED_BROKER"
                             noBrokerRequests && elapsed < 1_500L -> "NOT_DUE"
-                            else -> "FAILED_OR_DEFERRED"
+                            else -> "INCOMPLETE_OR_DEFERRED"
                         }
                         val scanPoint = FixedScanTrendStore.Point(
                             scanId, startedAt, elapsed, scanResult,
@@ -1194,8 +1201,12 @@ class TradingEngineService : Service() {
                                 notifyNewFixedRecommendationsAfterOrderPath()
                             }
                             scope.launch(Dispatchers.IO) {
-                                runCatching { repository.prepareNextFixedDiscoverySweep() }
-                                    .onFailure { error ->
+                                runCatching {
+                                    val reason=repository.fixedPrefetchResearchReason()
+                                    if(reason=="POSSIBLE")repository.prepareNextFixedDiscoverySweep()
+                                    else auditLogger.logAsync("FIXED_PERFORMANCE","PREFETCH_NOT_FEASIBLE_V10009",
+                                        mapOf("reason" to reason,"extra_requests" to 0))
+                                }.onFailure { error ->
                                         if (error !is CancellationException) auditLogger.logAsync(
                                             "FIXED_PERFORMANCE", "NEXT_FULL_SWEEP_WORKER_ERROR",
                                             mapOf("error" to (error.message ?: error.javaClass.simpleName))
