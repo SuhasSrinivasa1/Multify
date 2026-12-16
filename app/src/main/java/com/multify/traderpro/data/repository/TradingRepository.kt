@@ -12396,9 +12396,10 @@ class TradingRepository @Inject constructor(
             workingRangeRecommendationStore.pendingAutoBuyIntents().isNotEmpty()
         // An external/manual holding or GTT must never become app-owned exposure.
         // Once both snapshots were obtained, skip repeat *idle* polls even when
-        // they contain somebody else's positions/GTTs. The per-BUY guard independently
-        // refreshes broker holdings and active GTTs; app-owned rows or unresolved
-        // entries always retain the original fast SELL-monitor cadence.
+        // they contain somebody else's positions/GTTs. The per-BUY gateway independently
+        // forces fresh Alpha holdings/positions; app-owned rows or unresolved entries
+        // always retain the original fast SELL-monitor cadence. Active-GTT monitoring
+        // for app-owned protection remains on its separate non-idle path.
         if (IdleBrokerPollingPolicy.maySkip(
             marketOpen = marketOpen,
             localOpenRows = if (noTrackedPositions) 0 else 1,
