@@ -331,7 +331,19 @@ class TradingEngineService : Service() {
         }
     }
 
+    private var fixedTimingShadowJob: Job? = null
+    private fun startFixedTimingShadowWorker() {
+        if(fixedTimingShadowJob?.isActive==true)return
+        fixedTimingShadowJob=scope.launch(Dispatchers.IO.limitedParallelism(1)){
+            while(isActive){
+                repository.collectFixedTimingShadow()
+                delay(com.multify.traderpro.engine.FixedTimingShadowPolicy.POLL_MS)
+            }
+        }
+    }
+
     private fun startEngineLoop() {
+        startFixedTimingShadowWorker()
         startLiveNewsWorker()
         if(portfolioShadowJob?.isActive!=true) portfolioShadowJob=scope.launch(Dispatchers.IO.limitedParallelism(1)) {
             while(kotlinx.coroutines.currentCoroutineContext().isActive) {

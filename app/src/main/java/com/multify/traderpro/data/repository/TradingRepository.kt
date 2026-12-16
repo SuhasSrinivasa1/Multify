@@ -11218,6 +11218,112 @@ class TradingRepository @Inject constructor(
         return fixedRecommendationStore.recommendations(today).count { it.status == "ACTIVE" }
     }
 
+    private val fixedTimingShadowMutex=Mutex()
+    private val fixedTimingShadowBars=object:LinkedHashMap<String,List<com.multify.traderpro.engine.FixedCandle>>(32,.75f,true){
+        override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,List<com.multify.traderpro.engine.FixedCandle>>?):Boolean=size>32
+    }
+    private val fixedTimingShadowSeen=LinkedHashMap<String,Long>()
+    private val fixedTimingShadowReceipt=LinkedHashMap<String,Long>()
+    /** Isolated, best-effort research. A busy scan or any managed holding wins. */
+    suspend fun collectFixedTimingShadow():Unit {
+        if(!fixedTimingShadowMutex.tryLock())return
+        try{
+            val p=com.multify.traderpro.engine.FixedTimingShadowPolicy
+            val now=System.currentTimeMillis()
+            val z=ZonedDateTime.now(INDIA)
+            if(!com.multify.traderpro.engine.NseEquitySessionCalendar.isFixedScanWindow(z))return
+            val settings=preferences.settings.first()
+            if(!settings.fixedScannerEnabled||!settings.brokerAuthenticated||recoveryGate.requiresReconnect())return
+            val day=z.toLocalDate().toString()
+            val rows=fixedImmediateDisplay.value.filter{it.day==day&&!it.confirmed&&now-it.readyAtMs in 0L..p.MAX_WATCH_AGE_MS}
+                .take(p.MAX_SYMBOLS)
+            if(rows.isEmpty())return
+            for(row in rows){
+                val ref=fixedShadowReferences[row.symbol.uppercase(Locale.US)]?.takeIf{it.quoteCapturedAtMs in row.scanAtMs..row.readyAtMs}?:continue
+                val k=day+"|"+row.symbol
+                if(fixedTimingShadowSeen[k]==row.scanAtMs)continue
+                fixedTimingShadowSeen[k]=row.scanAtMs
+                while(fixedTimingShadowSeen.size>128)fixedTimingShadowSeen.remove(fixedTimingShadowSeen.keys.first())
+                val feat=ref.evaluation.features
+                val bars=feat.candles
+                val prior=fixedTimingShadowBars.put(k,bars)
+                val extension=p.extension(row.price,feat.vwap,feat.atr14)
+                auditLogger.logAsync("FIXED_TIMING_SHADOW","FIRST_PRIMARY_FEATURES_V10005",mapOf(
+                    "symbol" to row.symbol,"scan_at_ms" to row.scanAtMs,"ready_at_ms" to row.readyAtMs,
+                    "price" to row.price,"vwap_atr_extension" to extension,
+                    "rsi" to feat.rsi14,"rsi_slope" to feat.rsiSlope,"macd_slope" to feat.macdHistogramSlope,
+                    "risk" to p.risk(extension,feat.rsi14,feat.rsiSlope,feat.macdHistogramSlope),
+                    "completed_candles" to bars.size,"prior_candles_available" to (prior!=null),
+                    "completed_values_identical" to prior?.let{p.sameCompleted(it,bars)},
+                    "production_history_reused" to false,"research_only" to true))
+            }
+            // Prefer already received, real wire samples: no extra network traffic.
+            val passive=com.multify.traderpro.data.network.ResearchLtpBatchJournal.samplesFor(
+                rows.map{it.symbol.uppercase(Locale.US)}.toSet(),rows.minOf{it.readyAtMs},now)
+            for(row in rows){
+                val key=day+"|"+row.symbol+"|"+row.scanAtMs
+                val sample=passive[row.symbol.uppercase(Locale.US)].orEmpty().lastOrNull{
+                    it.started>row.readyAtMs&&it.receipt>(fixedTimingShadowReceipt[key]?:0L)}
+                    ?:continue
+                fixedTimingShadowReceipt[key]=sample.receipt
+                while(fixedTimingShadowReceipt.size>128)fixedTimingShadowReceipt.remove(fixedTimingShadowReceipt.keys.first())
+                auditLogger.logAsync("FIXED_TIMING_SHADOW","PASSIVE_CANDIDATE_SAMPLE_V10005",mapOf(
+                    "symbol" to row.symbol,"scan_at_ms" to row.scanAtMs,"baseline_at_ms" to row.readyAtMs,
+                    "baseline_price" to row.price,"request_started_at_ms" to sample.started,
+                    "client_receipt_at_ms" to sample.receipt,"sample_price" to sample.price,
+                    "sample_move_pct" to (sample.price/row.price-1)*100,"account" to sample.account,
+                    "extra_requests" to 0,"research_only" to true))
+            }
+            val prefs=appContext.getSharedPreferences("fixed_timing_shadow_v10005",Context.MODE_PRIVATE)
+            val used=if(prefs.getString("day","")==day)prefs.getInt("used",0)else 0
+            val last=prefs.getLong("last",0L)
+            val live=GrowwApiUsageLedger.snapshot().categories.first{it.category==GrowwApiUsageLedger.Category.LIVE_DATA}
+            val pending=pendingFixedSweepMutex.withLock{pendingFixedSweep?.completion?.isCompleted==false}
+            val healthy=tradingRecoveryReady&&!recoveryGate.requiresReconnect()&&
+                (live.lastRateLimitAtMs<=0L||now-live.lastRateLimitAtMs>=30*60_000L)&&
+                runCatching{recoveryGate.checkRequestAllowed(GrowwApiUsageLedger.Category.LIVE_DATA)}.isSuccess
+            if(rows.all{passive[it.symbol.uppercase(Locale.US)].orEmpty().any{v->v.started>it.readyAtMs&&now-v.receipt in 0L..p.POLL_MS}})return
+            if(!p.canSample(now,last,used,millisUntilNextFixedScan(),fixedApiPriorityRequested,
+                marketCriticalTradeInFlight||MarketDataPriorityAdmissionPolicy.hasManagedHoldings,
+                pending||fixedSweepPreparationActive,live.appPerMinuteLimit-live.usedLastMinute,healthy))return
+            val token=ensureToken()?:return
+            if(!scanApiCycleMutex.tryLock())return
+            try{
+                if(fixedApiPriorityRequested||marketCriticalTradeInFlight||MarketDataPriorityAdmissionPolicy.hasManagedHoldings||
+                    fixedSweepPreparationActive||pendingFixedSweepMutex.withLock{pendingFixedSweep?.completion?.isCompleted==false}||
+                    millisUntilNextFixedScan()<25_000L)return
+                if(!prefs.edit().putString("day",day).putInt("used",used+1).putLong("last",now).commit())return
+                var started=0L
+                val prices=withTimeoutOrNull(5_000L){
+                    if(fixedApiPriorityRequested||marketCriticalTradeInFlight||MarketDataPriorityAdmissionPolicy.hasManagedHoldings)null
+                    else withFixedLiveDataSlot{
+                        if(fixedApiPriorityRequested||marketCriticalTradeInFlight||MarketDataPriorityAdmissionPolicy.hasManagedHoldings)null
+                        else{
+                            started=System.currentTimeMillis()
+                            apiFactory.groww.ltp(bearer(token),exchangeSymbols=rows.joinToString(","){"NSE_"+it.symbol})
+                                .requirePayload("Fixed timing research only")
+                        }
+                    }
+                }?:return
+                val receipt=System.currentTimeMillis()
+                val candidates=rows.filter{started>it.readyAtMs}.map{
+                    FixedFastCandidateSelectionPolicy.Candidate(it.symbol,it.price,it.readyAtMs,"FIRST_PRIMARY_TIMING_V10005")
+                }
+                fixedFastCandidatePriceStore.capture(day,candidates,prices,receipt)
+                auditLogger.logAsync("FIXED_TIMING_SHADOW","CANDIDATE_LTP_V10005",mapOf(
+                    "request_started_at_ms" to started,"client_receipt_at_ms" to receipt,
+                    "reserved_daily_slots" to used+1,"rows" to candidates.map{c->
+                        val price=prices[c.symbol]?:prices["NSE_"+c.symbol]
+                        mapOf("symbol" to c.symbol,"baseline_at_ms" to c.observedAtMs,
+                            "baseline_price" to c.baselinePrice,"sample_price" to price,
+                            "sample_move_pct" to price?.let{(it/c.baselinePrice-1)*100})
+                    },"research_only" to true,"confirmation_changed" to false))
+            }finally{scanApiCycleMutex.unlock()}
+        }catch(cancelled:CancellationException){throw cancelled}
+        catch(error:Exception){auditLogger.logAsync("FIXED_TIMING_SHADOW","SAMPLE_FAILED",mapOf("type" to error.javaClass.simpleName,"retry" to false))}
+        finally{fixedTimingShadowMutex.unlock()}
+    }
+
     /** One after-close candle follow-up replaces an existing discretionary research slot. */
     suspend fun replayCandleResearchAfterClose():Boolean {
         val now=ZonedDateTime.now(INDIA)
