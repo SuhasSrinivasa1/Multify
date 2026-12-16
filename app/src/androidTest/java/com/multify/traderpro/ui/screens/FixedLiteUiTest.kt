@@ -196,7 +196,8 @@ class FixedLiteUiTest {
             MultifyTraderTheme(darkTheme = false) {
                 SixMonthLowResearchScreen(
                     TraderUiState(equityResearch = snapshot),
-                    onScan = {}
+                    onScan = {},
+                    onImport = {}
                 )
             }
         }
