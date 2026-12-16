@@ -1,0 +1,34 @@
+name: Phayra Mac research validation
+on:
+  push:
+    branches: [phayra-autonomous-mac]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mac-research:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compile and run regression tests
+        working-directory: desktop
+        run: |
+          python -m py_compile phayra.py
+          python -m unittest -v test_phayra.py
+      - name: Verify local HTTP status
+        working-directory: desktop
+        run: |
+          set -e
+          python phayra.py --home "$RUNNER_TEMP/phayra-test" --port 8765 > "$RUNNER_TEMP/phayra.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 20); do
+            if curl --fail --silent http://127.0.0.1:8765/api/status > "$RUNNER_TEMP/status.json"; then break; fi
+            sleep 1
+          done
+          python -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["live_execution"] is False; assert r["realized_pnl"] is None; assert all(x=="MATCH" for x in r["source_locks"].values())' "$RUNNER_TEMP/status.json"
+          curl --fail --silent http://127.0.0.1:8765/ | grep -q 'Phayra Autonomous'

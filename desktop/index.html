@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Phayra Autonomous · Research workstation</title>
+<style>
+:root{color-scheme:dark;font:15px -apple-system,BlinkMacSystemFont,Arial,sans-serif;background:#0e1624;color:#e7edf4}
+body{margin:0} header{position:sticky;top:0;background:#131f30;padding:20px 5%;display:flex;align-items:center;gap:16px;flex-wrap:wrap;border-bottom:1px solid #304056}
+strong.brand{font-size:22px;color:#b4f4e6;letter-spacing:1px} small{color:#a6b6cb} .mode{margin-left:auto;color:#ffd398}
+main{max-width:1200px;margin:30px auto;padding:0 20px} h1{font-size:28px;margin-bottom:6px} h2{font-size:18px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}.panel{background:#172436;border:1px solid #304056;border-radius:10px;padding:18px;margin:12px 0;overflow:auto}.metric{font-size:29px;margin-top:10px;font-weight:600}.muted{color:#a6b6cb}
+table{width:100%;border-collapse:collapse;text-align:left}th,td{padding:9px 12px;border-bottom:1px solid #304056;vertical-align:top}th{color:#a6b6cb;font-size:12px} nav{display:flex;gap:15px;flex-wrap:wrap}a{color:#b4f4e6}pre{white-space:pre-wrap;overflow-wrap:anywhere}li{margin:9px 0}.error{color:#ffb0a8}
+</style>
+<header><strong class="brand">PHAYRA</strong><small>Autonomous Mac / 0.1 research</small><span class="mode">LIVE ORDERS UNAVAILABLE</span></header>
+<main><h1>Evidence command centre</h1><p class="muted" id="updated">Connecting to local service…</p>
+<nav><a href="#evidence">Evidence</a><a href="#api">API diagnostics</a><a href="#learning">Learning</a><a href="#system">System</a></nav>
+<div class="grid" id="metrics"></div>
+<section class="panel" id="evidence"><h2>Imported diagnostic archives</h2><div id="imports"></div><p class="muted">Copy native diagnostic ZIPs into the application's inbox. Exact archive hashes and exact audit rows are deduplicated.</p></section>
+<section class="panel" id="api"><h2>Observed API requests</h2><div id="endpoints"></div><h2>429 trace incidents (first 100)</h2><div id="incidents"></div></section>
+<section class="panel" id="learning"><h2>Research hypotheses</h2><ul id="hypotheses"></ul><h2>Optional local-model notes</h2><pre id="notes">No report.</pre><p class="muted">Unvalidated notes, never trading instructions. No automatic strategy promotion.</p></section>
+<section class="panel" id="system"><h2>Source integrity</h2><div id="locks"></div><h2>Background services</h2><div id="jobs"></div><h2>Measurement limits</h2><ul id="limits"></ul></section>
+</main>
+<script>
+const node=(tag,text)=>{const e=document.createElement(tag);e.textContent=text==null?"—":String(text);return e};
+function table(id,headers,rows){const d=document.getElementById(id);d.replaceChildren();if(!rows.length){d.append(node("p","No recorded evidence."));return}const t=node("table");const h=node("tr");headers.forEach(x=>h.append(node("th",x)));t.append(h);rows.forEach(r=>{const tr=node("tr");r.forEach(v=>tr.append(node("td",v)));t.append(tr)});d.append(t)}
+function list(id,items){document.getElementById(id).replaceChildren(...items.map(x=>node("li",x)))}
+async function refresh(){try{const response=await fetch("/api/status",{cache:"no-store"});if(!response.ok)throw Error("Status unavailable");const r=await response.json();
+document.getElementById("updated").textContent="Local report • "+new Date(r.at).toLocaleString()+" • no live brokerage connection";
+const metrics=[["Imported archives",r.imports.length],["Recommendation identities",r.recommendation_identities],["Median scan profile",r.scan_median_seconds==null?"—":r.scan_median_seconds+" s"],["Observed HTTP 429 rows",r.http_429_exact_rows],["Verified realized P&L","Unavailable"],["Verified win rate","Unavailable"]];
+document.getElementById("metrics").replaceChildren(...metrics.map(([k,v])=>{const p=node("div");p.className="panel";p.append(node("small",k));const n=node("div",v);n.className="metric";p.append(n);return p}));
+table("imports",["Archive","Version","Imported"],r.imports.map(x=>[x.name,x.version,x.at]));
+table("endpoints",["Account / endpoint","Requests","2xx","429","Other"],Object.entries(r.endpoints).map(([k,v])=>[k,v.requests,v["2xx"],v["429"],v.other]));
+table("incidents",["Time","Account","Endpoint","Endpoint 1s","Endpoint 60s","Account 60s"],r.incidents.map(x=>[x.time,x.details.account,x.details.endpoint,x.details.endpoint_1s_at_start,x.details.endpoint_60s_at_start,x.details.account_60s_at_start]));
+table("locks",["Inherited source","Git blob check"],Object.entries(r.source_locks));table("jobs",["Job","State","Last run","Message"],r.jobs.map(x=>[x.name,x.state,x.at,x.message]));
+list("hypotheses",r.hypotheses);list("limits",r.limitations);
+const n=await fetch("/api/local-notes");if(n.ok)document.getElementById("notes").textContent=(await n.json()).text;
+}catch(e){document.getElementById("updated").textContent="Local service unavailable. Check Terminal or launchd logs."}}
+refresh();setInterval(refresh,15000);
+</script></html>
