@@ -13,3 +13,27 @@ Canonical Fixed source region, production factors, confirmation, stop/trail and 
 
 ## Installation
 Separate TEST package, preserve previous APK and export research; stop old authenticated engine before starting the new one, verify existing broker positions and protection, keep AutoBuy OFF for acceptance. No guarantee of profitable or earlier executable entries.
+
+## Learning sources read
+Read MASTER_LEARNINGS.md (canonical Fixed contract, execution protection, wire-request counting), NO_REPEAT_REGISTER.md (failed immediate Range entry, blanket threshold relaxations, unsafe cache and API assumptions), BENCHMARKS.md (Dec 11 matched outcomes), the v10.0.5 timing shadow note, and the Dec 16 morning v10.0.3 diagnostic review available in the project. Raw morning archive is not reprocessed for this build repair.
+
+## Prior attempts checked
+Immediate Range entry was rejected in the Dec 11 60m replay (4 target-first, 6 stop-first, 1 unresolved; -0.397% simulated mean). A 4 ATR VWAP veto was not compelling. Single-account starvation is addressed with local reuse and presentation, not threshold changes, increased API caps, or a new BUY path. Do not assume Beta exists.
+
+## Hypothesis and intended scope
+Separate local evaluation from network admission and expose first Range qualification as non-executable evidence. Reuse already-paid completed bars with valid provenance, retain the optional bounded network budget. Build repair only adds documentation, experiment registration and bounded AMFI fetch retries in CI; no runtime source changes.
+
+## Benchmark comparison
+See ../benchmarks/v10.0.6-alpha-only-research-baseline.md. Compare matched current candidate episodes and horizons against the unchanged parent v10.0.5 and historical Dec 11 benchmark; no v10.0.6 live outcomes are available.
+
+## Evidence and sample size
+Dec 16 morning v10.0.3 partial review through 09:37 IST: 242 Range evaluations across 70 symbols, zero qualifiers; 156 Candle deferrals and zero successful evaluations. Alpha 2319 actual calls, zero recorded 429; Beta zero. These are reported diagnostic counts, not new replay. No completed challenger sessions, matched events or realized returns.
+
+## Frozen contracts and safety impact
+Preserve the exact approved runtime overlay, canonical Fixed 40-factor and 15m strategy, confirmation, target, common -2% stop and +0.55/+0.50/+0.10 trail, Forecast freeze, existing Range execution/exit rules, Alpha-only order authority and Beta read-only guard. Local research and pending display do not authorize orders; protection retains priority.
+
+## Tests and validation
+Original run 49719750337 passed canonical Fixed/Settings, exact source lock and governance preflight; AMFI fetch timed out before Android regression. PR gate 49719767197 failed on missing note sections. Restore the required register and benchmark, retry AMFI at most three times with backoff, fail closed if still unavailable; no fallback or test skipping. Require PR gate, Android regression, package/signature verification, emulator smoke; physical and broker validation pending.
+
+## Decision
+TEST only, not production approval. Keep AutoBuy OFF during acceptance. No change to live trading thresholds and no performance or profitability claim. Require matched independent-session evidence before promoting any research hypothesis.
