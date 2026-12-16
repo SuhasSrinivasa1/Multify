@@ -1,0 +1,142 @@
+name: Phayra v10.0.9 Consolidated TEST
+on:
+  push:
+    branches: [v10009-consolidated-20261216]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify frozen Fixed region and untouched Settings
+        run: |
+          python - <<'PY'
+          import pathlib, subprocess
+          base="fbdd99fa7ced8d18f1d41675ff97664b287db7e5"
+          root="app/src/main/java/com/multify/traderpro/"
+          p=root+"data/repository/TradingRepository.kt"
+          def canonical(data):
+              return data.split(b"// FIXED_FINAL_LOCK_BEGIN:",1)[1].split(b"// FIXED_FINAL_LOCK_END:",1)[0]
+          assert canonical(subprocess.check_output(["git","show",base+":"+p]))==canonical(pathlib.Path(p).read_bytes())
+          ui=root+"ui/screens/FixedLiteApp.kt"
+          settings=lambda data: data.split(b"internal fun LiteSettingsScreen(",1)[1]
+          assert settings(subprocess.check_output(["git","show",base+":"+ui]))==settings(pathlib.Path(ui).read_bytes())
+          print("Fixed canonical source and Settings unchanged")
+          PY
+      - name: Verify exact strategy source lock before build
+        run: python3 docs/learning/strategy-lock/verify.py
+      - name: Verify permanent governance before build
+        run: python3 -B docs/learning/governance/verify.py
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Android SDK and AMFI test asset
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          python -m pip install openpyxl==3.1.5
+          for attempt in 1 2 3; do
+            if python tools/fetch_amfi_market_cap.py --output app/src/main/assets/amfi_market_cap_categories.csv --metadata build/amfi-market-cap-source.txt; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            sleep "$((attempt * 15))"
+          done
+      - name: Android regression suite
+        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - name: Verify test results
+        run: |
+          python - <<'PY'
+          import glob,xml.etree.ElementTree as ET
+          rows=[ET.parse(p).getroot() for p in glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml")]
+          assert rows
+          assert sum(int(x.attrib.get("failures",0))+int(x.attrib.get("errors",0)) for x in rows)==0
+          for name in (
+            "DailyTopFivePolicyTest","WorkingRangeP3ShadowPolicyTest","WorkingRangeP3OutcomePolicyTest",
+            "IntelligencePreviewPolicyTest","NseEquitySessionCalendarTest","FixedSteppedTrailingReplayRegressionTest",
+            "CandleResearchPolicyTest","CandleMarketDiscoveryPolicyTest","CandleHistoryPolicyTest",
+            "WorkingRangeEvidenceGateTest","ManualMisTargetPolicyTest","ManualShortIntradayPolicyTest","MisIntradayLongPolicyTest","SwingEntryAlertPolicyTest",
+            "PublicationOutcomeEvidencePolicyTest","CandleOutcomeAccountingPolicyTest",
+            "ResearchLtpBatchJournalTest","NewsStructuredFilingTest",
+            "IndependentRangeShadowPolicyTest","SwingObservedForwardPolicyTest","DailyTopFivePortableBackupTest",
+            "MorningAuthenticationPolicyTest","PortfolioResearchV2Test","PortfolioShadowPolicyTest","PortfolioLadderPolicyTest","FixedImmediateDisplayPolicyTest","FixedTimingShadowPolicyTest","RangeTimingResearchPolicyTest","CandleOneSidePolicyTest","IdleBrokerPollingPolicyTest","BuyGttConflictPolicyTest","ConsolidatedResearchPolicyTest","LtpAdaptivePacingPolicyTest"
+          ):
+              assert any(name in x.attrib.get("name","") for x in rows),name
+          print("Android tests passed",sum(int(x.attrib.get("tests",0)) for x in rows))
+          PY
+      - name: Verify APK identity and signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/daily-delivery
+          apk="app/build/outputs/apk/debug/app-debug.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk" > build/daily-delivery/signer.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" > build/daily-delivery/package.txt
+          grep -F "name='com.multify.traderpro.vivoy73final.v10009consolidated'" build/daily-delivery/package.txt
+          grep -F "versionCode='10009'" build/daily-delivery/package.txt
+          grep -F "versionName='10.0.9-consolidated-TEST-debug'" build/daily-delivery/package.txt
+          cp "$apk" build/daily-delivery/Phayra-v10.0.9-Consolidated-TEST.apk
+          (cd build/daily-delivery && sha256sum Phayra-v10.0.9-Consolidated-TEST.apk > SHA256.txt)
+          cp docs/learning/changes/2026-12-15-candle-history-benchmarks-v9086.md build/daily-delivery/
+          cp docs/learning/benchmarks/v9.0.86-history-benchmarks.md build/daily-delivery/
+          cp docs/learning/changes/CANDLE_STRATEGY_LEDGER.md build/daily-delivery/
+          cp docs/learning/changes/2026-12-15-manual-mis-target-060.md build/daily-delivery/
+          cp docs/learning/changes/2026-12-15-portfolio-display-clarity.md build/daily-delivery/
+          cp docs/learning/changes/2026-12-15-v9087-manual-trade-delivery.md build/daily-delivery/
+          cp docs/learning/changes/2026-12-15-v10000-clarity.md build/daily-delivery/
+          cp docs/learning/changes/2026-12-15-v10001-research-continuity.md build/daily-delivery/
+          cp docs/learning/changes/2026-12-15-v10002-morning-auth.md build/daily-delivery/
+          cp docs/learning/changes/2026-12-15-v10003-portfolio-research.md build/daily-delivery/
+          cp docs/learning/changes/2026-12-16-v10004-fixed-immediate-display.md build/daily-delivery/
+          cp docs/learning/changes/2026-12-16-v10005-fixed-timing-shadow.md build/daily-delivery/
+          cp docs/learning/changes/2026-12-16-v10006-alpha-only-research.md build/daily-delivery/
+          cp docs/learning/changes/2026-12-16-v10007-one-side-candle.md build/daily-delivery/
+          cp docs/learning/benchmarks/v10.0.7-one-side-candle-baseline.md build/daily-delivery/
+          cp docs/learning/changes/2026-12-16-v10008-idle-portfolio-polling.md build/daily-delivery/
+          cp docs/learning/benchmarks/v10.0.8-idle-polling-baseline.md build/daily-delivery/
+          cp docs/learning/changes/2026-12-16-v10009-consolidated.md build/daily-delivery/
+          cp docs/learning/benchmarks/v10.0.9-consolidated-baseline.md build/daily-delivery/
+          printf '%s\n' 'Separate side-by-side TEST package. Keep AutoBuy OFF. Do not run two authenticated trading-engine packages at the same time. Verify current Groww positions and protective GTTs before changing installed packages. Retains v10.0.8 idle polling and fresh GTT checks. Adds complete pending-order pagination, matching fresh broker protection, bounded LTP recovery and non-executing research/diagnostic improvements. Broker acceptance is not established. Optional WebSocket integration is not implemented. Fixed scoring, 15m inputs, confirmation, targets, SELL and trailing rules remain frozen. This is not a profitability improvement or production-approved release. Device and broker acceptance remain open.' > build/daily-delivery/INSTALLATION-WARNING.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Phayra-v10.0.9-Consolidated-TEST
+          path: build/daily-delivery/
+          if-no-files-found: error
+          retention-days: 14
+  emulator-smoke:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: gradle --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.multify.traderpro.ui.screens.ResearchContinuityDeviceTest
