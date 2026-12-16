@@ -169,10 +169,11 @@ CANDLE_ONE_SIDE_REVISION = "231dc87503fd6ce0bf92b9d43449b42c8b696223"
 CANDLE_ONE_SIDE_APPROVED = set(["app/build.gradle.kts","app/src/main/java/com/multify/traderpro/data/repository/CandleResearchStore.kt","app/src/main/java/com/multify/traderpro/engine/CandleOneSidePolicy.kt","app/src/main/java/com/multify/traderpro/service/TradingEngineService.kt","app/src/main/java/com/multify/traderpro/ui/screens/CandleResearchScreen.kt"])
 
 # Owner-authorized v10.0.8 idle external inventory polling and truthful telemetry TEST.
-IDLE_POLLING_REVISION = "62cbe2fa321cd6de6a6028f54c630b81d53d76e3"
+IDLE_POLLING_REVISION = "8e5915f4b22347f9c16efb050c079add233bc2b7"
 IDLE_POLLING_APPROVED = set([
     "app/build.gradle.kts",
-    "app/src/main/java/com/multify/traderpro/data/repository/TradingRepository.kt"
+    "app/src/main/java/com/multify/traderpro/data/repository/TradingRepository.kt",
+    "app/src/main/java/com/multify/traderpro/engine/BuyGttConflictPolicy.kt"
 ])
 
 def main():
