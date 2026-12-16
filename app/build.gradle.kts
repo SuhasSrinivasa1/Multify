@@ -30,17 +30,17 @@ android {
         applicationId = "com.multify.traderpro.vivoy73final"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10009
-        versionName = "10.0.9-consolidated"
+        versionCode = 10100
+        versionName = "10.1.0-autonomous-research"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }
 
     buildTypes {
         debug {
-            // Side-by-side clarity TEST: never overwrite the existing trading package
+            // Side-by-side autonomous research TEST: never overwrite the existing trading package
             // when CI uses an ephemeral debug signing identity.
-            applicationIdSuffix = ".v10009consolidated"
+            applicationIdSuffix = ".v1010autonomous"
             if (stableSigningReady) signingConfig = signingConfigs.getByName("stableDebug")
             versionNameSuffix = "-TEST-debug"
             isMinifyEnabled = false

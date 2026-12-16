@@ -6,6 +6,8 @@ Read this alongside ../README.md, ../strategy-lock/README.md and ../RELEASE_GATE
 
 ## Registers
 - [Constitution](CONSTITUTION.md)
+- [Autonomous engineering and model governance](AUTONOMY_POLICY.md)
+- [Point-in-time evidence event schema](EVIDENCE_EVENT_SCHEMA.md)
 - [Open issues and acceptance](OPEN_ISSUES.csv)
 - [Golden APKs and rollback](GOLDEN_APKS.json)
 - [Trading safety](TRADING_SAFETY.md)

@@ -64,3 +64,12 @@ For every strategy, timeframe, entry, exit or ranking change:
 - Verify broker state directly, not only app logs.
 - Any strategy promotion requires explicit user approval after held-out evidence.
 - Record final decision, unresolved issues and rollback build/commit.
+
+
+## Gate 7 — AI engineering and model governance
+- Every local LLM receives the same versioned benchmark cases, prompts and deterministic evaluator.
+- Report citation validity, no-lookahead, abstention, sample integrity, trade-authority violations and latency by model.
+- No automatic model promotion; fine-tuned candidates require identical held-out benchmark and owner approval.
+- Training rows must be verified, matured and point-in-time; require at least 100 records and 20 independent sessions.
+- Autonomous engineering is restricted to its allowlist, runs fixed tests and creates DRAFT PRs only. No automatic merge or deployment.
+- News, institutional and fundamental evidence never grants order eligibility. Android-to-desktop event export must be verified before calling cross-strategy coverage live.

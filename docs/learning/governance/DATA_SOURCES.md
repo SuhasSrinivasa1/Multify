@@ -19,3 +19,15 @@ Verified source locations at d52edf5edae3c0080af0b2cf4e28a386afb13cd4. No live n
 | Groww authenticated data | GrowwApi.kt and factory | Alpha/Beta routing | Market/broker data; private operational credentials |
 
 Record URL, retrieval/knowledge/publication time, source day, symbol mapping, parser version, content hash, coverage, status, 403/429 cooldown and fallback. Do not bypass access restrictions or invent classification. Unknown source is missing, not neutral. Fallback providers beyond configured ones require review of provenance, licence/terms, timestamps and rate limits. Daily Top Five no after-cutoff evidence.
+
+
+## v10.1.0 desktop evidence additions
+
+| Source family | Resource | Use | Limitation |
+|---|---|---|---|
+| NSE symbol master | https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv | Exact issuer and ISIN resolution for news | Must pass row-count and header validation; stale master is reported |
+| NSE announcements | https://nsearchives.nseindia.com/content/RSS/Online_announcements.xml | Timestamped issuer announcements | Headline classification is heuristic; symbol must resolve exactly |
+| NSE financial results | https://nsearchives.nseindia.com/content/RSS/Financial_Results.xml | Financial-results event discovery | RSS announcement is not the financial statement itself |
+| BSE announcements | https://www.bseindia.com/data/xml/announcements.aspx | Complementary issuer disclosures | Access/format may fail; failures remain visible |
+
+Desktop Phayra stores publication, receipt and availability times separately. It joins evidence only by exact symbol and marks a record pre-decision only when it was actually received by the decision timestamp. Imported institutional/fundamental rows must use governance/EVIDENCE_EVENT_SCHEMA.md. The Android named-investor classification is not a complete FII/DII net-flow feed, and NSE EOD P/E/AMFI market-cap context is not a complete live financial-statement feed.
