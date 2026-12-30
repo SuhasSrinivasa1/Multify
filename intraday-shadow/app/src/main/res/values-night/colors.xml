@@ -1,0 +1,9 @@
+<resources>
+<color name="ink">#72E2BD</color>
+<color name="paper">#101D1C</color>
+<color name="wash">#16483F</color>
+<color name="text">#E2F2ED</color>
+<color name="dim">#B1CAC4</color>
+<color name="line">#304C46</color>
+<color name="warn">#FFB790</color>
+</resources>

@@ -1,0 +1,17 @@
+<resources>
+<style name="ShadowTheme" parent="Theme.Material3.DayNight.NoActionBar">
+    <item name="colorPrimary">@color/ink</item>
+    <item name="colorOnPrimary">@color/paper</item>
+    <item name="colorSecondaryContainer">@color/wash</item>
+    <item name="colorOnSecondaryContainer">@color/ink</item>
+    <item name="android:windowBackground">@color/paper</item>
+    <item name="android:fontFamily">sans</item>
+</style>
+<color name="ink">#006854</color>
+<color name="paper">#F5F8F7</color>
+<color name="wash">#C2F3DE</color>
+<color name="text">#142B29</color>
+<color name="dim">#47635F</color>
+<color name="line">#D2E2DC</color>
+<color name="warn">#A23F19</color>
+</resources>

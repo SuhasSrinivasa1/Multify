@@ -1,0 +1,204 @@
+package com.multify.intraday;
+
+import android.content.*;
+import android.security.keystore.*;
+import android.util.Base64;
+import org.json.*;
+import java.util.*;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.net.*;
+import javax.net.ssl.HttpsURLConnection;
+import java.security.*;
+import javax.crypto.*;
+import javax.crypto.spec.*;
+
+/** Fixed endpoint allowlist. No order placement, modification or cancellation routes. */
+final class ReadOnly {
+    enum Route {
+        TOKEN("token/api/access"), PROFILE("user/detail"), MARGIN("margins/detail/user"),
+        COST("margins/detail/orders?segment=CASH"), QUOTE("live-data/quote?exchange=NSE&segment=CASH&trading_symbol="),
+        POSITIONS("positions/user?segment=CASH");
+        final String path;Route(String p){path=p;}
+    }
+    static class Fault extends Exception {
+        final String label;Fault(String text){label=text;}
+    }
+    record Instrument(double tick,int lot,boolean intraday,long limit){}
+    final SharedPreferences store;
+    final Map<String,Instrument> symbols=new HashMap<>();
+    static final String ALIAS="multify.shadow.session.v2";
+    volatile String profile="Not checked",ip="Not checked",data="Not checked",cost="No margin estimate",exposure="Not checked",last="Offline";
+    volatile long until,checked;volatile double funds=Double.NaN;
+    volatile int requests;int streak;long next,lastAuth;
+    String tradingDay="";
+    ReadOnly(Context c){store=c.getSharedPreferences("read_only_v2",0);}
+    private static SecretKey key()throws Exception{
+        KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);
+        if(ks.containsAlias(ALIAS))return (SecretKey)ks.getKey(ALIAS,null);
+        KeyGenerator g=KeyGenerator.getInstance("AES","AndroidKeyStore");
+        g.init(new KeyGenParameterSpec.Builder(ALIAS,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());
+        return g.generateKey();
+    }
+    void remember(String token,long expiry)throws Exception{
+        if(token==null||!token.matches("[A-Za-z0-9._~+/=-]{12,8192}")||expiry<=System.currentTimeMillis())throw new Fault("Invalid or expired token");
+        Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.ENCRYPT_MODE,key());
+        c.updateAAD(Long.toString(expiry).getBytes(StandardCharsets.UTF_8));
+        if(!store.edit().putString("iv",Base64.encodeToString(c.getIV(),Base64.NO_WRAP))
+                .putString("session",Base64.encodeToString(c.doFinal(token.getBytes(StandardCharsets.UTF_8)),Base64.NO_WRAP))
+                .putLong("expiry",expiry).commit())throw new IOException();
+    }
+    boolean valid(){return store.contains("session")&&store.getLong("expiry",0)>System.currentTimeMillis();}
+    String token()throws Exception{
+        if(!valid())throw new Fault("Daily authentication required");
+        Cipher c=Cipher.getInstance("AES/GCM/NoPadding");
+        c.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,Base64.decode(store.getString("iv",""),Base64.NO_WRAP)));
+        c.updateAAD(Long.toString(store.getLong("expiry",0)).getBytes(StandardCharsets.UTF_8));
+        return new String(c.doFinal(Base64.decode(store.getString("session",""),Base64.NO_WRAP)),StandardCharsets.UTF_8);
+    }
+    synchronized void clear(){
+        store.edit().clear().commit();profile="Signed out";ip=data=exposure="Not checked";
+        last="Offline";funds=Double.NaN;cost="No estimate";checked=0;
+    }
+    static HttpsURLConnection connect(String url)throws Exception{
+        HttpsURLConnection c=(HttpsURLConnection)new URL(url).openConnection();
+        c.setConnectTimeout(5000);c.setReadTimeout(6000);c.setInstanceFollowRedirects(false);c.setUseCaches(false);return c;
+    }
+    static String read(InputStream is,int limit)throws IOException{
+        if(is==null)throw new IOException();
+        try(InputStream in=is;ByteArrayOutputStream out=new ByteArrayOutputStream()){
+            byte[] buf=new byte[4096];int n;while((n=in.read(buf))!=-1){if(out.size()+n>limit)throw new IOException();out.write(buf,0,n);}
+            return out.toString("UTF-8");
+        }
+    }
+    static String status(int code){
+        return switch(code){case 401->"401 • Sign in again";case 403->"403 • Check grants and IP";case 429->"429 • Broker backoff";default->"HTTP "+code+" • No replay";};
+    }
+    synchronized JSONObject request(Route path,String bearer,String symbol,String body)throws Exception{
+        long now=System.currentTimeMillis();
+        if(now<until)throw new Fault("Cooling down");
+        if(path==Route.TOKEN&&now-lastAuth<30000)throw new Fault("Wait for a new code");
+        if(path==Route.TOKEN)lastAuth=now;
+        if((path==Route.TOKEN||path==Route.COST)!=(body!=null))throw new IOException();
+        if(path==Route.QUOTE&&!SignalParser.valid(symbol))throw new Fault("Invalid symbol");
+        if(bearer==null||bearer.isEmpty()||bearer.contains("\n")||bearer.contains("\r"))throw new Fault("Invalid credentials");
+        String url="https://api.groww.in/v1/"+path.path+(path==Route.QUOTE?URLEncoder.encode(symbol,"UTF-8"):"");
+        HttpsURLConnection c=connect(url);
+        try{
+            c.setRequestProperty("Accept","application/json");c.setRequestProperty("Authorization","Bearer "+bearer);
+            c.setRequestProperty("X-API-VERSION","1.0");
+            long wait=next-android.os.SystemClock.elapsedRealtime();if(wait>0)Thread.sleep(wait);
+            next=android.os.SystemClock.elapsedRealtime()+300;requests++;
+            if(body!=null){
+                c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json");
+                byte[] b=body.getBytes(StandardCharsets.UTF_8);c.setFixedLengthStreamingMode(b.length);
+                try(OutputStream out=c.getOutputStream()){out.write(b);}
+            }
+            int code=c.getResponseCode();
+            if(code>=300||code<200){
+                if(code==401)clear();
+                if(code==429)until=System.currentTimeMillis()+Rules.retry(c.getHeaderField("Retry-After"),streak++);
+                if(code==403&&path==Route.QUOTE)data="Denied";
+                throw new Fault(status(code));
+            }
+            JSONObject r=new JSONObject(read(c.getInputStream(),2048000));
+            if(path==Route.TOKEN)return r;
+            if(!"SUCCESS".equalsIgnoreCase(r.optString("status")))throw new Fault("Broker rejected read");
+            streak=0;return r.getJSONObject("payload");
+        }catch(IOException ex){until=System.currentTimeMillis()+Rules.retry(null,streak++);throw new Fault("Transport interrupted");}
+        finally{c.disconnect();}
+    }
+    void login(String key,String otp)throws Exception{
+        long expiry=Rules.expiry(System.currentTimeMillis());
+        if(!otp.isEmpty()){
+            if(!otp.matches("[0-9]{6}"))throw new Fault("Use a fresh six-digit code");
+            JSONObject a=request(Route.TOKEN,key,null,new JSONObject().put("key_type","totp").put("totp",otp).toString());
+            if(!a.optBoolean("isActive",true))throw new Fault("Token inactive");
+            key=a.getString("token");
+            String raw=a.optString("expiry","");
+            if(!raw.isEmpty()){
+                try{expiry=Math.min(expiry,java.time.OffsetDateTime.parse(raw).toInstant().toEpochMilli());}
+                catch(Exception e){expiry=Math.min(expiry,java.time.LocalDateTime.parse(raw).atZone(Rules.IST).toInstant().toEpochMilli());}
+            }
+        }
+        clear();remember(key,expiry);
+    }
+    void verify(String expected)throws Exception{
+        profile="Checking";funds=Double.NaN;exposure="Not checked";ip="Unverified";checked=0;
+        String t=token();
+        JSONObject p=request(Route.PROFILE,t,null,null);boolean cash=false;
+        JSONArray a=p.getJSONArray("active_segments");for(int i=0;i<a.length();i++)cash|="CASH".equalsIgnoreCase(a.optString(i));
+        if(!p.optBoolean("nse_enabled")||!cash){profile="CASH unavailable";throw new Fault(profile);}
+        profile="NSE cash enabled";margin(t);
+        JSONArray positions=request(Route.POSITIONS,t,null,null).getJSONArray("positions");int open=0;
+        for(int i=0;i<positions.length();i++){JSONObject x=positions.getJSONObject(i);
+            if(x.optString("product").equals("MIS")&&x.getInt("quantity")!=0)open++;}
+        exposure=open+" open MIS • account snapshot";checked=System.currentTimeMillis();
+        if(!expected.isEmpty()){
+            if(!android.util.Patterns.IP_ADDRESS.matcher(expected).matches())throw new Fault("Invalid IP");
+            HttpsURLConnection c=connect("https://api.ipify.org");
+            try{String actual=read(c.getInputStream(),80).trim();
+                ip=actual.equals(expected)?"Phone address matches • allowlist unverified":"Address differs";
+            }finally{c.disconnect();}
+        }
+        last="Read checks completed";
+    }
+    void margin(String t)throws Exception{
+        funds=request(Route.MARGIN,t,null,null).getJSONObject("equity_margin_details").getDouble("mis_balance_available");
+        if(!Double.isFinite(funds)||funds<0)throw new Fault("MIS funds unavailable");
+    }
+    static Instrument parse(String line){
+        String[] x=line.split(",",-1);int n=x.length;
+        if(n<21||!x[0].equals("NSE")||!x[n-15].equals("CASH")||!x[n-14].equals("EQ"))return null;
+        double tick=Double.parseDouble(x[n-7]);int lot=Integer.parseInt(x[n-8]);
+        long freeze=x[n-6].isEmpty()?0:Long.parseLong(x[n-6]);
+        if(tick<=0||!Double.isFinite(tick)||lot<=0)return null;
+        return new Instrument(tick,lot,"1".equals(x[n-1])&&"1".equals(x[n-4])&&"1".equals(x[n-3]),freeze);
+    }
+    void master()throws Exception{
+        String today=Rules.day(System.currentTimeMillis());if(today.equals(tradingDay))return;
+        HttpsURLConnection c=connect("https://growwapi-assets.groww.in/instruments/instrument.csv");
+        c.setReadTimeout(20000);
+        Map<String,Instrument> found=new HashMap<>();
+        try(BufferedReader r=new BufferedReader(new InputStreamReader(c.getInputStream(),StandardCharsets.UTF_8))){
+            String line=r.readLine();
+            if(line==null||!line.startsWith("exchange,exchange_token,trading_symbol,")||!line.endsWith("is_intraday"))throw new Fault("Check instrument schema");
+            while((line=r.readLine())!=null)if(line.startsWith("NSE,")&&line.contains(",CASH,EQ,")){
+                try{Instrument i=parse(line);if(i!=null)found.put(line.split(",",4)[2],i);}catch(NumberFormatException ignored){}
+            }
+        }finally{c.disconnect();}
+        if(found.isEmpty())throw new Fault("Master unavailable");
+        symbols.clear();symbols.putAll(found);tradingDay=today;
+    }
+    JSONObject quote(String sym)throws Exception{
+        JSONObject q=request(Route.QUOTE,token(),sym,null);
+        data="Quote read";return q;
+    }
+    void estimate(String sym,boolean sell,double budget,double hard)throws Exception{
+        cost="Checking margin";master();Instrument i=symbols.get(sym);
+        if(i==null||!i.intraday)throw new Fault("MIS unavailable for symbol");
+        String t=token();margin(t);JSONObject q=quote(sym);
+        double b=q.getDouble("bid_price"),a=q.getDouble("offer_price");
+        String why=Rules.reject(q.getLong("last_trade_time"),System.currentTimeMillis(),0,b,a,q.getLong("bid_quantity"),q.getLong("offer_quantity"));
+        if(!why.isEmpty())throw new Fault(why);
+        double price=sell?b:a,cap=Math.min(budget,funds);int lot=i.lot;
+        if(cap<=0)throw new Fault("Insufficient funds");
+        long probe=Math.max(1,(long)(cap/price/lot))*lot;
+        if(i.limit>0)probe=Math.min(probe,i.limit/i.lot*i.lot);
+        if(probe<=0)throw new Fault("No permitted lot");
+        double initial=required(t,sym,price,probe,sell);
+        long qty=(long)Math.floor(cap/initial*probe/lot)*lot;
+        if(i.limit>0)qty=Math.min(qty,i.limit/lot*lot);
+        if(qty<=0)throw new Fault("Insufficient funds");
+        double req=qty==probe?initial:required(t,sym,price,qty,sell);
+        if(req>cap)throw new Fault("Requirement exceeds ceiling");
+        cost=String.format(Locale.ROOT,"%s • %s • %,d shares at ₹%.2f\nValue ₹%,.2f   Required ₹%,.2f\nImplied %.2f×   Stop risk ₹%,.2f before gaps and fees\nEstimate only • no reservation",sym,sell?"SHORT":"LONG",qty,price,price*qty,req,price*qty/req,price*qty*hard);
+    }
+    double required(String t,String sym,double price,long qty,boolean sell)throws Exception{
+        JSONObject order=new JSONObject().put("trading_symbol",sym).put("quantity",qty).put("price",price)
+            .put("transaction_type",sell?"SELL":"BUY").put("order_type","LIMIT").put("product","MIS").put("exchange","NSE");
+        double req=request(Route.COST,t,null,new JSONArray().put(order).toString()).getDouble("total_requirement");
+        if(!Double.isFinite(req)||req<=0)throw new Fault("Unknown requirement");return req;
+    }
+}

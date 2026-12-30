@@ -8,11 +8,14 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: intraday-shadow
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -24,19 +27,36 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
-      - run: bash checks/run.sh
-      - run: gradle --no-daemon :app:assembleDebug
+      - name: Broker simulator and parser regression
+        run: bash checks/run.sh
+      - name: Android tests and debug build
+        run: |
+          gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          suites=[ET.parse(p).getroot() for p in glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml")]
+          assert suites and all(not int(x.attrib[k]) for x in suites for k in ("failures","errors","skipped"))
+          print("Android JVM tests passed",sum(int(x.attrib["tests"]) for x in suites))
+          PY
       - name: Verify APK identity and signature
         run: |
+          set -eo pipefail
           APK=app/build/outputs/apk/debug/app-debug.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK" | tee signer.txt
+          grep -F 'Verified using v2 scheme (APK Signature Scheme v2): true' signer.txt
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" > apk-badging.txt
-          grep -F "package: name='com.multify.intraday.shadow'" apk-badging.txt
-          head -8 apk-badging.txt
-          cp "$APK" Multify-Intraday-v1.0-Shadow.apk
-          sha256sum Multify-Intraday-v1.0-Shadow.apk
+          grep -F "package: name='com.multify.intraday.shadow' versionCode='2' versionName='2.0.0-shadow'" apk-badging.txt
+          grep -E "^(sdkVersion|targetSdkVersion)" apk-badging.txt
+          cp "$APK" Multify-Intraday-2.0.0-shadow.apk
+          sha256sum Multify-Intraday-2.0.0-shadow.apk | tee SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: Multify-Intraday-v1.0-Shadow
-          path: intraday-shadow/Multify-Intraday-v1.0-Shadow.apk
+          name: Multify-Intraday-2.0.0-shadow
+          path: |
+            intraday-shadow/Multify-Intraday-2.0.0-shadow.apk
+            intraday-shadow/SHA256SUMS
+            intraday-shadow/signer.txt
+            intraday-shadow/apk-badging.txt
           if-no-files-found: error
+      - if: failure()
+        run: grep -h -A 25 '<failure' app/build/test-results/testDebugUnitTest/*.xml | head -150 || true
