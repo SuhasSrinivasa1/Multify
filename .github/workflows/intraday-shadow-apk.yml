@@ -45,15 +45,30 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK" | tee signer.txt
           grep -F 'Verified using v2 scheme (APK Signature Scheme v2): true' signer.txt
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" > apk-badging.txt
-          grep -F "package: name='com.multify.intraday.shadow' versionCode='2' versionName='2.0.0-shadow'" apk-badging.txt
+          grep -F "package: name='com.multify.intraday.shadow' versionCode='3' versionName='2.1.0-shadow'" apk-badging.txt
           grep -E "^(sdkVersion|targetSdkVersion)" apk-badging.txt
-          cp "$APK" Multify-Intraday-2.0.0-shadow.apk
-          sha256sum Multify-Intraday-2.0.0-shadow.apk | tee SHA256SUMS
+          cp "$APK" Multify-Intraday-2.1.0-shadow.apk
+          sha256sum Multify-Intraday-2.1.0-shadow.apk | tee SHA256SUMS
+      - name: Build and verify optional side-by-side install
+        run: |
+          set -eo pipefail
+          gradle --no-daemon -PpreviewInstall=true :app:assembleDebug
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK" | tee preview-signer.txt
+          grep -F 'Verified using v2 scheme (APK Signature Scheme v2): true' preview-signer.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" > preview-badging.txt
+          grep -F "package: name='com.multify.intraday.shadow.preview' versionCode='3' versionName='2.1.0-shadow'" preview-badging.txt
+          cp "$APK" Multify-Intraday-2.1.0-preview.apk
+          sha256sum Multify-Intraday-2.1.0-preview.apk | tee -a SHA256SUMS
+          sha256sum -c SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: Multify-Intraday-2.0.0-shadow
+          name: Multify-Intraday-2.1.0-shadow
           path: |
-            intraday-shadow/Multify-Intraday-2.0.0-shadow.apk
+            intraday-shadow/Multify-Intraday-2.1.0-shadow.apk
+            intraday-shadow/Multify-Intraday-2.1.0-preview.apk
+            intraday-shadow/preview-signer.txt
+            intraday-shadow/preview-badging.txt
             intraday-shadow/SHA256SUMS
             intraday-shadow/signer.txt
             intraday-shadow/apk-badging.txt

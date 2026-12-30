@@ -26,6 +26,12 @@ final class Rules {
         if((ask-bid)/bid>.003)return "Wide spread";
         return "";
     }
+    static String fresh(long sent,long now,long last,double bid,double ask,long buy,long sell){
+        if(!Double.isFinite(bid+ask)||bid<=0||ask<bid||buy<=0||sell<=0)return "Missing depth";
+        if(sent<=0||sent>now||now-sent>3000||sent<last)return "Stale or unordered";
+        // A depth change may arrive without a trade. Same-time data is only usable in a fresh HTTP response.
+        return "";
+    }
     static double fee(double v){return Math.min(20,Math.max(v*.001,Math.min(5,v*.025)));}
     static double charges(double buy,double sell){
         return (fee(buy)+fee(sell)+(buy+sell)*(.0000307+.000001+.000001))*1.18

@@ -26,7 +26,7 @@ final class ReadOnly {
     }
     record Instrument(double tick,int lot,boolean intraday,long limit){}
     final SharedPreferences store;
-    final Map<String,Instrument> symbols=new HashMap<>();
+    volatile Map<String,Instrument> symbols=Collections.emptyMap();
     static final String ALIAS="multify.shadow.session.v2";
     volatile String profile="Not checked",ip="Not checked",data="Not checked",cost="No margin estimate",exposure="Not checked",last="Offline";
     volatile long until,checked;volatile double funds=Double.NaN;
@@ -75,11 +75,13 @@ final class ReadOnly {
     static String status(int code){
         return switch(code){case 401->"401 • Sign in again";case 403->"403 • Check grants and IP";case 429->"429 • Broker backoff";default->"HTTP "+code+" • No replay";};
     }
-    synchronized JSONObject request(Route path,String bearer,String symbol,String body)throws Exception{
+    JSONObject request(Route path,String bearer,String symbol,String body)throws Exception{
         long now=System.currentTimeMillis();
         if(now<until)throw new Fault("Cooling down");
-        if(path==Route.TOKEN&&now-lastAuth<30000)throw new Fault("Wait for a new code");
-        if(path==Route.TOKEN)lastAuth=now;
+        synchronized(this){
+            if(path==Route.TOKEN&&now-lastAuth<30000)throw new Fault("Wait for a new code");
+            if(path==Route.TOKEN)lastAuth=now;
+        }
         if((path==Route.TOKEN||path==Route.COST)!=(body!=null))throw new IOException();
         if(path==Route.QUOTE&&!SignalParser.valid(symbol))throw new Fault("Invalid symbol");
         if(bearer==null||bearer.isEmpty()||bearer.contains("\n")||bearer.contains("\r"))throw new Fault("Invalid credentials");
@@ -94,8 +96,12 @@ final class ReadOnly {
         try{
             c.setRequestProperty("Accept","application/json");c.setRequestProperty("Authorization","Bearer "+bearer);
             c.setRequestProperty("X-API-VERSION","1.0");
-            long wait=next-android.os.SystemClock.elapsedRealtime();if(wait>0)Thread.sleep(wait);
-            next=android.os.SystemClock.elapsedRealtime()+300;requests++;
+            // Share a pacing gate, never the whole transport, across account reads and quote requests.
+            synchronized(this){
+                long wait=next-android.os.SystemClock.elapsedRealtime();if(wait>0)Thread.sleep(wait);
+                if(System.currentTimeMillis()<until)throw new Fault("Cooling down");
+                next=android.os.SystemClock.elapsedRealtime()+QuoteQueue.SPACING;requests++;
+            }
             if(body!=null){
                 c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json");
                 byte[] b=body.getBytes(StandardCharsets.UTF_8);c.setFixedLengthStreamingMode(b.length);
@@ -104,16 +110,19 @@ final class ReadOnly {
             int code=c.getResponseCode();
             if(code>=300||code<200){
                 if(code==401)clear();
-                if(code==429)until=System.currentTimeMillis()+Rules.retry(c.getHeaderField("Retry-After"),streak++);
+                if(code==429)backoff(c.getHeaderField("Retry-After"));
                 if(code==403&&path==Route.QUOTE)data="Denied";
                 throw new Fault(status(code));
             }
             JSONObject r=new JSONObject(read(c.getInputStream(),2048000));
             if(path==Route.TOKEN)return r;
             if(!"SUCCESS".equalsIgnoreCase(r.optString("status")))throw new Fault("Broker rejected read");
-            streak=0;return r.getJSONObject("payload");
-        }catch(IOException ex){until=System.currentTimeMillis()+Rules.retry(null,streak++);throw new Fault("Transport interrupted");}
+            synchronized(this){if(System.currentTimeMillis()>=until)streak=0;}return r.getJSONObject("payload");
+        }catch(IOException ex){backoff(null);throw new Fault("Transport interrupted");}
         finally{c.disconnect();}
+    }
+    private synchronized void backoff(String after){
+        until=Math.max(until,System.currentTimeMillis()+Rules.retry(after,streak++));
     }
     void login(String key,String otp)throws Exception{
         long expiry=Rules.expiry(System.currentTimeMillis());
@@ -166,7 +175,7 @@ final class ReadOnly {
         if(tick<=0||!Double.isFinite(tick)||lot<=0)return null;
         return new Instrument(tick,lot,"1".equals(x[n-1])&&"1".equals(x[n-4])&&"1".equals(x[n-3]),freeze);
     }
-    void master()throws Exception{
+    synchronized void master()throws Exception{
         String today=Rules.day(System.currentTimeMillis());if(today.equals(tradingDay))return;
         HttpsURLConnection c=connect("https://growwapi-assets.groww.in/instruments/instrument.csv");
         c.setReadTimeout(20000);
@@ -179,7 +188,7 @@ final class ReadOnly {
             }
         }finally{c.disconnect();}
         if(found.isEmpty())throw new Fault("Master unavailable");
-        symbols.clear();symbols.putAll(found);tradingDay=today;
+        symbols=Collections.unmodifiableMap(found);tradingDay=today;
     }
     JSONObject quote(String sym)throws Exception{
         JSONObject q=request(Route.QUOTE,token(),sym,null);

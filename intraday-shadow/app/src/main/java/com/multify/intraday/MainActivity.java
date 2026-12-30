@@ -12,6 +12,7 @@ import android.widget.*;
 import androidx.appcompat.app.AppCompatActivity;
 import com.google.android.material.bottomnavigation.BottomNavigationView;
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import org.json.*;
 import java.util.*;
@@ -30,7 +31,7 @@ public final class MainActivity extends AppCompatActivity {
     private boolean forward=true;private String filter="";private long visible=-1;
     private final Runnable refresh=new Runnable(){public void run(){
         if(j.revision!=visible||tab==0)draw();
-        ui.postDelayed(this,3500);
+        ui.postDelayed(this,tab==0&&collector.enabled()&&j.fast()?900:3500);
     }};
     int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     LinearLayout layout(boolean row){
@@ -102,11 +103,16 @@ public final class MainActivity extends AppCompatActivity {
         add(hero,text("NSE EQUITY     /     "+when(now)+" IST",12,ink,true));
         add(hero,text(Rules.session(now),25,ink,true));
         note(hero,collector.allow()?"Shadow entries enabled • "+money(j.budget())+" per stock":"New shadow entries paused");
+        Actions act=j.actions();
+        TextView summary=text("BUY   "+act.buyLabel()+"\nSELL   "+act.bookLabel(),14,fg,true);
+        summary.setPadding(0,dp(8),0,dp(6));add(hero,summary);
+        button(hero,"Alert actions",this::actions);
         pair("Listener",SignalListener.connected?"Connected":"Disconnected");
         pair("Groww",api.valid()?"Token stored":"Sign-in required");
-        pair("Snapshots",collector.enabled()?collector.watching+" watched":"Off");
+        pair("Quote sampling",collector.enabled()?(j.fast()?"Fast":"Standard")+" · "+collector.watching+" watched":"Off");
+        if(!collector.lastAction.isEmpty())pair("Alert to simulation",collector.lastAction+" · "+collector.lastActionMs+" ms");
         pair("Last read",api.last);
-        if(collector.lastSample>0)pair("Quote received",when(collector.lastSample));
+        if(collector.lastSample>0)pair("Quote received",when(collector.lastSample)+" · "+collector.lastReadMs+" ms");
         if(collector.busy)note(body,"Checking Groww…");
         if(api.valid()){pair("Profile",api.profile);pair("Market data",api.data);pair("IP check",api.ip);pair("MIS available",money(api.funds));pair("Positions",api.exposure);if(!api.positions.isEmpty())add(body,text(api.positions+"\nAccount snapshot only. Manage these positions in Groww.",14,warn,true));pair("Checked",when(api.checked));}
         button(body,collector.allow()?"Pause new shadow entries":"Resume shadow entries",()->{j.prefs.edit().putBoolean("pause",collector.allow()).commit();draw();});
@@ -114,7 +120,8 @@ public final class MainActivity extends AppCompatActivity {
         heading("Replay desk");note(body,"Use bid and ask from one stock in chronological order. Each direction is a separate study.");
         var r=layout(true);button(r,"BUY alert",()->replay("BUY","",""));button(r,"Book Profit",()->replay("BOOK","",""));add(body,r);
         r=layout(true);button(r,"Next quote",()->replay("TICK","",""));button(r,"Session end",()->replay("END","",""));add(body,r);
-        note(body,fmt("%.2f%% activation   /   %.2f%% trail   /   %.2f%% stop",j.pref("arm",.5),j.pref("trail",.11),j.pref("hard",1)));
+        if(act.on(Actions.DIRECT))button(body,"Bearish release",()->replay("SHORT","",""));
+        note(body,act.on(Actions.TRAILING)?fmt("%.2f%% activation   /   %.2f%% trail   /   %.2f%% stop",j.pref("arm",.5),j.pref("trail",.11),j.pref("hard",1)):fmt("Fixed hard stop %.2f%% · trailing off",j.pref("hard",1)));
         note(body,"No broker orders, account protection or realized broker P&L. Monitor actual positions in Groww.");
     }
     void showLegs(boolean closed){
@@ -146,11 +153,20 @@ public final class MainActivity extends AppCompatActivity {
             String s=e.optString("symbol"),id=e.optString("id"),type=e.optString("type");
             add(body,text(s+"  "+type.replace('_',' '),16,fg,true));
             note(body,when(e.optLong("post"))+" IST  ·  "+Math.max(0,(System.currentTimeMillis()-e.optLong("at"))/1000)+"s ago  ·  "+e.optLong("lag")+" ms to phone\n"+e.optString("state")+"  ·  "+(e.optLong("processed")-e.optLong("at"))+" ms to decision");
+            JSONObject outcome=j.action(id);
+            if(outcome!=null){
+                String action=outcome.optString("op");
+                Actions atEvent=new Actions(outcome.optInt("actions",-1));
+                if("BUY".equals(action))action=atEvent.buyLabel();
+                if("BOOK".equals(action))action=atEvent.on(Actions.CLOSE)?"Book close":"Book held";
+                if(action.isEmpty())action=outcome.optString("reason");
+                add(body,text(action+" · "+(outcome.optLong("at")-e.optLong("at"))+" ms from receipt",14,ink,true));
+            }
             JSONObject q=quotes.get(id);
             if(q!=null)note(body,"Bid "+money(q.optDouble("bid"))+" / Ask "+money(q.optDouble("ask"))+" · "+q.optString("op")+" "+q.optString("reason")+"\n"+when(q.optLong("at"))+"  ·  "+q.optLong("networkMs")+" ms read");
             add(body,text(e.optString("raw"),13,muted,false));
-            if((type.equals("RELEASE")||type.equals("BOOK_PROFIT"))&&e.optString("state").equals("Observed"))
-                button(body,"Replay with quote",()->replay(type.equals("RELEASE")?"BUY":"BOOK",s,id));
+            if((type.equals("RELEASE")||type.equals("BOOK_PROFIT")||type.equals("SHORT_OBSERVATION"))&&e.optString("state").equals("Observed"))
+                button(body,"Replay with quote",()->replay(type.equals("RELEASE")?"BUY":type.equals("SHORT_OBSERVATION")?"SHORT":"BOOK",s,id));
             rule();
         }
         if(j.total("SIGNAL")==0)note(body,"Waiting for a notification. You can try the manual replay desk on Live.");
@@ -216,48 +232,108 @@ public final class MainActivity extends AppCompatActivity {
     }
     String value(EditText v){return v.getText().toString().trim();}
     double number(EditText v){double n=Double.parseDouble(value(v));if(!Double.isFinite(n)||n<=0)throw new IllegalArgumentException();return n;}
-    void dialog(String title,LinearLayout content,String positive,Runnable cb){
+    androidx.appcompat.app.AlertDialog dialog(String title,LinearLayout content,String positive,Runnable cb){
         ScrollView sv=new ScrollView(this);content.setPadding(dp(21),dp(6),dp(21),dp(12));sv.addView(content);
         var b=new MaterialAlertDialogBuilder(this).setTitle(title).setView(sv).setNegativeButton("Close",null);
         if(positive!=null)b.setPositiveButton(positive,(d,w)->{try{cb.run();}catch(Exception e){toast("Check the entered values");}});
-        var d=b.create();if(d.getWindow()!=null)d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);d.show();
+        var d=b.create();if(d.getWindow()!=null)d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);d.show();return d;
     }
     void replay(String op,String symbol,String id){
         var c=layout(false);EditText s=field(c,"NSE symbol",symbol,false);s.setEnabled(symbol.isEmpty());
         EditText b=field(c,"Bid (₹)","",true),a=field(c,"Ask (₹)","",true),tick=field(c,"Replay tick size (₹)","0.05",true);
-        note(c,"Manual study • "+money(j.budget())+" per leg, no leverage.");
+        note(c,"Manual study · "+j.actions().buyLabel()+" on BUY. Saved stock limits apply. No leverage.");
         dialog(op,c,"Record",()->{try{
             String sym=value(s).toUpperCase(Locale.ROOT);double bid=number(b),ask=number(a),step=number(tick);
-            if(!SignalParser.valid(sym)||ask<bid||step>bid||op.equals("BUY")&&(!collector.allow()||ask/bid>1.003))throw new IllegalArgumentException();
-            if(!j.step(false,op,sym,id.isEmpty()?UUID.randomUUID().toString():id,System.currentTimeMillis(),bid,ask,step,collector.allow())){toast("Check budget, duplicate or active study");return;}
+            if(!SignalParser.valid(sym)||ask<bid||step>=bid||(op.equals("BUY")||op.equals("SHORT"))&&(!collector.allow()||ask/bid>1.003))throw new IllegalArgumentException();
+            if(!j.step(false,op,sym,id.isEmpty()?UUID.randomUUID().toString():id,System.currentTimeMillis(),bid,ask,step,collector.allow())){toast("Check alert actions, budget or active study");return;}
             forward=false;nav.setSelectedItemId(1);draw();
         }catch(Exception e){toast("Check the symbol, pause, bid, ask and spread");}});
     }
     void budget(){
-        var c=layout(false);EditText b=field(c,"Capital ceiling per stock (₹)",Double.toString(j.budget()),true);
-        note(c,"Replay uses cash only. Estimates use the last saved ceiling and require Groww access.");
-        EditText symbol=field(c,"NSE symbol for estimate","",false);CheckBox sell=new CheckBox(this);sell.setText("Estimate short margin");add(c,sell);
+        var c=layout(false);EditText b=field(c,"Default budget per stock (₹)",Double.toString(j.budget()),true);
+        note(c,j.actions().both()?"A dual BUY splits this amount equally between LONG and SHORT.":"One direction can use the full budget. Whole shares only.");
+        if(!j.overrides().isEmpty())note(c,"Stock budgets\n"+j.overrides());
+        EditText symbol=field(c,"NSE symbol (optional)","",false);
+        EditText custom=field(c,"Budget for this symbol (₹)","",true);
+        note(c,"Enter a symbol and amount to override the default. Save a symbol with a blank amount to remove its override. Existing quantities stay fixed.");
+        CheckBox sell=new CheckBox(this);sell.setText("Estimate short margin");add(c,sell);
         button(c,"Check MIS margin",()->{
             String sym=value(symbol).toUpperCase(Locale.ROOT);boolean shortSide=sell.isChecked();
             if(!SignalParser.valid(sym)||!api.valid()){toast("Enter a symbol and connect Groww");return;}
-            collector.run(()->{try{api.estimate(sym,shortSide,j.budget(),j.pref("hard",1)/100);}
+            final double amount;
+            try{
+                amount=value(custom).isEmpty()?j.budget(sym):number(custom);
+                if(amount>1e12)throw new IllegalArgumentException();
+            }catch(Exception e){toast("Check the stock budget");return;}
+            collector.run(()->{try{api.estimate(sym,shortSide,amount,j.pref("hard",1)/100);}
                 catch(Exception e){api.cost="Estimate unavailable";throw e;}finally{runOnUiThread(()->{if(!isFinishing()&&!isDestroyed()){var v=layout(false);note(v,api.cost);dialog("MIS estimate",v,null,null);}});}});
         });
-        note(c,api.cost);dialog("Budget",c,"Save",()->{double n=number(b);if(n>1e12)throw new IllegalArgumentException();j.prefs.edit().putString("budget",""+n).commit();draw();});
+        note(c,"MIS estimates use a single direction and the stock amount or saved budget. Shadow uses cash only.");
+        note(c,api.cost);dialog("Budget",c,"Save",()->{
+            try{j.limits(number(b),value(symbol).toUpperCase(Locale.ROOT),value(custom).isEmpty()?0:number(custom));}
+            catch(Exception e){throw new IllegalArgumentException();}
+            toast("Budget saved");draw();
+        });
+    }
+    MaterialSwitch toggle(LinearLayout c,String label,boolean checked){
+        var sw=new MaterialSwitch(this);
+        sw.setText(label);sw.setContentDescription(label);sw.setTextColor(fg);sw.setTextSize(15);
+        sw.setMinHeight(dp(52));sw.setSwitchPadding(dp(12));sw.setChecked(checked);add(c,sw);return sw;
+    }
+    void group(LinearLayout l,String title){
+        var v=text(title,12,ink,true);v.setPadding(0,dp(15),0,dp(2));add(l,v);
+    }
+    androidx.appcompat.app.AlertDialog actions(){
+        var c=layout(false);Actions a=j.actions();
+        note(c,"Shadow only · switches control simulated trades. Enable notification access and Groww sampling for new alerts.");
+        group(c,"ON A BUY ALERT");
+        var buy=toggle(c,"Open LONG",a.on(Actions.BUY));
+        var counter=toggle(c,"Open SHORT on BUY",a.on(Actions.COUNTER));
+        var hint=text("",14,muted,false);add(c,hint);
+        Runnable update=()->{boolean both=buy.isChecked()&&counter.isChecked();
+            hint.setText(both?"Both open on the same quote. Half the stock budget goes to each.":
+                buy.isChecked()?"Buy at the first eligible ask.":counter.isChecked()?"Short at the first eligible bid.":"Log this alert without an entry.");};
+        buy.setOnCheckedChangeListener((v,b)->update.run());counter.setOnCheckedChangeListener((v,b)->update.run());update.run();
+        group(c,"ON SELL / BOOK PROFIT");
+        var close=toggle(c,"Close matching positions",a.on(Actions.CLOSE));
+        var post=toggle(c,"Open SHORT after closing",a.on(Actions.POST));
+        post.setEnabled(close.isChecked());
+        close.setOnCheckedChangeListener((v,b)->{if(!b)post.setChecked(false);post.setEnabled(b);});
+        note(c,"Closing sells a long or covers a short. With closing off, stops and session exits still apply. A new short requires a matching BUY campaign.");
+        var direct=toggle(c,"Short a bearish release",a.on(Actions.DIRECT));
+        note(c,"Only the verified paid layout with a target below entry and a stop above it qualifies.");
+        group(c,"RISK AND SPEED");
+        var trail=toggle(c,"Trailing stop",a.on(Actions.TRAILING));
+        note(c,fmt("Activate %.2f%% · trail %.2f%% · hard stop %.2f%%. The hard stop stays on.",j.pref("arm",.5),j.pref("trail",.11),j.pref("hard",1)));
+        button(c,"Edit stop percentages",this::strategy);
+        var fast=toggle(c,"Fast quote checks",j.fast());
+        note(c,"Prioritize alerts and target 350 ms between request starts for one open stock. More symbols, network time and broker limits can slow this down.");
+        group(c,"OPTIONAL RESEARCH");
+        var extra=toggle(c,"Confirmation and reversal studies",a.on(Actions.EXTRA));
+        note(c,"Separate experiments use their own simulated budgets. Stop settings apply to new positions. Disabling entries never disables exits.");
+        return dialog("Alert actions",c,"Save",()->{
+            int flags=(buy.isChecked()?Actions.BUY:0)|(counter.isChecked()?Actions.COUNTER:0)|
+                (close.isChecked()?Actions.CLOSE:0)|(post.isChecked()?Actions.POST:0)|(direct.isChecked()?Actions.DIRECT:0)|
+                (trail.isChecked()?Actions.TRAILING:0)|(extra.isChecked()?Actions.EXTRA:0);
+            if(!j.configure(flags,fast.isChecked())){toast("Unable to save settings");return;}
+            collector.paceChanged();toast("Shadow actions saved");draw();
+        });
     }
     void permission(){startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));}
     void settings(){
-        var c=layout(false);note(c,"2.0.0-shadow   /   Live orders disabled\n"+api.last);
+        var c=layout(false);note(c,"2.1.0-shadow   /   Live orders disabled\n"+api.last);
+        button(c,"Alert actions",this::actions);
         button(c,"Notification access",this::permission);
         button(c,"Groww read-only access",this::login);
         button(c,collector.enabled()?"Stop sampling":"Start sampling",()->{
             if(!collector.enabled()&&!api.valid()){toast("Sign in first");return;}
+            if(collector.busy||collector.history.running){toast("Finish account checks or pause backfill first");return;}
             boolean on=!collector.enabled();j.prefs.edit().putBoolean("sample",on).commit();collector.resume();toast(on?"Quote studies enabled":"Sampling stopped");draw();
         });
         button(c,"Disarm and forget session",()->{j.prefs.edit().putBoolean("pause",true).commit();collector.stop();toast("Disarmed");draw();});
         button(c,"Shadow parameters",this::strategy);
         button(c,"Encrypted backup",()->pick(7));button(c,"Restore into empty journal",()->pick(8));
-        note(c,"Sampling records top-of-book quotes about every five seconds per watched symbol while connected. Stop it to end collection.\nJournal • "+j.count()+" rows   /   "+j.total("OBS")+" observations\nLegacy archive • "+j.total("LEGACY")+" rows\nGroww calls this process • "+api.requests);
+        note(c,"Fast checks prioritize open stocks. Standard checks target five seconds. Stopping sampling also stops simulated exit monitoring.\nJournal • "+j.count()+" rows   /   "+j.total("OBS")+" observations\nLegacy archive • "+j.total("LEGACY")+" rows\nGroww calls this process • "+api.requests);
         for(var q:j.latest("FAULT",4))note(c,when(q.optLong("at"))+"  "+q.optString("reason"));
         dialog("Settings",c,null,null);
     }
@@ -269,6 +345,7 @@ public final class MainActivity extends AppCompatActivity {
         dialog("Groww • read only",c,"Check",()->{
             String k=value(key),o=value(otp),address=value(ip);key.setText("");otp.setText("");
             if(collector.busy){toast("Check already running");return;}
+            if(collector.enabled()&&!k.isEmpty()){toast("Stop sampling before changing credentials");return;}
             collector.run(()->{if(!k.isEmpty()){j.prefs.edit().putBoolean("sample",false).commit();api.login(k,o);}api.verify(address);api.master();});
             toast("See Live for results");nav.setSelectedItemId(1);
         });

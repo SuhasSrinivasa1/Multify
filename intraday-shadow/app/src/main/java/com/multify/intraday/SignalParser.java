@@ -46,7 +46,7 @@ public final class SignalParser {
             if(m.find()&&!m.group(1).equals(symbol))return skip("Conflicting symbols");
             double a=num(r,1),b=num(r,2),lo=Math.min(a,b),hi=Math.max(a,b),tg=num(t,1),sl=num(l,1);
             if(!Double.isFinite(a+b+tg+sl)||lo<=0||tg<=0||sl<=0)return skip("Invalid prices");
-            if(tg<lo&&sl>hi)return new Event(Type.SHORT_OBSERVATION,symbol,lo,hi,tg,sl,0,"Bearish geometry • observation only");
+            if(tg<lo&&sl>hi&&s.contains("RELEASED: EQUITY INTRADAY TRADE")&&!Pattern.compile("\\b(BUY|LONG)\\b").matcher(s).find())return new Event(Type.SHORT_OBSERVATION,symbol,lo,hi,tg,sl,0,"Paid bearish release");
             if(tg>hi&&sl<lo&&!Pattern.compile("\\b(SHORT|SELL)\\b").matcher(s).find())
                 return new Event(Type.RELEASE,symbol,lo,hi,tg,sl,0,"Long release");
         }catch(NumberFormatException ignored){}

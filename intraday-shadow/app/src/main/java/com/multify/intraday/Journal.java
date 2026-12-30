@@ -30,6 +30,10 @@ final class Journal extends SQLiteOpenHelper {
         db.execSQL("CREATE INDEX kind_time ON journal(kind,at)");
         db.execSQL("CREATE INDEX ticker ON journal(sym,at)");
     }
+    @Override public void onOpen(SQLiteDatabase db){
+        super.onOpen(db);
+        if(!db.isReadOnly())db.execSQL("CREATE INDEX IF NOT EXISTS journal_kind ON journal(kind)");
+    }
     @Override public void onUpgrade(SQLiteDatabase d,int old,int now){throw new IllegalStateException("Unsupported journal");}
     static String hash(String s)throws Exception{
         byte[] digest=MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8));
@@ -72,11 +76,17 @@ final class Journal extends SQLiteOpenHelper {
         try(Cursor c=getReadableDatabase().rawQuery("SELECT body FROM journal WHERE kind='SAMPLE' AND rowid<=? ORDER BY rowid",new String[]{""+end})){
             while(c.moveToNext()){
                 JSONObject x=new JSONObject(c.getString(0));
-                events.add(new AfterMarket.Observation(x.getString("symbol"),x.getString("op"),x.getString("id"),x.getLong("at"),x.optDouble("bid"),x.optDouble("ask"),x.optDouble("budget"),x.optDouble("tick"),x.optBoolean("allow")));
+                events.add(new AfterMarket.Observation(x.getString("symbol"),x.getString("op"),x.getString("id"),x.getLong("at"),x.optDouble("bid"),x.optDouble("ask"),x.optDouble("budget"),x.optDouble("tick"),x.optBoolean("allow"),x.optInt("actions",-1)));
             }
         }
         if(events.isEmpty())return Collections.singletonList("No eligible sampled experiments yet.");
         return AfterMarket.evaluate(events);
+    }
+    synchronized JSONObject action(String event){
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT body FROM journal WHERE id=? OR id=? LIMIT 1",new String[]{"event-"+event,"skip-"+event})){
+            if(c.moveToNext())return new JSONObject(c.getString(0));
+        }catch(Exception ignored){}
+        return null;
     }
     synchronized boolean has(String id){return android.database.DatabaseUtils.longForQuery(getReadableDatabase(),"SELECT count(*) FROM journal WHERE id=?",new String[]{id})>0;}
     synchronized void save(JSONObject e)throws Exception{
@@ -99,6 +109,38 @@ final class Journal extends SQLiteOpenHelper {
         return fallback;
     }
     double budget(){return pref("budget",20000);}
+    double budget(String symbol){
+        try{
+            double v=new JSONObject(prefs.getString("overrides","{}")).optDouble(symbol);
+            if(Double.isFinite(v)&&v>0&&v<=1e12)return v;
+        }catch(Exception ignored){}
+        return budget();
+    }
+    Actions actions(){return Actions.parse(prefs.getString("actions",""+Actions.DEFAULT));}
+    boolean fast(){return !"0".equals(prefs.getString("fast","1"));}
+    synchronized boolean configure(int bits,boolean fast){
+        if(bits<0)return false;
+        new Actions(bits);
+        boolean saved=prefs.edit().putString("actions",""+bits).putString("fast",fast?"1":"0").commit();
+        revision++;return saved;
+    }
+    synchronized void limits(double base,String sym,double custom)throws Exception{
+        if(!Double.isFinite(base+custom)||base<=0||base>1e12||custom<0||custom>1e12||
+            (!sym.isEmpty()&&!SignalParser.valid(sym))||(custom>0&&sym.isEmpty()))throw new IllegalArgumentException();
+        JSONObject map=new JSONObject(prefs.getString("overrides","{}"));
+        if(custom>0)map.put(sym,custom);else if(!sym.isEmpty())map.remove(sym);
+        if(!prefs.edit().putString("budget",""+base).putString("overrides",map.toString()).commit())throw new IOException();
+        revision++;
+    }
+    String overrides(){
+        try{
+            JSONObject map=new JSONObject(prefs.getString("overrides","{}"));StringBuilder summary=new StringBuilder();
+            for(Iterator<String> keys=map.keys();keys.hasNext();){
+                String key=keys.next();summary.append(key).append("   ₹").append(map.getDouble(key)).append("\n");
+            }
+            return summary.toString().trim();
+        }catch(Exception e){return "";}
+    }
     synchronized boolean apply(JSONObject j)throws Exception{
         String s=j.getString("symbol"),id=j.getString("id"),op=j.getString("op");
         boolean forward=j.getString("kind").equals("SAMPLE");
@@ -107,19 +149,23 @@ final class Journal extends SQLiteOpenHelper {
         if(op.equals("GAP")){e.expire(s);return true;}
         ShadowEngine.Quote q=new ShadowEngine.Quote(j.getLong("at"),j.getDouble("bid"),j.getDouble("ask"));
         boolean allow=j.getBoolean("allow");
-        if(!op.equals("BUY")&&!e.active(s))return false;
+        if(!op.equals("BUY")&&!op.equals("SHORT")&&!e.active(s))return false;
+        Actions actions=new Actions(j.optInt("actions",-1));
         switch(op){
-            case "BUY":return allow&&e.release(id,s,q,j.getDouble("budget"),new ShadowEngine.Plan(j.getDouble("tick"),j.getDouble("arm"),j.getDouble("trail"),j.getDouble("hard")));
-            case "BOOK":return e.book(id,s,q,allow);
+            case "BUY":case "SHORT":return allow&&e.release(id,s,q,j.getDouble("budget"),new ShadowEngine.Plan(j.getDouble("tick"),j.getDouble("arm"),j.getDouble("trail"),j.getDouble("hard")),actions,op.equals("SHORT"));
+            case "BOOK":return e.book(id,s,q,allow,actions,j.getDouble("budget"),new ShadowEngine.Plan(j.getDouble("tick"),j.getDouble("arm"),j.getDouble("trail"),j.getDouble("hard")));
             case "TICK":e.tick(s,q,allow);return true;
             case "END":e.end(s,q);return true;
             default:return false;
         }
     }
     synchronized boolean step(boolean forward,String op,String symbol,String id,long at,double bid,double ask,double tick,boolean allow)throws Exception{
+        return step(forward,op,symbol,id,at,bid,ask,tick,allow,actions());
+    }
+    synchronized boolean step(boolean forward,String op,String symbol,String id,long at,double bid,double ask,double tick,boolean allow,Actions act)throws Exception{
         if(!init()||!error.isEmpty()||has(id))return false;
         JSONObject row=new JSONObject().put("kind",forward?"SAMPLE":"MANUAL").put("at",at).put("id",id)
-            .put("symbol",symbol).put("op",op).put("bid",bid).put("ask",ask).put("tick",tick).put("budget",budget())
+            .put("symbol",symbol).put("op",op).put("bid",bid).put("ask",ask).put("tick",tick).put("budget",budget(symbol)).put("actions",act.bits())
             .put("arm",pref("arm",.5)/100).put("trail",pref("trail",.11)/100).put("hard",pref("hard",1)/100).put("allow",allow);
         if(!apply(row))return false;
         try{save(row);return true;}catch(Exception ex){ready=false;init();throw ex;}
@@ -142,7 +188,7 @@ final class Journal extends SQLiteOpenHelper {
         JSONObject row=new JSONObject().put("kind","SIGNAL").put("id",id).put("fingerprint",fp).put("symbol",s)
             .put("at",now).put("post",post).put("lag",now-post).put("raw",text).put("type",ev.type().name())
             .put("low",ev.low()).put("high",ev.high()).put("target",ev.target()).put("sl",ev.stop()).put("exit",ev.exit())
-            .put("state",state).put("processed",System.currentTimeMillis());
+            .put("state",state).put("actions",actions().bits()).put("paused",prefs.getBoolean("pause",false)).put("processed",System.currentTimeMillis());
         save(row);return row;
     }
     synchronized void note(String sym,String reason){
@@ -150,7 +196,7 @@ final class Journal extends SQLiteOpenHelper {
         catch(Exception ignored){error="Diagnostic write failed";}
     }
     // Every chunk is authenticated independently. The final count is mandatory.
-    private static final String[] CONFIG={"budget","arm","trail","hard"};
+    private static final String[] CONFIG={"budget","arm","trail","hard","actions","fast","overrides"};
     private static byte[] iv(byte[] prefix,int counter){return java.nio.ByteBuffer.allocate(12).put(prefix).putInt(counter).array();}
     private static Cipher chunk(SecretKey key,byte[] prefix,int i,int mode)throws Exception{
         Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(mode,key,new GCMParameterSpec(128,iv(prefix,i)));return c;
@@ -196,6 +242,10 @@ final class Journal extends SQLiteOpenHelper {
             db.setTransactionSuccessful();
         }finally{db.endTransaction();ready=false;init();}
         var edit=prefs.edit().putBoolean("pause",true).putBoolean("sample",false);
-        for(String name:CONFIG)edit.putString(name,settings.optString(name));edit.commit();
+        for(String name:CONFIG){
+            String value=settings.optString(name);
+            if(value.isEmpty())edit.remove(name);else edit.putString(name,value);
+        }
+        edit.commit();
     }
 }

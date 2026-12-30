@@ -5,7 +5,7 @@ import java.util.*;
 public final class ShadowEngine {
     public static final double ARM=.005, TRAIL=.0011, HARD=.01;
     public enum Side { LONG, SHORT }
-    public enum Leg { RELEASE_LONG, RELEASE_SHORT, BOOK_SHORT, CONFIRMED, RECOVERY_LONG }
+    public enum Leg { RELEASE_LONG, RELEASE_SHORT, DIRECT_SHORT, BOOK_SHORT, CONFIRMED, RECOVERY_LONG }
     public enum Exit { HARD_STOP, TRAIL_STOP, BOOK_PROFIT, SESSION_END, UNRESOLVED }
     public record Quote(long at,double bid,double ask) {
         public Quote {if(at<=0||!Double.isFinite(bid+ask)||bid<=0||ask<bid)throw new IllegalArgumentException("Invalid quote");}
@@ -20,9 +20,11 @@ public final class ShadowEngine {
     public static final class Position {
         public final String campaign,symbol; public final Leg leg; public final Side side;
         public final long enteredAt,qty; public final double entry; final Plan plan;
+        final boolean trailing;
         private double extreme,stop,exitPrice,mark; private boolean armed; private long exitedAt;
         double mfe=Double.NEGATIVE_INFINITY,mae=Double.POSITIVE_INFINITY; long activation; private Exit reason;
-        Position(String id,String sym,Leg kind,Side dir,Quote q,long n,Plan cfg){
+        Position(String id,String sym,Leg kind,Side dir,Quote q,long n,Plan cfg,boolean trailing){
+            this.trailing=trailing;
             campaign=id;symbol=sym;leg=kind;side=dir;enteredAt=q.at();entry=q.entry(side);qty=n;plan=cfg;
             extreme=entry;stop=round(entry*(isLong()?1-plan.hard:1+plan.hard));observe(q);
         }
@@ -44,12 +46,15 @@ public final class ShadowEngine {
             observe(q);
             if(isLong()?mark<=stop:mark>=stop){close(q,armed?Exit.TRAIL_STOP:Exit.HARD_STOP);return;}
             extreme=isLong()?Math.max(extreme,mark):Math.min(extreme,mark);
-            if(!armed&&mfe+1e-10>=plan.arm){armed=true;activation=q.at();}
+            if(trailing&&!armed&&mfe+1e-10>=plan.arm){armed=true;activation=q.at();}
             if(armed)stop=isLong()?Math.max(stop,round(extreme*(1-plan.trail))):Math.min(stop,round(extreme*(1+plan.trail)));
         }
     }
     private static class Campaign {
-        String id;double ref,budget;Plan cfg;boolean booked,direction,recovery;Position initial;
+        String id;double ref,budget;Plan cfg;boolean booked,direction,recovery,direct;Position initial;
+        Actions actions=Actions.LEGACY;
+        final List<Position> legs=new ArrayList<>(5);
+        boolean open(){for(Position p:legs)if(!p.closed())return true;return false;}
         Campaign(String i,double b,Quote q,Plan p){id=i;ref=(q.bid+q.ask)/2;budget=b;cfg=p;}
     }
     private final Map<String,Long> last=new HashMap<>();
@@ -58,6 +63,9 @@ public final class ShadowEngine {
     private final List<Position> legs=new ArrayList<>();
     public List<Position> positions(){return Collections.unmodifiableList(legs);}
     boolean active(String s){return active.containsKey(s);}
+    boolean open(String s){Campaign c=active.get(s);return c!=null&&c.open();}
+    boolean booked(String s){Campaign c=active.get(s);return c!=null&&c.booked;}
+    long started(String s){Campaign c=active.get(s);return c==null||c.legs.isEmpty()?0:c.legs.get(0).enteredAt;}
     String campaign(String s){return active(s)?active.get(s).id:"";}
     Set<String> symbols(){return new TreeSet<>(active.keySet());}
     private void check(String s,Quote q){
@@ -65,44 +73,67 @@ public final class ShadowEngine {
         last.put(s,q.at);
     }
     private Position open(Campaign c,String s,Leg leg,Side side,Quote q){
-        long n=(long)Math.floor(c.budget/q.entry(side));
+        double cap=leg==Leg.RELEASE_LONG||leg==Leg.RELEASE_SHORT?c.actions.allocation(c.budget,false):c.budget;
+        long n=(long)Math.floor(cap/q.entry(side));
         if(n<=0||q.bid<=c.cfg.tick)return null;
-        Position p=new Position(c.id,s,leg,side,q,n,c.cfg);legs.add(p);return p;
+        Position p=new Position(c.id,s,leg,side,q,n,c.cfg,c.actions.on(Actions.TRAILING));legs.add(p);c.legs.add(p);return p;
     }
     public boolean release(String id,String s,Quote q,double budget,double legacy){
         return release(id,s,q,budget*legacy,new Plan(0,ARM,TRAIL,HARD));
     }
     boolean release(String id,String s,Quote q,double budget,Plan plan){
+        return release(id,s,q,budget,plan,Actions.LEGACY,false);
+    }
+    boolean release(String id,String s,Quote q,double budget,Plan plan,Actions act,boolean direct){
         if(id==null||id.trim().isEmpty()||!Double.isFinite(budget)||budget<=0||budget>1e12)throw new IllegalArgumentException();
-        if(ids.contains(id)||active(s)||budget<q.ask||q.bid<=plan.tick)return false;
+        if(!act.eligible(direct)||ids.contains(id)||open(s)||q.bid<=plan.tick)return false;
+        if(active(s)&&(!booked(s)||act.old()))return false;
+        double cap=act.allocation(budget,direct);
+        if(cap<(direct||!act.on(Actions.BUY)?q.bid:q.ask))return false;
         check(s,q);ids.add(id);Campaign c=new Campaign(id,budget,q,plan);active.put(s,c);
-        open(c,s,Leg.RELEASE_LONG,Side.LONG,q);c.initial=open(c,s,Leg.RELEASE_SHORT,Side.SHORT,q);return true;
+        c.actions=act;c.direct=direct;
+        if(direct)open(c,s,Leg.DIRECT_SHORT,Side.SHORT,q);
+        else{
+            if(act.on(Actions.BUY))open(c,s,Leg.RELEASE_LONG,Side.LONG,q);
+            if(act.on(Actions.COUNTER))c.initial=open(c,s,Leg.RELEASE_SHORT,Side.SHORT,q);
+        }
+        return true;
     }
     public boolean book(String id,String s,Quote q,double budget,double legacy){return book(id,s,q,true);}
     boolean book(String id,String s,Quote q,boolean allowNew){
-        Campaign c=active.get(s);if(c==null||ids.contains(id)||c.booked)return false;
+        return book(id,s,q,allowNew,Actions.LEGACY,0,null);
+    }
+    boolean book(String id,String s,Quote q,boolean allowNew,Actions act,double budget,Plan plan){
+        Campaign c=active.get(s);if(c==null||ids.contains(id)||c.booked||id==null||id.isEmpty())return false;
         check(s,q);ids.add(id);c.booked=true;
-        for(Position p:legs)if(p.campaign.equals(c.id))p.close(q,Exit.BOOK_PROFIT);
-        if(allowNew)open(c,s,Leg.BOOK_SHORT,Side.SHORT,q);return true;
+        if(!act.on(Actions.CLOSE)){
+            for(Position p:c.legs)p.tick(q);
+            return true;
+        }
+        for(Position p:c.legs)p.close(q,Exit.BOOK_PROFIT);
+        if(allowNew&&act.on(Actions.POST)&&!c.direct){
+            if(!act.old()){c.budget=budget;c.cfg=plan;c.actions=act;}
+            open(c,s,Leg.BOOK_SHORT,Side.SHORT,q);
+        }
+        return true;
     }
     public void tick(String s,Quote q){tick(s,q,true);}
     void tick(String s,Quote q,boolean allowNew){
         check(s,q);Campaign c=active.get(s);if(c==null)return;
-        for(Position p:legs)if(p.campaign.equals(c.id))p.tick(q);
-        if(c.booked||!allowNew||c.cfg.tick==0)return;
+        for(Position p:c.legs)p.tick(q);
+        if(c.booked||!allowNew||c.cfg.tick==0||c.direct||!c.actions.on(Actions.EXTRA))return;
         double move=(q.ask+q.bid)/2/c.ref-1;
         if(!c.direction&&Math.abs(move)>=.002){
             c.direction=true;open(c,s,Leg.CONFIRMED,move>0?Side.LONG:Side.SHORT,q);
         }
-        if(!c.recovery&&c.initial.closed()&&q.at>c.initial.exitedAt&&c.initial.mfe>=.002&&q.bid>c.ref){
+        if(!c.recovery&&c.initial!=null&&c.initial.closed()&&q.at>c.initial.exitedAt&&c.initial.mfe>=.002&&q.bid>c.ref){
             c.recovery=true;open(c,s,Leg.RECOVERY_LONG,Side.LONG,q);
         }
     }
     public void end(String s,Quote q){
-        check(s,q);for(Position p:legs)if(p.symbol.equals(s))p.close(q,Exit.SESSION_END);active.remove(s);
+        check(s,q);Campaign c=active.remove(s);if(c!=null)for(Position p:c.legs)p.close(q,Exit.SESSION_END);
     }
     void expire(String s){
-        for(Position p:legs)if(p.symbol.equals(s)&&!p.closed()){p.reason=Exit.UNRESOLVED;p.mark=p.exitPrice=Double.NaN;}
-        active.remove(s);
+        Campaign c=active.remove(s);if(c!=null)for(Position p:c.legs)if(!p.closed()){p.reason=Exit.UNRESOLVED;p.mark=p.exitPrice=Double.NaN;}
     }
 }

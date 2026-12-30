@@ -1,4 +1,8 @@
-# Multify Intraday 2.0.0 Shadow
+# Multify Intraday 2.1.0 Shadow
+
+Live → Alert actions configures the LONG and SHORT on BUY independently. Both on splits the per-stock cash ceiling equally. Both off records only. The default is long only and close on Book Profit. A separate switch enables a new study after closing a matched long campaign. An independently bearish paid release has its own switch. All trading is simulated. Use Budget to set the default and optional symbol overrides. New stops can be fixed or trailing. A hard stop always remains. Pausing new entries leaves exits active while quote sampling runs.
+
+The standard artifact keeps the original package. The preview APK uses com.multify.intraday.shadow.preview for installation alongside an older version. Both use the same source and new debug key. Use only one for collection at a time. Turn off sampling on the old installation. Use its encrypted backup to restore into a clean preview before granting notification access if desired. Credentials and Android permissions are separate.
 
 This independent Android app uses package `com.multify.intraday.shadow`. It cannot place, amend or cancel broker orders. The simulator has no connection to Groww. Never rely on this app to protect account positions.
 

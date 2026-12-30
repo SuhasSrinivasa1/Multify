@@ -31,7 +31,7 @@ public class AndroidChecks {
             var nav=a.nav;
             String[] labels={"Open experiments","Paid equity alerts","Closed experiments","Shadow outcomes"};
             for(int i=0;i<4;i++){nav.setSelectedItemId(i+1);assertTrue(labels[i],label(top,labels[i]));}
-            a.budget();a.settings();a.strategy();
+            a.budget();a.settings();a.strategy();a.actions();
         }
     }
     @Test @Config(sdk=35,qualifiers="w360dp-h800dp-night") public void nightMode(){
@@ -83,8 +83,101 @@ public class AndroidChecks {
         j.step(true,"BUY","ABC","b",1,100,100,.05,true);
         j.step(true,"TICK","ABC","t",2,101,101,.05,true);
         j.step(true,"END","ABC","e",3,100.5,100.5,.05,false);
-        assertTrue(j.compare().size()>=9);
+        assertTrue(j.compare().size()>=6);
         assertTrue(j.compare().toString().contains("1 closed on 1 dates"));
+    }
+    static long when(){return java.time.LocalDateTime.parse("2026-12-30T10:30:00").atZone(Rules.IST).toInstant().toEpochMilli();}
+    static final String BULL="✅ Released: Equity Intraday Trade\n🔶 Stock Name: ABC\n🔶 Target: 105\n🔶 Entry Range: 99.9-100.1\n🔶 Stop Loss: 97";
+    static final String SELL="✅ Book Profit : ABC\nExit Price: 100.1\nReturns 🚀 : 0.1% on capital";
+    static final ReadOnly.Instrument CASH=new ReadOnly.Instrument(.05,1,true,0);
+    static org.json.JSONObject quote(long clock,double bid,double ask)throws Exception{
+        return new org.json.JSONObject().put("bid_price",bid).put("offer_price",ask)
+            .put("bid_quantity",1000).put("offer_quantity",1000).put("last_trade_time",clock);
+    }
+    org.json.JSONObject capture(Journal db,String text,long at)throws Exception{
+        return db.capture(SignalParser.SOURCE,"tag"+at,text,at-5,at);
+    }
+    @Test public void phoneToQuoteAndTrailing()throws Exception{
+        var c=Collector.get(ctx);var db=c.db;long t=when();var signal=capture(db,BULL,t);
+        assertTrue(c.process("ABC",signal,CASH,quote(t,100,100.05),t+1,t+125));
+        assertEquals(125,c.lastActionMs);var p=db.engine(true).positions().get(0);
+        assertEquals(1,db.engine(true).positions().size());
+        c.process("ABC",signal,CASH,quote(t,100.6,100.65),t+300,t+400);
+        assertTrue(p.armed());assertEquals(100.45,p.stop(),.0001);
+        c.process("ABC",signal,CASH,quote(t-1,98,98.05),t+500,t+600);
+        assertFalse(p.closed());
+        c.process("ABC",signal,CASH,quote(t,100.4,100.45),t+700,t+820);
+        assertEquals(ShadowEngine.Exit.TRAIL_STOP,p.reason());
+        assertNotNull(db.action(signal.getString("id")));
+    }
+    @Test public void closeOnWideQuoteWhilePaused()throws Exception{
+        var c=Collector.get(ctx);long t=when();var j=c.db;j.configure(Actions.DEFAULT|Actions.COUNTER|Actions.POST,true);
+        j.limits(20000,"ABC",5000);var signal=capture(j,BULL,t);
+        c.process("ABC",signal,CASH,quote(t,100,100),t+1,t+2);
+        assertEquals(2,j.engine(true).positions().size());
+        for(var p:j.engine(true).positions())assertEquals(25,p.qty);
+        j.prefs.edit().putBoolean("pause",true).commit();
+        var sell=capture(j,SELL,t+200);
+        c.process("ABC",sell,CASH,quote(t+220,99.6,100.5),t+211,t+330);
+        assertEquals(2,j.engine(true).positions().size());
+        for(var p:j.engine(true).positions())assertEquals(ShadowEngine.Exit.BOOK_PROFIT,p.reason());
+        assertEquals(130,c.lastActionMs);
+    }
+    @Test public void sellCannotCreateAnUnownedShort()throws Exception{
+        var c=Collector.get(ctx);long t=when();var j=c.db;j.configure(Actions.DEFAULT|Actions.POST,true);
+        var signal=capture(j,BULL,t);var sell=capture(j,SELL,t+110);
+        c.onSignal(signal);c.onSignal(sell);
+        c.process("ABC",signal,CASH,quote(t,100,100),t+50,t+200);
+        c.process("ABC",sell,CASH,quote(t+300,100,100),t+300,t+350);
+        assertTrue(j.engine(true).positions().isEmpty());
+        assertTrue(j.has("skip-"+signal.getString("id")));
+        assertTrue(j.has("skip-"+sell.getString("id")));
+    }
+    @Test public void directShortAndCover()throws Exception{
+        var c=Collector.get(ctx);long t=when();var j=c.db;j.configure(Actions.DEFAULT|Actions.DIRECT|Actions.POST,true);
+        var signal=capture(j,BULL.replace("105","96").replace("97","104"),t);
+        c.process("ABC",signal,CASH,quote(t,100,100.05),t+10,t+85);
+        assertEquals(ShadowEngine.Leg.DIRECT_SHORT,j.engine(true).positions().get(0).leg);
+        var sell=capture(j,SELL,t+200);
+        c.process("ABC",sell,CASH,quote(t+201,99,99.1),t+210,t+300);
+        assertEquals(1,j.engine(true).positions().size());assertFalse(j.engine(true).open("ABC"));
+    }
+    @Test public void settingsRoundTripAndOldJournal()throws Exception{
+        var j=new Journal(ctx);j.init();j.limits(15000,"ABC",3000);j.configure(Actions.COUNTER|Actions.CLOSE,false);
+        assertTrue(j.step(false,"BUY","ABC","single",1,100,100,.05,true));
+        assertTrue(j.step(true,"BUY","ABC","legacy",1,100,100,.05,true,Actions.LEGACY));
+        var out=new ByteArrayOutputStream();String pass="test password 12";
+        j.backup(out,pass.toCharArray());j.close();ctx.deleteDatabase("study.db");
+        ctx.getSharedPreferences("intraday_shadow",0).edit().clear().commit();
+        var k=new Journal(ctx);k.init();k.restore(new ByteArrayInputStream(out.toByteArray()),pass.toCharArray());
+        assertFalse(k.fast());assertEquals(3000,k.budget("ABC"),.001);assertEquals(15000,k.budget("XYZ"),.001);
+        assertEquals(Actions.COUNTER|Actions.CLOSE,k.actions().bits());
+        assertEquals(30,k.engine(false).positions().get(0).qty);
+        assertEquals(1,k.engine(false).positions().size());
+        assertEquals(2,k.engine(true).positions().size());
+        assertTrue(k.prefs.getBoolean("pause",false));assertFalse(k.prefs.getBoolean("sample",true));
+        k.limits(20000,"ABC",0);assertEquals(20000,k.budget("ABC"),.001);
+    }
+    CompoundButton switchFor(View view,String title){
+        if(view instanceof CompoundButton b&&title.contentEquals(b.getText()))return b;
+        if(view instanceof ViewGroup g)for(int i=0;i<g.getChildCount();i++){
+            CompoundButton b=switchFor(g.getChildAt(i),title);if(b!=null)return b;
+        }
+        return null;
+    }
+    @Test @Config(sdk=35,qualifiers="w360dp-h800dp-night") public void editSwitches()throws Exception{
+        try(var controller=Robolectric.buildActivity(MainActivity.class).setup()){
+            var a=controller.get();var d=a.actions();View panel=d.getWindow().getDecorView();
+            var open=switchFor(panel,"Open LONG");assertTrue(open.isChecked());
+            var counter=switchFor(panel,"Open SHORT on BUY");assertFalse(counter.isChecked());counter.performClick();
+            var close=switchFor(panel,"Close matching positions");
+            var post=switchFor(panel,"Open SHORT after closing");post.performClick();assertTrue(post.isChecked());
+            close.performClick();assertFalse(post.isEnabled());assertFalse(post.isChecked());
+            switchFor(panel,"Fast quote checks").performClick();
+            d.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick();
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            var j=Journal.get(ctx);assertTrue(j.actions().both());assertFalse(j.actions().on(Actions.CLOSE));assertFalse(j.fast());
+        }
     }
     @Test public void readEndpoints(){
         assertTrue(ReadOnly.status(401).contains("Sign in"));assertTrue(ReadOnly.status(403).contains("grants"));
