@@ -179,11 +179,31 @@ public class AndroidChecks {
             var j=Journal.get(ctx);assertTrue(j.actions().both());assertFalse(j.actions().on(Actions.CLOSE));assertFalse(j.fast());
         }
     }
+
+    @Test @Config(sdk=35,qualifiers="w360dp-h800dp-night") public void brokerPanelAndLogin(){
+        try(var controller=Robolectric.buildActivity(MainActivity.class).setup()){
+            var a=controller.get();a.draw();
+            var d=a.broker();View panel=d.getWindow().getDecorView();
+            assertFalse(switchFor(panel,"Automatic broker orders").isEnabled());
+            assertFalse(switchFor(panel,"Automatic broker orders").isChecked());
+            assertFalse(switchFor(panel,"Check new Multify alerts").isChecked());
+            assertTrue(label(panel,"Check Groww account"));
+            var login=a.login();View l=login.getWindow().getDecorView();
+            assertTrue(switchFor(l,"Trader Pro · TOTP token and secret").isChecked());
+            assertFalse(switchFor(l,"Remember TOTP pair on this device").isChecked());
+            switchFor(l,"Daily access token").performClick();
+            assertFalse(switchFor(l,"Trader Pro · TOTP token and secret").isChecked());
+            assertTrue((login.getWindow().getAttributes().flags&WindowManager.LayoutParams.FLAG_SECURE)!=0);
+        }
+    }
     @Test public void readEndpoints(){
         assertTrue(ReadOnly.status(401).contains("Sign in"));assertTrue(ReadOnly.status(403).contains("grants"));
         assertTrue(ReadOnly.status(429).contains("backoff"));
         var i=ReadOnly.parse("NSE,1,AAA,NSE-AAA,Alpha Test,EQ,CASH,EQ,TEST,,,,,1,0.05,,,1,1,AAA-EQ,1");
         assertTrue(i.intraday());assertEquals(.05,i.tick(),.00001);
-        for(var r:ReadOnly.Route.values())assertFalse(r.path.startsWith("order"));
+        for(var r:ReadOnly.Route.values())if(r.path.startsWith("order"))
+            assertTrue(r==ReadOnly.Route.ORDERS||r==ReadOnly.Route.ACTIVE_OCO);
+        assertTrue(ReadOnly.Route.ORDERS.path.startsWith("order/list?"));
+        assertTrue(ReadOnly.Route.ACTIVE_OCO.path.startsWith("order-advance/list?"));
     }
 }

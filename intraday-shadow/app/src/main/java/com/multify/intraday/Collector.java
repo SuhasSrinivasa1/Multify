@@ -9,7 +9,7 @@ import org.json.*;
 final class Collector {
     private static Collector instance;
     static synchronized Collector get(Context c){if(instance==null)instance=new Collector(c.getApplicationContext());return instance;}
-    final Journal db;final ReadOnly api;final History history;
+    final Journal db;final ReadOnly api;final History history;final BrokerDesk desk;
     final ScheduledThreadPoolExecutor lane=new ScheduledThreadPoolExecutor(1);
     final ExecutorService account=Executors.newSingleThreadExecutor();
     final Map<String,JSONObject> watch=new LinkedHashMap<>();
@@ -20,14 +20,24 @@ final class Collector {
     volatile int watching;volatile long lastSample,lastReadMs,lastActionMs;
     volatile String lastAction="";
     volatile boolean busy;private volatile long generation;
-    private Collector(Context c){db=Journal.get(c);api=new ReadOnly(c);history=new History(this);lane.setRemoveOnCancelPolicy(true);}
+    private Collector(Context c){
+        this(c,new ReadOnly(c));
+        api.monitorNetwork(()->desk.cancel("Network changed"));
+    }
+    private final java.util.function.LongSupplier clock;
+    long now(){return clock.getAsLong();}
+    Collector(Context c,ReadOnly reads){this(c,reads,System::currentTimeMillis);}
+    Collector(Context c,ReadOnly reads,java.util.function.LongSupplier time){
+        clock=time;
+        db=Journal.get(c);api=reads;history=new History(this);desk=new BrokerDesk(this);lane.setRemoveOnCancelPolicy(true);
+    }
     boolean enabled(){return db.prefs.getBoolean("sample",false)&&api.valid();}
     boolean allow(){return !db.prefs.getBoolean("pause",false);}
     interface Task {void run()throws Exception;}
     synchronized void run(Task task){
         if(busy)return;busy=true;
         long expected=generation;
-        account.execute(()->{try{if(generation==expected)task.run();}catch(Exception e){fault("",e);}finally{if(generation!=expected)api.clear();busy=false;db.revision++;}});
+        account.execute(()->{try{if(generation==expected)task.run();}catch(Exception e){fault("",e);}finally{if(generation!=expected)api.forget();busy=false;db.revision++;}});
     }
     void fault(String s,Exception e){
         api.last=e instanceof ReadOnly.Fault?((ReadOnly.Fault)e).label:"Read failed • check network and schema";
@@ -62,10 +72,13 @@ final class Collector {
     static boolean eligible(JSONObject e,long now){
         return "Observed".equals(e.optString("state"))&&Rules.day(e.optLong("at")).equals(Rules.day(now))&&SignalParser.valid(e.optString("symbol"));
     }
-    void onSignal(JSONObject e){
-        long now=System.currentTimeMillis();if(!eligible(e,now))return;
+    void onSignal(JSONObject e){onSignal(e,false);}
+    void onSignal(JSONObject e,boolean fresh){
+        if(e.optBoolean("paused")||"SAFETY_PAUSE".equals(e.optString("type")))desk.cancel("Safety pause");
+        long now=now();if(!eligible(e,now))return;
         newest.put(e.optString("symbol"),e.optString("id"));
         lane.execute(()->{track(e,System.currentTimeMillis());reschedule();});
+        desk.offer(e,fresh);
     }
     void track(JSONObject e,long now){
         if(!enabled()||!eligible(e,now))return;
@@ -171,7 +184,7 @@ final class Collector {
         }
     }
     void stop(){
-        generation++;history.running=false;db.prefs.edit().putBoolean("sample",false).commit();
-        lane.execute(()->{watch.clear();queue.clear();watching=0;previous.clear();newest.clear();api.clear();reschedule();db.revision++;});
+        generation++;desk.cancel("Signed out");history.running=false;db.prefs.edit().putBoolean("sample",false).commit();
+        lane.execute(()->{watch.clear();queue.clear();watching=0;previous.clear();newest.clear();api.forget();reschedule();db.revision++;});
     }
 }

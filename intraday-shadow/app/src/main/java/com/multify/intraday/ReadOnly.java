@@ -1,6 +1,8 @@
 package com.multify.intraday;
 
 import android.content.*;
+import android.net.ConnectivityManager;
+import android.net.Network;
 import android.security.keystore.*;
 import android.util.Base64;
 import org.json.*;
@@ -14,10 +16,12 @@ import javax.crypto.*;
 import javax.crypto.spec.*;
 
 /** Fixed endpoint allowlist. No order placement, modification or cancellation routes. */
-final class ReadOnly {
+class ReadOnly {
     enum Route {
         TOKEN("token/api/access"), PROFILE("user/detail"), MARGIN("margins/detail/user"),
         COST("margins/detail/orders?segment=CASH"), QUOTE("live-data/quote?exchange=NSE&segment=CASH&trading_symbol="),
+        ORDERS("order/list?segment=CASH&page=0&page_size=100"),
+        ACTIVE_OCO("order-advance/list?segment=CASH&smart_order_type=OCO&status=ACTIVE&page=0&page_size=50"),
         POSITIONS("positions/user?segment=CASH"), HISTORY("historical/candles?exchange=NSE&segment=CASH&groww_symbol=NSE-");
         final String path;Route(String p){path=p;}
     }
@@ -32,7 +36,81 @@ final class ReadOnly {
     volatile long until,checked;volatile double funds=Double.NaN;
     volatile String positions="";volatile int requests;int streak;long next,lastAuth;
     String tradingDay="";
-    ReadOnly(Context c){store=c.getSharedPreferences("read_only_v2",0);}
+    final ConnectivityManager connectivity;
+    final SharedPreferences credentials;
+    private volatile Network matched;
+    private volatile String expectedAddress="";
+    private volatile long matchedAt;
+    volatile long epoch;
+    volatile int openMis=-1;
+    volatile double clearCash=Double.NaN;
+    volatile String orders="Not checked";
+    ReadOnly(Context c){
+        store=c.getSharedPreferences("read_only_v2",0);
+        credentials=c.getSharedPreferences("local_groww_login",0);
+        connectivity=c.getSystemService(ConnectivityManager.class);
+    }
+    boolean saved(){return credentials.contains("saved");}
+    private void saveLogin(String key,String seed,String address)throws Exception{
+        Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.ENCRYPT_MODE,key());
+        cipher.updateAAD("multify.groww.pair.1".getBytes(StandardCharsets.UTF_8));
+        byte[] raw=new JSONArray().put(key).put(seed).put(address).toString().getBytes(StandardCharsets.UTF_8);
+        try {
+            byte[] enc=cipher.doFinal(raw);
+            if(!credentials.edit().putString("iv",Base64.encodeToString(cipher.getIV(),Base64.NO_WRAP))
+                .putString("saved",Base64.encodeToString(enc,Base64.NO_WRAP)).commit())throw new IOException();
+        } finally {Arrays.fill(raw,(byte)0);}
+    }
+    private JSONArray savedLogin()throws Exception{
+        if(!saved())throw new Fault("No saved Groww login");
+        Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,Base64.decode(credentials.getString("iv",""),Base64.NO_WRAP)));
+        cipher.updateAAD("multify.groww.pair.1".getBytes(StandardCharsets.UTF_8));
+        byte[] raw=cipher.doFinal(Base64.decode(credentials.getString("saved",""),Base64.NO_WRAP));
+        try{return new JSONArray(new String(raw,StandardCharsets.UTF_8));}finally{Arrays.fill(raw,(byte)0);}
+    }
+    Network network(){return connectivity==null?null:connectivity.getActiveNetwork();}
+    void monitorNetwork(Runnable changed){
+        if(connectivity==null)return;
+        try{
+            connectivity.registerDefaultNetworkCallback(new ConnectivityManager.NetworkCallback(){
+                private void lost(){
+                    invalidateAddress();epoch++;ip="Network changed • recheck";changed.run();
+                }
+                @Override public void onAvailable(Network n){if(matched!=null&&!n.equals(matched))lost();}
+                @Override public void onLost(Network n){if(n.equals(matched))lost();}
+            });
+        }catch(RuntimeException ignored){ip="Check phone network";}
+    }
+    boolean sameNetwork(){Network n=matched;return valid()&&n!=null&&n.equals(network());}
+    boolean currentIp(){
+        long age=android.os.SystemClock.elapsedRealtime()-matchedAt;
+        return sameNetwork()&&age>=0&&age<60000;
+    }
+    String ipStatus(){
+        return matched==null?ip:!sameNetwork()?"Network changed • recheck":currentIp()?ip:"Last match expired • recheck";
+    }
+    void invalidateAddress(){matched=null;matchedAt=0;expectedAddress="";ip="Unverified";}
+    void recheckAddress()throws Exception{
+        String expected=expectedAddress;
+        if(!sameNetwork()||expected.isEmpty())throw new Fault("Recheck fixed network in Groww setup");
+        checkAddress(expected);
+    }
+    void checkAddress(String expected)throws Exception{
+        invalidateAddress();
+        if(expected.isEmpty())return;
+        if(!android.util.Patterns.IP_ADDRESS.matcher(expected).matches())throw new Fault("Invalid static IP");
+        Network n=network();if(n==null)throw new Fault("No active phone network");
+        HttpsURLConnection c=connect("https://api.ipify.org/?format=json");
+        try{
+            String actual=new JSONObject(read(c.getInputStream(),256)).getString("ip");
+            if(!n.equals(network())||!GrowwLogin.sameIp(expected,actual)){
+                ip="Address differs";throw new Fault("Static IP mismatch • check phone network");
+            }
+            expectedAddress=expected;matchedAt=android.os.SystemClock.elapsedRealtime();
+            matched=n;ip="Phone address matched";
+        }finally{c.disconnect();}
+    }
     private static SecretKey key()throws Exception{
         KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);
         if(ks.containsAlias(ALIAS))return (SecretKey)ks.getKey(ALIAS,null);
@@ -57,7 +135,9 @@ final class ReadOnly {
         c.updateAAD(Long.toString(store.getLong("expiry",0)).getBytes(StandardCharsets.UTF_8));
         return new String(c.doFinal(Base64.decode(store.getString("session",""),Base64.NO_WRAP)),StandardCharsets.UTF_8);
     }
+    synchronized void forget(){credentials.edit().clear().commit();clear();}
     synchronized void clear(){
+        invalidateAddress();epoch++;orders="Not checked";openMis=-1;clearCash=Double.NaN;
         store.edit().clear().commit();profile="Signed out";ip=data=exposure="Not checked";
         positions="";last="Offline";funds=Double.NaN;cost="No estimate";checked=0;
     }
@@ -125,22 +205,50 @@ final class ReadOnly {
         until=Math.max(until,System.currentTimeMillis()+Rules.retry(after,streak++));
     }
     void login(String key,String otp)throws Exception{
-        long expiry=Rules.expiry(System.currentTimeMillis());
+        long now=System.currentTimeMillis(),expiry=Rules.expiry(now);
+        try{GrowwLogin.key(key);}catch(IllegalArgumentException e){throw new Fault("Check Groww token format");}
         if(!otp.isEmpty()){
             if(!otp.matches("[0-9]{6}"))throw new Fault("Use a fresh six-digit code");
             JSONObject a=request(Route.TOKEN,key,null,new JSONObject().put("key_type","totp").put("totp",otp).toString());
             if(!a.optBoolean("isActive",true))throw new Fault("Token inactive");
             key=a.getString("token");
-            String raw=a.optString("expiry","");
-            if(!raw.isEmpty()){
-                try{expiry=Math.min(expiry,java.time.OffsetDateTime.parse(raw).toInstant().toEpochMilli());}
-                catch(Exception e){expiry=Math.min(expiry,java.time.LocalDateTime.parse(raw).atZone(Rules.IST).toInstant().toEpochMilli());}
-            }
+            try{expiry=GrowwLogin.expiry(a.optString("expiry",""),now);}
+            catch(Exception e){throw new Fault("Check Groww session expiry");}
         }
-        clear();remember(key,expiry);
+        remember(key,expiry);
     }
-    void verify(String expected)throws Exception{
-        profile="Checking";funds=Double.NaN;positions="";exposure="Not checked";ip="Unverified";checked=0;
+    void signIn(String input,String second,String address,boolean pair,boolean save,boolean useSaved)throws Exception{
+        if(useSaved){
+            JSONArray saved=savedLogin();
+            input=saved.getString(0);second=saved.getString(1);address=saved.getString(2);pair=true;
+        }
+        if(input.isEmpty()&&!second.isEmpty())throw new Fault("Enter the matching token");
+        if(pair&&(address.isEmpty()||input.isEmpty()||second.isEmpty()))
+            throw new Fault("Enter the Groww TOTP token, secret and registered IP");
+        boolean changed=!input.isEmpty();
+        if(changed)clear();
+        else if(address.isEmpty())address=expectedAddress;
+        checkAddress(address);
+        try{
+            if(changed){
+                String otp=second;
+                if(pair){
+                    try{otp=GrowwLogin.otp(second,System.currentTimeMillis()/1000);}
+                    catch(IllegalArgumentException e){throw new Fault("Check Groww Base32 TOTP secret");}
+                }
+                if(!address.isEmpty()&&(matched==null||!matched.equals(network())))throw new Fault("Network changed • sign in again");
+                login(input,otp);
+            }
+            verify();
+            if(!address.isEmpty()&&!sameNetwork())throw new Fault("Network changed • check again");
+            if(changed&&!useSaved){
+                if(pair&&save)saveLogin(input,second,address);
+                else if(!credentials.edit().clear().commit())throw new IOException();
+            }
+        }catch(Exception e){if(changed)clear();else invalidateAddress();throw e;}
+    }
+    void verify()throws Exception{
+        profile="Checking";funds=clearCash=Double.NaN;positions="";exposure="Not checked";openMis=-1;orders="Not checked";checked=0;
         String t=token();
         JSONObject p=request(Route.PROFILE,t,null,null);boolean cash=false;
         JSONArray a=p.getJSONArray("active_segments");for(int i=0;i<a.length();i++)cash|="CASH".equalsIgnoreCase(a.optString(i));
@@ -153,18 +261,13 @@ final class ReadOnly {
                 detail.append(SignalParser.valid(sym)?sym:"Equity").append(n>0?"  LONG  ":"  SHORT  ").append(Math.abs(n)).append("\n");
             }}
         this.positions=detail.toString().trim();
-        exposure=open+" open MIS • account snapshot";checked=System.currentTimeMillis();
-        if(!expected.isEmpty()){
-            if(!android.util.Patterns.IP_ADDRESS.matcher(expected).matches())throw new Fault("Invalid IP");
-            HttpsURLConnection c=connect("https://api.ipify.org");
-            try{String actual=read(c.getInputStream(),80).trim();
-                ip=actual.equals(expected)?"Phone address matches • allowlist unverified":"Address differs";
-            }finally{c.disconnect();}
-        }
+        openMis=open;exposure=open+" open MIS • account snapshot";checked=System.currentTimeMillis();
         last="Read checks completed";
     }
     void margin(String t)throws Exception{
-        funds=request(Route.MARGIN,t,null,null).getJSONObject("equity_margin_details").getDouble("mis_balance_available");
+        JSONObject response=request(Route.MARGIN,t,null,null);
+        clearCash=response.optDouble("clear_cash",Double.NaN);
+        funds=response.getJSONObject("equity_margin_details").getDouble("mis_balance_available");
         if(!Double.isFinite(funds)||funds<0)throw new Fault("MIS funds unavailable");
     }
     static Instrument parse(String line){

@@ -3,13 +3,18 @@ android {
     namespace = "com.multify.intraday"
     compileSdk = 35
     defaultConfig {
-        val preview = providers.gradleProperty("previewInstall").orNull == "true"
-        applicationId = if (preview) "com.multify.intraday.shadow.preview" else "com.multify.intraday.shadow"
+        applicationId = "com.multify.intraday.control"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "2.1.0-shadow"
-        resValue("string", "app_name", if (preview) "Multify Shadow 2.1" else "Multify Intraday")
+        versionCode = 4
+        versionName = "2.2.0-control"
+        resValue("string", "app_name", "Multify Control")
+    }
+    buildTypes {
+        getByName("release") {
+            isDebuggable = false
+            signingConfig = signingConfigs.getByName("debug")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

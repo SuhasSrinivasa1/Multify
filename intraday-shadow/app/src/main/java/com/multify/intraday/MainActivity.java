@@ -107,6 +107,13 @@ public final class MainActivity extends AppCompatActivity {
         TextView summary=text("BUY   "+act.buyLabel()+"\nSELL   "+act.bookLabel(),14,fg,true);
         summary.setPadding(0,dp(8),0,dp(6));add(hero,summary);
         button(hero,"Alert actions",this::actions);
+        button(hero,"Groww & real trading",this::broker);
+        var desk=collector.desk;
+        pair("Real money","Locked · no orders");
+        pair("Alert checks",desk.enabled()?"On · read only":"Off");
+        if(desk.updated!=0){
+            add(body,text(desk.result,15,fg,true));note(body,when(desk.updated)+" IST · last check");
+        }
         pair("Listener",SignalListener.connected?"Connected":"Disconnected");
         pair("Groww",api.valid()?"Token stored":"Sign-in required");
         pair("Quote sampling",collector.enabled()?(j.fast()?"Fast":"Standard")+" · "+collector.watching+" watched":"Off");
@@ -114,8 +121,8 @@ public final class MainActivity extends AppCompatActivity {
         pair("Last read",api.last);
         if(collector.lastSample>0)pair("Quote received",when(collector.lastSample)+" · "+collector.lastReadMs+" ms");
         if(collector.busy)note(body,"Checking Groww…");
-        if(api.valid()){pair("Profile",api.profile);pair("Market data",api.data);pair("IP check",api.ip);pair("MIS available",money(api.funds));pair("Positions",api.exposure);if(!api.positions.isEmpty())add(body,text(api.positions+"\nAccount snapshot only. Manage these positions in Groww.",14,warn,true));pair("Checked",when(api.checked));}
-        button(body,collector.allow()?"Pause new shadow entries":"Resume shadow entries",()->{j.prefs.edit().putBoolean("pause",collector.allow()).commit();draw();});
+        if(api.valid()){pair("Profile",api.profile);pair("Market data",api.data);pair("IP check",api.ipStatus());pair("MIS available",money(api.funds));pair("Positions",api.exposure);if(!api.orders.equals("Not checked"))pair("Cash orders",api.orders);if(!api.positions.isEmpty())add(body,text(api.positions+"\nAccount snapshot only. Manage these positions in Groww.",14,warn,true));pair("Checked",when(api.checked));}
+        button(body,collector.allow()?"Pause new shadow entries":"Resume shadow entries",()->{collector.desk.cancel("Entry setting changed");j.prefs.edit().putBoolean("pause",collector.allow()).commit();draw();});
         heading("Open experiments");sources();showLegs(false);
         heading("Replay desk");note(body,"Use bid and ask from one stock in chronological order. Each direction is a separate study.");
         var r=layout(true);button(r,"BUY alert",()->replay("BUY","",""));button(r,"Book Profit",()->replay("BOOK","",""));add(body,r);
@@ -272,7 +279,7 @@ public final class MainActivity extends AppCompatActivity {
         note(c,api.cost);dialog("Budget",c,"Save",()->{
             try{j.limits(number(b),value(symbol).toUpperCase(Locale.ROOT),value(custom).isEmpty()?0:number(custom));}
             catch(Exception e){throw new IllegalArgumentException();}
-            toast("Budget saved");draw();
+            collector.desk.cancel("Budget changed");toast("Budget saved");draw();
         });
     }
     MaterialSwitch toggle(LinearLayout c,String label,boolean checked){
@@ -316,15 +323,15 @@ public final class MainActivity extends AppCompatActivity {
                 (close.isChecked()?Actions.CLOSE:0)|(post.isChecked()?Actions.POST:0)|(direct.isChecked()?Actions.DIRECT:0)|
                 (trail.isChecked()?Actions.TRAILING:0)|(extra.isChecked()?Actions.EXTRA:0);
             if(!j.configure(flags,fast.isChecked())){toast("Unable to save settings");return;}
-            collector.paceChanged();toast("Shadow actions saved");draw();
+            collector.desk.cancel("Alert actions changed");collector.paceChanged();toast("Shadow actions saved");draw();
         });
     }
     void permission(){startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));}
     void settings(){
-        var c=layout(false);note(c,"2.1.0-shadow   /   Live orders disabled\n"+api.last);
+        var c=layout(false);note(c,"2.2.0-control   /   Live orders disabled\n"+api.last);
         button(c,"Alert actions",this::actions);
         button(c,"Notification access",this::permission);
-        button(c,"Groww read-only access",this::login);
+        button(c,"Groww & real trading",this::broker);
         button(c,collector.enabled()?"Stop sampling":"Start sampling",()->{
             if(!collector.enabled()&&!api.valid()){toast("Sign in first");return;}
             if(collector.busy||collector.history.running){toast("Finish account checks or pause backfill first");return;}
@@ -335,26 +342,86 @@ public final class MainActivity extends AppCompatActivity {
         button(c,"Encrypted backup",()->pick(7));button(c,"Restore into empty journal",()->pick(8));
         note(c,"Fast checks prioritize open stocks. Standard checks target five seconds. Stopping sampling also stops simulated exit monitoring.\nJournal • "+j.count()+" rows   /   "+j.total("OBS")+" observations\nLegacy archive • "+j.total("LEGACY")+" rows\nGroww calls this process • "+api.requests);
         for(var q:j.latest("FAULT",4))note(c,when(q.optLong("at"))+"  "+q.optString("reason"));
-        dialog("Settings",c,null,null);
+        settingsPanel=dialog("Settings",c,null,null);
     }
-    void login(){
-        var c=layout(false);note(c,"Use today's access token alone or your approved API key and a fresh authenticator code. Never enter your TOTP seed. Only the session token is saved, encrypted on this device.");
-        EditText key=secret(c,"Access token or API key"),otp=secret(c,"Six-digit TOTP for API key only"),ip=field(c,"Optional expected IP","",false);
-        note(c,"An IP check contacts api.ipify.org without Groww credentials. A match does not confirm broker approval. Leave credentials empty to recheck your session.");
-        note(c,"Profile • "+api.profile+"\nIP • "+api.ip+"\nQuotes • "+api.data+"\n"+api.last);
-        dialog("Groww • read only",c,"Check",()->{
-            String k=value(key),o=value(otp),address=value(ip);key.setText("");otp.setText("");
-            if(collector.busy){toast("Check already running");return;}
-            if(collector.enabled()&&!k.isEmpty()){toast("Stop sampling before changing credentials");return;}
-            collector.run(()->{if(!k.isEmpty()){j.prefs.edit().putBoolean("sample",false).commit();api.login(k,o);}api.verify(address);api.master();});
-            toast("See Live for results");nav.setSelectedItemId(1);
+    androidx.appcompat.app.AlertDialog brokerPanel,settingsPanel;
+    void closeSetup(){
+        if(brokerPanel!=null)brokerPanel.dismiss();
+        if(settingsPanel!=null)settingsPanel.dismiss();
+        brokerPanel=null;settingsPanel=null;
+    }
+    androidx.appcompat.app.AlertDialog broker(){
+        var c=layout(false);BrokerDesk desk=collector.desk;
+        group(c,"REAL MONEY");
+        var live=toggle(c,"Automatic broker orders",false);
+        live.setEnabled(false);
+        note(c,"Locked in this build. A sign-in or IP match cannot enable orders. MIS fills, stop changes, cancellation and restart recovery still need broker testing.");
+        group(c,"GROWW CONNECTION");
+        note(c,(api.valid()?api.profile:"Sign-in required")+"\n"+api.ipStatus()+"\n"+api.last);
+        button(c,api.valid()?"Sign in or recheck IP":"Connect Groww",this::login);
+        if(api.saved())button(c,"Use saved TOTP login",()->connect("","","",true,false,true));
+        if(!SignalListener.connected)button(c,"Notification access",this::permission);
+        group(c,"READ-ONLY CHECKS");
+        note(c,"Check your fixed network, cash, margin, MIS positions, today’s cash orders and active OCOs. No funds are reserved.");
+        button(c,"Check Groww account",()->{desk.check(false);returnLive();});
+        var check=toggle(c,"Check new Multify alerts",desk.enabled());
+        note(c,"Checks new releases against a fresh quote and your stock budget. Choose LONG or a bearish release under Alert actions. Book Profit is exit only. Results appear on Live.");
+        note(c,"The switch resets on sign-out, restart, listener disconnect or changes to your settings. Switch it on again after a network change. No order or protective stop is sent.");
+        var d=dialog("Groww & real trading",c,null,null);brokerPanel=d;
+        check.setOnCheckedChangeListener((v,active)->{
+            if(active)desk.check(true);else desk.cancel("Stopped");
+            d.dismiss();returnLive();
+        });
+        return d;
+    }
+    void returnLive(){
+        closeSetup();nav.setSelectedItemId(1);draw();toast("See Live for the latest result");
+    }
+    void connect(String k,String o,String address,boolean pair,boolean save,boolean useSaved){
+        if(collector.busy||collector.history.running){toast("Finish other account checks first");return;}
+        if(collector.enabled()&&(!k.isEmpty()||useSaved)){toast("Stop sampling before changing credentials");return;}
+        collector.desk.cancel("Groww login changed");
+        collector.run(()->{
+            if(!k.isEmpty()||useSaved)j.prefs.edit().putBoolean("sample",false).commit();
+            api.signIn(k,o,address,pair,save,useSaved);api.master();
+        });
+        returnLive();
+    }
+    androidx.appcompat.app.AlertDialog login(){
+        var c=layout(false);
+        var mode=new RadioGroup(this);
+        var pair=new RadioButton(this);pair.setText("Trader Pro · TOTP token and secret");pair.setId(View.generateViewId());mode.addView(pair);
+        var daily=new RadioButton(this);daily.setText("Daily access token");daily.setId(View.generateViewId());mode.addView(daily);
+        var code=new RadioButton(this);code.setText("API key and six-digit code");code.setId(View.generateViewId());mode.addView(code);
+        pair.setChecked(true);add(c,mode);
+        note(c,"Complete any required daily approval in Groww. Enter credentials on this phone only. Keep automatic date and time on.");
+        EditText key=secret(c,"Groww token or key");
+        LinearLayout part=layout(false);add(c,part);
+        EditText seed=secret(part,"TOTP secret from Groww (Base32)");
+        var save=toggle(part,"Remember TOTP pair on this device",false);
+        note(part,"Optional. Android Keystore protects the saved login. Disarm and forget removes it.");
+        LinearLayout OTP=layout(false);add(c,OTP);
+        EditText otp=secret(OTP,"Current six-digit code");OTP.setVisibility(View.GONE);
+        EditText ip=secret(c,"Registered static IP");
+        mode.setOnCheckedChangeListener((v,id)->{
+            key.setText("");seed.setText("");otp.setText("");save.setChecked(false);
+            part.setVisibility(pair.isChecked()?View.VISIBLE:View.GONE);
+            OTP.setVisibility(code.isChecked()?View.VISIBLE:View.GONE);
+        });
+        note(c,"For new alert checks enter the IP registered with Groww. The address is compared using api.ipify.org, which receives no Groww credentials. Only the TOTP pair requires an IP for sign-in.");
+        return dialog("Connect Groww",c,"Check",()->{
+            String k=value(key),o=pair.isChecked()?value(seed):code.isChecked()?value(otp):"",address=value(ip);
+            key.setText("");seed.setText("");otp.setText("");ip.setText("");
+            if(code.isChecked()&&!o.matches("[0-9]{6}")){toast("Enter the current six-digit code");return;}
+            if(k.isEmpty()&&(pair.isChecked()||!api.valid())){toast("Enter your Groww credentials");return;}
+            connect(k,o,address,pair.isChecked(),save.isChecked(),false);
         });
     }
     void strategy(){
         var c=layout(false);EditText a=field(c,"Activation %",""+j.pref("arm",.5),true),t=field(c,"Distance %",""+j.pref("trail",.11),true),h=field(c,"Hard stop %",""+j.pref("hard",1),true);
         note(c,"New experiments only. No configuration is approved for real orders.");
         dialog("Shadow parameters",c,"Save",()->{double x=number(a),y=number(t),z=number(h);if(Math.max(x,Math.max(y,z))>10)throw new IllegalArgumentException();
-            j.prefs.edit().putString("arm",""+x).putString("trail",""+y).putString("hard",""+z).commit();draw();});
+            collector.desk.cancel("Stop settings changed");j.prefs.edit().putString("arm",""+x).putString("trail",""+y).putString("hard",""+z).commit();draw();});
     }
     void pick(int code){
         Intent i=new Intent(code==7?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE);
