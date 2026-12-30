@@ -154,6 +154,7 @@ final class MarketStudy {
     record Outcome(double open,double last,double gain,double high,double low){}
     static Outcome forward(Series s,int start,int minutes){
         if(start<0||minutes<=0||start>LENGTH-minutes||!s.has(start+minutes,minutes))return null;
+        for(int i=start;i<start+minutes;i++)if(!(s.bars[i].v>0))return null;
         double base=s.bars[start].o,last=s.bars[start+minutes-1].c;
         return new Outcome(base,last,pct(last,base),pct(s.high(start+minutes,minutes),base),pct(s.low(start+minutes,minutes),base));
     }

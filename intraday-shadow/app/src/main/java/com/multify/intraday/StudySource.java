@@ -81,7 +81,11 @@ class StudySource {
             JSONArray r=rows.getJSONArray(i);
             long dt=time(r.getString(0))-open;
             if(dt<0||dt%60000!=0||dt>=Math.min(end,LENGTH)*60000L)continue;
-            s.add((int)(dt/60000),new Bar(r.getDouble(1),r.getDouble(2),r.getDouble(3),r.getDouble(4),r.isNull(5)?NA:r.getDouble(5)));
+            Bar bar;
+            try{
+                bar=new Bar(r.getDouble(1),r.getDouble(2),r.getDouble(3),r.getDouble(4),r.isNull(5)?NA:r.getDouble(5));
+            }catch(IllegalArgumentException|JSONException invalid){continue;}
+            s.add((int)(dt/60000),bar);
         }
         if(s.count==0)throw new Unavailable("NO_COMPLETE_BARS");
         return s;

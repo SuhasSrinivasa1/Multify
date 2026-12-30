@@ -38,6 +38,7 @@ public final class MarketChecks {
         var result=forward(trend(30),10,5);eq(result.open(),110);eq(result.last(),115);eq(result.gain(),500.0/110);
         eq(result.low(),-100.0/110);eq(result.high(),600.0/110);
         Series flat=new Series();flat.add(0,new Bar(100,100,100,100,0));
+        check(forward(flat,0,1)==null);
         double[] flatRow=features(flat,new Frame(DATE,1,m));
         check(Double.isNaN(flatRow[7])&&Double.isNaN(flatRow[9])&&Double.isNaN(flatRow[30]));
         try{flat.add(0,big);check(false);}catch(IllegalArgumentException good){count++;}

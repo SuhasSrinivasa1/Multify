@@ -112,7 +112,7 @@ final class LogBook extends SQLiteOpenHelper {
     static LinkedHashSet<String> universe(List<JSONObject> alerts){
         var names=new LinkedHashSet<String>();
         for(JSONObject a:alerts)if(candidate(a))names.add(a.optString("symbol"));
-        if(!names.isEmpty()){Collections.addAll(names,INDEX);Collections.addAll(names,PEERS);}
+        Collections.addAll(names,INDEX);Collections.addAll(names,PEERS);
         return names;
     }
 }

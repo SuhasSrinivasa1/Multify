@@ -1,4 +1,4 @@
-# Multify 3 execution and recovery
+# Multify 3.1 execution and recovery
 
 ## Entry authorization
 
@@ -21,6 +21,14 @@ LiveFlow commits each intent before a network write. Missing responses resolve t
 StepStop calculates a 2% initial trigger from the broker average and advances to +50 basis points and then every +10 basis points on both sides. LiveFlow modifies the existing SL order. A desired trigger is distinct from the last confirmed stop. If the stop is rejected, the controller requests an exit where ownership and net shares can be verified, warns the user and pauses new entries. An uncertain order, stalled cancellation, partial exit or mismatched net quantity requires broker review. No automated order is guaranteed to fill.
 
 On a matching SELL the controller cancels any pending entry remainder, reconciles the protective stop and checks whether it filled during cancellation. It submits an exit only for the verified residual quantity. A fresh reversal requires a terminal long exit, matched closed quantity, zero net shares and a new eligibility check. Only the exit remains authorized if the short expires. Prior-day records can be archived only after a fresh quiet order book and zero net position. They are excluded from confirmed profit history.
+
+## Research data flow
+
+MarketLogs records structured events on a bounded database worker. LogBook uses a separate SQLite file and an allowlist of fields. The export excludes raw notifications, login material, private addresses, account identifiers and order identifiers. It does contain financial results and volumes. A missed diagnostic record increments a process counter. Broker intent is still committed by LiveFlow before the transport runs. The research database is never used to restore or authorize orders.
+
+StudySource issues only GET requests for live quotes or closed one-minute candles on the verified network. It maintains its own cooldown and never changes the trading session on failure. In-session supplemental reads have a small separate request allowance. The full-day fetch yields to active trading. When a scheduled run is lost the export action can complete the history. Android's document picker lets the user select the sole ZIP destination.
+
+MarketStudy calculates 50 descriptive fields using only bars strictly before the cutoff minute. It measures changes over contiguous windows, session position, candle shape, volume, volatility, breadth and index-relative performance. Each alert is paired with other members of a fixed twelve-stock basket and with a 15-minute comparison grid. A separate file reports both directions from the next complete minute after receipt, including gross excursions. The ZIP documents all assumptions, missing values, index substitutions, and possible overlap. The benchmark and outcomes never feed live order decisions.
 
 ## Evidence
 

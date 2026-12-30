@@ -24,7 +24,21 @@ final class MarketLogs {
     private final ScheduledThreadPoolExecutor io=new ScheduledThreadPoolExecutor(1,MarketLogs::thread);
     private final Map<String,Long> sampled=new ConcurrentHashMap<>(),latest=new ConcurrentHashMap<>();
     private volatile long nextWake;
-    private ScheduledFuture<?> daily;
+    private String lastDaily="";
+    private int automaticRuns;
+    private ScheduledFuture<?> daily,pulse;
+    private void heartbeat(){
+        try{
+            long now=c.now();
+            if(LiveFlow.inSession(now)){
+                boolean connected=SignalListener.connected,login=c.api.sameNetwork();
+                String mode=c.real.armed?"LIVE":c.real.operating()?"SUPERVISION":c.following()?"SIMULATION":"OFF";
+                submit(()->book.insert(now,"HEALTH",new JSONObject().put("listener_connected",connected)
+                    .put("groww_session_on_network",login).put("mode",mode).put("diagnostic_drops",dropped.get())));
+            }
+            resume();
+        }catch(Exception ignored){dropped.incrementAndGet();}
+    }
     MarketLogs(Context ctx,Collector c){
         this.c=c;book=new LogBook(ctx);source=new StudySource(c);
         db.allowCoreThreadTimeOut(true);io.setRemoveOnCancelPolicy(true);
@@ -98,14 +112,17 @@ final class MarketLogs {
     /** Arm a local after-close task while the process exists. Opening Logs can recover a missed run. */
     synchronized void resume(){
         try{
+            if(pulse==null)pulse=io.scheduleWithFixedDelay(this::heartbeat,3,300,TimeUnit.SECONDS);
             long now=c.now();String day=Rules.day(now);
+            if(!Rules.start(stamp(day,0)))return;
             long closeAt=stamp(day,LENGTH+2);
             if(now<closeAt){
                 if(daily==null||daily.isDone())daily=io.schedule(this::resume,closeAt-now+1000,TimeUnit.MILLISECONDS);
                 return;
             }
-            if(!source.ready()||c.real.operating()||now<nextWake)return;
-            nextWake=now+300000;
+            if(!lastDaily.equals(day)){lastDaily=day;automaticRuns=0;}
+            if(automaticRuns>=2||!source.ready()||c.real.operating()||now<nextWake)return;
+            automaticRuns++;nextWake=now+300000;
             io.execute(()->{
                 try{
                     var alerts=LogBook.signals(c.db,day);
@@ -118,11 +135,11 @@ final class MarketLogs {
         long now=c.now(),began=SystemClock.elapsedRealtime();
         int to=(int)Math.min(LENGTH,Math.floorDiv(now-stamp(day,0),60000L));
         if(to<1)return "NO_COMPLETED_MINUTES";
+        if(!Rules.start(stamp(day,0)))return "OUTSIDE_NORMAL_CALENDAR";
         if(c.real.operating())return "LIVE_PRIORITY";
         if(!source.ready())return "OFFLINE_CACHE";
         if(LiveFlow.inSession(now)&&(c.watching>0||c.following()))return "MONITORING_PRIORITY";
         List<String> work=new ArrayList<>(LogBook.universe(alerts));
-        if(work.isEmpty())return "NO_ELIGIBLE_SIGNALS";
         int failures=0;
         for(int i=0;i<work.size();i++){
             if(!interactive&&exporting.get())return "EXPORT_IN_PROGRESS";

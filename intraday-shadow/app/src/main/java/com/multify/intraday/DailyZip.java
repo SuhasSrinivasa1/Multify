@@ -21,14 +21,14 @@ final class DailyZip {
     private final List<Point> points=new ArrayList<>();
     private final Map<Integer,Frame> frames=new HashMap<>();
     private final long asof;
-    int count,complete,usable,live,quotes,sys,changes,samples,sim,available;
+    int count,complete,usable,live,quotes,sys,changes,samples,sim,available,health,connected,peersWithData;
     ZipOutputStream zip;BufferedWriter writer;
     record Point(String key,String id,String group,String symbol,int cutoff,int first){}
     DailyZip(MarketLogs logs,String day,List<JSONObject> alerts,String status){
         this.logs=logs;this.day=day;this.alerts=alerts;this.status=status;c=logs.c;asof=c.now();
     }
     String summary(){
-        if(count==0)return "ZIP saved · "+alerts.size()+" alerts · no eligible stock calls";
+        if(count==0)return "ZIP saved · no eligible calls · "+peersWithData+" basket stocks with data";
         return "ZIP saved · "+alerts.size()+" alerts · "+complete+" of "+count+" calls have full-day minute data"+
             (complete<count?". Reconnect after close and save again for missing prices.":"");
     }
@@ -61,6 +61,10 @@ final class DailyZip {
                 if(type.equals("QUOTE")){quotes++;continue;}
                 if(type.equals("CONTEXT"))modes.put(data.optString("event"),data.optString("mode"));
                 if(type.equals("BROKER")){changes++;data=LogBook.trade(data.has("pending_change")?data.put("amend",data.opt("pending_change")):data);}
+                else if(type.equals("HEALTH")){
+                    data=LogBook.select(data,"listener_connected groww_session_on_network mode diagnostic_drops");
+                    health++;if(data.optBoolean("listener_connected"))connected++;
+                }
                 else if(type.equals("SYSTEM"))data=LogBook.select(data,"category message");
                 else if(type.equals("HTTP"))data=LogBook.select(data,"operation status duration_ms");
                 else if(type.equals("CONTEXT"))data=LogBook.select(data,"event mode fresh");
@@ -155,6 +159,7 @@ final class DailyZip {
             for(int i=0;i<LENGTH;i++)if(s.bars[i]!=null){first=Math.min(first,i);last=i;}
             String source=Arrays.asList(INDEX).contains(symbol)?"INDEX":Arrays.asList(PROXY).contains(symbol)?"ETF":
                 Arrays.asList(PEERS).contains(symbol)?"BASKET":"SIGNAL";
+            if(source.equals("BASKET")&&s.count>0)peersWithData++;
             csv(symbol,source,s.count,LENGTH,prev.at()>0?ist(prev.at()):"",prev.status(),
                 first<LENGTH?ist(stamp(day,first)):"",last>=0?ist(stamp(day,last)):"");
         }
@@ -167,7 +172,7 @@ final class DailyZip {
         end();
     }
     void observations()throws Exception{
-        if(count>0){
+        if(count>0||peersWithData>0){
             LinkedHashSet<String> names=new LinkedHashSet<>(Arrays.asList(PEERS));
             for(var p:points)if(p.group.equals("ALERT"))names.add(p.symbol);
             for(int t=0;t<EXIT&&stamp(day,t)<=asof;t+=15)for(String sym:names)
@@ -217,6 +222,7 @@ final class DailyZip {
                 .put("studied_alerts",count).put("alerts_with_prior_close",usable).put("alerts_with_full_session",complete)
                 .put("sample_rows",points.size()).put("features",new JSONArray(Arrays.asList(NAMES)))
                 .put("basket",new JSONArray(Arrays.asList(PEERS))).put("measured_horizons",available)
+                .put("health_samples",health).put("listener_connected_samples",connected).put("basket_stocks_with_data",peersWithData)
                 .put("activity_rows",sys).put("live_legs",live).put("broker_checkpoints",changes)
                 .put("simulated_legs",sim).put("quote_rows",quotes).put("decision_rows",samples)
                 .put("diagnostic_drops_since_launch",logs.dropped.get())
@@ -244,6 +250,9 @@ final class DailyZip {
         quotes.jsonl contains numeric market snapshots, sampled up to once a second per source and symbol.
         REST and STREAM are observed data. ALERT_READ is a supplemental request. Compare at with post_ms.
         Quotes received later, including depth, may reflect reaction to the recommendation. Exclude them from a pre-alert model.
+        HEALTH records sample the Android listener and session about every five minutes while the process can run.
+        Missing or disconnected samples indicate uncertain coverage. Zero captured calls cannot prove no calls were issued.
+        A quiet day can still have CLOCK comparison data. Never infer an absence of recommendations from these rows.
         No raw notification text, session values, account number, broker order IDs or static IP are included.
 
         minutes.csv contains available NSE minute OHLCV with bar opening timestamps. coverage.csv shows gaps.
@@ -275,7 +284,7 @@ final class DailyZip {
         outcomes.csv is exclusively future data. Join by sample_key only after building features.
         The reference price is the next full minute open strictly after receipt or the grid time. Each end uses bar close.
         Long and short returns and favorable/adverse excursions are gross hypothetical percentages without costs,
-        order constraints or guarantees. TO_1510 ends at 15:10 IST. Missing bars invalidate a horizon.
+        order constraints or guarantees. TO_1510 ends at 15:10 IST. Missing bars or unconfirmed positive volume invalidate a horizon.
         Minute highs and lows cannot prove the order of stop and trail hits. Use actual broker records for execution.
         The file is an export-time snapshot. Save again after close for complete data if connected to Groww.
         """;

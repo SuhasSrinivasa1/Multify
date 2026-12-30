@@ -53,6 +53,9 @@ public class LogChecks {
     }
     @Test public void barsUseOnlyClosedMinutesAndSafePaths()throws Exception{
         assertEquals(4,StudySource.normalize(date,4,candles(10)).count);
+        var bad=candles(5);bad.getJSONArray("candles").getJSONArray(1).put(3,0);
+        var gaps=StudySource.normalize(date,5,bad);assertEquals(4,gaps.count);
+        assertFalse(gaps.has(3,3));assertTrue(gaps.has(5,3));
         var a=candles(2);a.getJSONArray("candles").put(a.getJSONArray("candles").get(1));
         try{StudySource.normalize(date,3,a);fail();}catch(IllegalArgumentException expected){}
         assertTrue(StudySource.query("M&M",date,375).endsWith("15:30:00&candle_interval=1minute"));
@@ -118,6 +121,18 @@ public class LogChecks {
         int n=requested.size();c.logs.enrich(date,list,true);assertEquals(n,requested.size());
         assertTrue(report().get("features.csv").contains("NIFTYBEES"));
         assertFalse(c.real.armed);assertTrue(c.real.ledger.getAll().isEmpty());
+    }
+    @Test public void quietDayHasIndependentTimeBaselineAndListenerCoverage()throws Exception{
+        assertEquals(PEERS.length+INDEX.length,LogBook.universe(Collections.emptyList()).size());
+        Series sample=StudySource.normalize(date,30,candles(30));
+        c.logs.book.put(date,PEERS[0],now,"PARTIAL",sample);
+        c.logs.book.insert(when,"HEALTH",new JSONObject().put("listener_connected",false).put("owner","HIDDEN_VALUE"));
+        var zip=report();var meta=new JSONObject(zip.get("manifest.json"));
+        assertEquals(0,meta.getInt("studied_alerts"));assertEquals(1,meta.getInt("basket_stocks_with_data"));
+        assertEquals(1,meta.getInt("health_samples"));assertEquals(0,meta.getInt("listener_connected_samples"));
+        assertTrue(zip.get("features.csv").contains("CLOCK"));assertFalse(zip.get("features.csv").contains("ALERT"));
+        assertFalse(zip.get("activity.jsonl").contains("HIDDEN_VALUE"));
+        assertTrue(zip.get("outcomes.csv").contains("OK"));assertFalse(c.real.armed);
     }
     @Test public void safeQuotesAndSpreadsheetText()throws Exception{
         var q=AndroidChecks.quote(when,100,101).put("ohlc","{open: 99,high: 101,low: 96,close: 97}")
