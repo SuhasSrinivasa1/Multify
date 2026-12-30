@@ -18,13 +18,19 @@ public final class SignalListener extends NotificationListenerService {
     @Override public void onListenerDisconnected(){
         connected=false;
         var c=Collector.get(this);
+        if(c.real.armed){
+            c.real.pause("Multify alerts disconnected");
+            c.notice.warn("New orders off. Check notification access and broker stops.");
+        }
         if(c.following())c.notice.warn("Multify notifications disconnected. Check access.");
         c.desk.cancel("Listener disconnected");super.onListenerDisconnected();
         long t=android.os.SystemClock.elapsedRealtime();
         if(t-lastRebind>=30000){lastRebind=t;try{requestRebind(new ComponentName(this,SignalListener.class));}
             catch(Exception ignored){Journal.get(this).note("","Re-enable notification access");}}
     }
-    @Override public void onDestroy(){connected=false;Collector.get(this).desk.cancel("Listener stopped");super.onDestroy();}
+    @Override public void onDestroy(){connected=false;
+        if(Collector.get(this).real.armed)Collector.get(this).real.pause("Notification access interrupted");
+        Collector.get(this).desk.cancel("Listener stopped");super.onDestroy();}
     @Override public void onNotificationPosted(StatusBarNotification n){capture(n,true);}
     private void capture(StatusBarNotification n,boolean fresh){
         if(n==null||!SignalParser.SOURCE.equals(n.getPackageName())||n.getNotification()==null)return;

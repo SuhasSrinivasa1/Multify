@@ -32,6 +32,11 @@ jobs:
       - name: Android tests and single non-debuggable build
         run: |
           set -eo pipefail
+          export MULTIFY_SIGN="$(openssl rand -hex 32)"
+          echo "::add-mask::$MULTIFY_SIGN"
+          export MULTIFY_STORE="$RUNNER_TEMP/personal.p12"
+          keytool -genkeypair -storetype PKCS12 -keystore "$MULTIFY_STORE" -storepass:env MULTIFY_SIGN -keypass:env MULTIFY_SIGN -alias multify -keyalg RSA -keysize 3072 -dname "CN=Multify Personal" -validity 10000
+          trap 'rm -f "$MULTIFY_STORE"' EXIT
           if ! gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease; then
             # Retry only a failed Robolectric SDK download. Never ignore test or compiler failures.
             grep -q 'Failed to fetch maven artifact org.robolectric:android-all-instrumented:' app/build/test-results/testDebugUnitTest/TEST-*.xml || exit 1
@@ -51,17 +56,17 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK" | tee signer.txt
           grep -F 'Verified using v2 scheme (APK Signature Scheme v2): true' signer.txt
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" > apk-badging.txt
-          grep -F "package: name='com.multify.intraday.simple24' versionCode='7' versionName='2.4.0-simple'" apk-badging.txt
+          grep -F "package: name='com.multify.intraday.live3' versionCode='8' versionName='3.0.0'" apk-badging.txt
           grep -E "^(sdkVersion|targetSdkVersion)" apk-badging.txt
-          cp "$APK" Multify-Intraday-2.4.0-simple.apk
-          sha256sum Multify-Intraday-2.4.0-simple.apk | tee SHA256SUMS
+          cp "$APK" Multify-Intraday-3.0.0.apk
+          sha256sum Multify-Intraday-3.0.0.apk | tee SHA256SUMS
           sha256sum -c SHA256SUMS
           if grep -q "^application-debuggable" apk-badging.txt; then exit 1; fi
       - uses: actions/upload-artifact@v4
         with:
-          name: Multify-Intraday-2.4.0-simple
+          name: Multify-Intraday-3.0.0
           path: |
-            intraday-shadow/Multify-Intraday-2.4.0-simple.apk
+            intraday-shadow/Multify-Intraday-3.0.0.apk
             intraday-shadow/SHA256SUMS
             intraday-shadow/signer.txt
             intraday-shadow/apk-badging.txt

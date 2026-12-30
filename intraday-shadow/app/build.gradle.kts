@@ -3,17 +3,27 @@ android {
     namespace = "com.multify.intraday"
     compileSdk = 35
     defaultConfig {
-        applicationId = "com.multify.intraday.simple24"
+        applicationId = "com.multify.intraday.live3"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "2.4.0-simple"
-        resValue("string", "app_name", "Multify Simple 2.4")
+        versionCode = 8
+        versionName = "3.0.0"
+        resValue("string", "app_name", "Multify 3")
+    }
+    signingConfigs {
+        if (System.getenv("MULTIFY_STORE") != null) {
+            create("personal") {
+                storeFile = file(System.getenv("MULTIFY_STORE"))
+                storePassword = System.getenv("MULTIFY_SIGN")
+                keyAlias = "multify"
+                keyPassword = System.getenv("MULTIFY_SIGN")
+            }
+        }
     }
     buildTypes {
         getByName("release") {
             isDebuggable = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("personal")
         }
     }
     compileOptions {

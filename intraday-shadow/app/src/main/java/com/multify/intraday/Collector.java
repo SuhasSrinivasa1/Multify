@@ -17,6 +17,7 @@ final class Collector {
     final Map<String,String> newest=new ConcurrentHashMap<>();
     final QuoteQueue queue=new QuoteQueue();
     private ScheduledFuture<?> timer;
+    final LiveDesk real;
     final Notices notice;final GrowwFeed feed;final BrokerMonitor broker;
     final ExecutorService reads=Executors.newSingleThreadExecutor();
     final Map<String,Long> streamed=new HashMap<>(),applied=new HashMap<>();
@@ -33,6 +34,7 @@ final class Collector {
     private Collector(Context c){
         this(c,new ReadOnly(c));
         api.monitorNetwork(()->{
+            if(real.operating())real.pause("Network changed · check Groww");
             desk.cancel("Network changed");notice.warn("Network changed. Reconnect Groww and check open trades.");
             db.prefs.edit().putBoolean("pause",true).apply();db.revision++;
         });
@@ -43,7 +45,7 @@ final class Collector {
     Collector(Context c,ReadOnly reads){this(c,reads,System::currentTimeMillis);}
     Collector(Context c,ReadOnly reads,java.util.function.LongSupplier time){
         clock=time;notice=new Notices(c);broker=new BrokerMonitor(this);
-        db=Journal.get(c);api=reads;history=new History(this);desk=new BrokerDesk(this);feed=new GrowwFeed(this);lane.setRemoveOnCancelPolicy(true);
+        db=Journal.get(c);api=reads;history=new History(this);desk=new BrokerDesk(this);feed=new GrowwFeed(this);real=new LiveDesk(this,c);lane.setRemoveOnCancelPolicy(true);
     }
     boolean enabled(){return db.prefs.getBoolean("sample",false)&&api.valid();}
     boolean allow(){return !db.prefs.getBoolean("pause",false);}
@@ -74,13 +76,18 @@ final class Collector {
         }
     }
 
+    void liveSubscriptions(){lane.execute(this::subscriptions);}
     private void subscriptions(){
         Map<String,String> symbols=new HashMap<>();
         for(String s:watch.keySet()){
             ReadOnly.Instrument info=api.symbols.get(s);
             if(info!=null&&!info.exchangeToken().isEmpty())symbols.put(s,info.exchangeToken());
         }
-        feed.sync(enabled()&&(allow()||!watch.isEmpty()),symbols);
+        for(String s:real.symbols){
+            var i=api.symbols.get(s);
+            if(i!=null&&!i.exchangeToken().isEmpty())symbols.put(s,i.exchangeToken());
+        }
+        feed.sync((enabled()&&(allow()||!watch.isEmpty()))||real.operating(),symbols);
     }
     private void warm(){
         if(loading||!enabled()||Rules.day(now()).equals(api.tradingDay))return;
@@ -159,6 +166,7 @@ final class Collector {
     }
     void onSignal(JSONObject e){onSignal(e,false);}
     void onSignal(JSONObject e,boolean fresh){
+        if(real.route(e,fresh))return;
         if(e.optBoolean("paused")||"SAFETY_PAUSE".equals(e.optString("type")))desk.cancel("Safety pause");
         long now=now();
         if(!eligible(e,now)){

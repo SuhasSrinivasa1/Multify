@@ -41,7 +41,7 @@ final class Journal extends SQLiteOpenHelper {
     }
     static void insert(SQLiteDatabase db,JSONObject e)throws Exception{
         String id=e.getString("id"),kind=e.getString("kind"),s=e.optString("symbol");
-        if(id.isEmpty()||id.length()>180||s.length()>40||e.getLong("at")<1||!kind.matches("SIGNAL|OBS|MANUAL|SAMPLE|RESEARCH|LEGACY|FAULT|HISTORY"))throw new IOException();
+        if(id.isEmpty()||id.length()>180||s.length()>40||e.getLong("at")<1||!kind.matches("SIGNAL|OBS|MANUAL|SAMPLE|RESEARCH|LEGACY|FAULT|HISTORY|LIVE"))throw new IOException();
         db.execSQL("INSERT INTO journal(id,at,kind,sym,body) VALUES(?,?,?,?,?)",new Object[]{id,e.getLong("at"),kind,s,e.toString()});
     }
     private void migrate()throws Exception{

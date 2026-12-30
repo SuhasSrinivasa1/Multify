@@ -1,0 +1,211 @@
+package com.multify.intraday;
+
+import static org.junit.Assert.*;
+import org.junit.*;
+import org.junit.runner.RunWith;
+import org.robolectric.*;
+import org.robolectric.annotation.Config;
+import org.json.*;
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+import java.io.IOException;
+import android.content.SharedPreferences;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk=34)
+public class LiveFlowChecks {
+    static final class Fake implements LiveFlow.Market {
+        long time=AndroidChecks.when(),net;
+        double value=100;
+        String account="accountA";
+        final Map<String,JSONObject> byId=new HashMap<>();
+        final List<String> operations=new ArrayList<>();
+        int count,entries,changes,cancels,stops,closes,lookups;
+        boolean lose,loseAmend,reject,stall,stopWins,partial,delayedEntry,partialExit,wrong,unknown,emptyId;
+        String e,s,x;
+        public boolean same(){return true;}
+        public String owner(){return account;}
+        public long now(){return time;}
+        public long net(String sym){return net;}
+        public LiveFlow.Price quote(String sym){return new LiveFlow.Price(value,value,time,500,500,80,120);}
+        public LiveFlow.Plan plan(String sym,boolean sell,double cap,double l,double h,long deadline)throws Exception{
+            assertEquals(0,net);
+            return LiveFlow.plan(sym,sell,cap,l,h,deadline,.05,0,quote(sym),30000,30000,(price,n)->n*price/5,this::now);
+        }
+        public JSONObject detail(String reference,String id)throws Exception{
+            if(unknown)throw new IOException();
+            if(id.isEmpty()){
+                lookups++;
+                for(var row:byId.values())if(reference.equals(row.getString("order_reference_id")))return row;
+                throw new IOException();
+            }
+            var v=byId.get(id);
+            if(wrong)return new JSONObject(v.toString()).put("trading_symbol","OTHER");
+            return v;
+        }
+        void fill(String id,long n,double price)throws Exception{
+            var row=byId.get(id);long qty=row.getLong("quantity"),before=row.getLong("filled_quantity");
+            net+=("BUY".equals(row.getString("transaction_type"))?1:-1)*(n-before);
+            row.put("filled_quantity",n).put("remaining_quantity",qty-n).put("average_fill_price",price)
+                .put("order_status",qty==n?"EXECUTED":"OPEN");
+        }
+        public JSONObject post(String op,JSONObject b,long deadline)throws Exception{
+            if(op.equals("create")){
+                String ref=b.getString("order_reference_id"),id="id"+(++count);
+                var row=new JSONObject(b.toString()).put("groww_order_id",id).put("order_status","ACKED")
+                    .put("filled_quantity",0).put("remaining_quantity",b.getLong("quantity"));
+                byId.put(id,row);
+                String kind=ref.substring(ref.length()-1);operations.add(kind);
+                if(kind.equals("E")){
+                    assertTrue(deadline>time);assertEquals(0,net);entries++;e=id;
+                    if(!delayedEntry)fill(id,partial?4:row.getLong("quantity"),value);
+                }else if(kind.equals("S")){
+                    s=id;stops++;assertEquals(Math.abs(net),row.getLong("quantity"));
+                    assertEquals(net>0?"SELL":"BUY",row.getString("transaction_type"));
+                    row.put("order_status",reject?"REJECTED":"TRIGGER_PENDING");
+                }else{
+                    x=id;closes++;assertEquals(Math.abs(net),row.getLong("quantity"));
+                    assertEquals(net>0?"SELL":"BUY",row.getString("transaction_type"));
+                    if(s!=null)assertTrue(GrowwOrders.terminal(byId.get(s).getString("order_status")));
+                    fill(x,partialExit?2:row.getLong("quantity"),value);
+                }
+                if(lose){lose=false;throw new IOException("lost confirmation");}
+                return emptyId?new JSONObject():row;
+            }
+            String id=b.getString("groww_order_id");var row=byId.get(id);
+            if(op.equals("cancel")){
+                operations.add("cancel");cancels++;
+                if(stopWins&&id.equals(s))fill(id,row.getLong("quantity"),value);
+                else if(!stall)row.put("order_status","CANCELLED").put("remaining_quantity",0);
+            }else{
+                assertEquals("modify",op);assertEquals(s,id);changes++;operations.add("modify");
+                if(!stall)row.put("price",b.getDouble("price")).put("trigger_price",b.getDouble("trigger_price"))
+                    .put("quantity",b.getLong("quantity")).put("remaining_quantity",b.getLong("quantity"));
+                if(loseAmend){loseAmend=false;throw new IOException("lost modification");}
+            }
+            return row;
+        }
+    }
+    AndroidChecks helper;Fake g;SharedPreferences prefs;Collector c;
+    @Before public void setup()throws Exception{
+        helper=new AndroidChecks();helper.init();g=new Fake();
+        prefs=helper.ctx.getSharedPreferences("live_mis_3",0);prefs.edit().clear().commit();
+        c=new Collector(helper.ctx,new ReadOnly(helper.ctx),g::now);c.db.init();
+    }
+    @After public void close(){
+        c.real.armed=false;TradeService.active=false;SignalListener.connected=false;
+        c.real.lane.shutdownNow();c.lane.shutdownNow();c.reads.shutdownNow();c.account.shutdownNow();c.feed.io.shutdownNow();
+    }
+    LiveFlow prepare(boolean sell)throws Exception{
+        var plan=g.plan("ABC",sell,1000,99,101,g.now()+10000);
+        return LiveFlow.prepare(g,prefs,plan,"signalA");
+    }
+    interface Attempt{void run()throws Exception;}
+    void blocked(Attempt a){
+        try{a.run();fail("Expected safety hold");}catch(Exception expected){}
+    }
+    @Test public void actualLadderAndBrokerModify()throws Exception{
+        for(boolean shortSide:new boolean[]{false,true}){
+            prefs.edit().clear().commit();g=new Fake();int sign=shortSide?-1:1;
+            var f=prepare(shortSide);f.enter();
+            assertTrue(f.protectedNow());assertEquals(100-sign*2,f.data.getDouble("confirmed"),.00001);
+            g.value=100+sign*.50;f.reconcile(g.quote("ABC"));
+            assertEquals(g.value,f.data.getDouble("confirmed"),.00001);
+            g.value=100+sign*.89;f.reconcile(g.quote("ABC"));
+            assertEquals(100+sign*.80,f.data.getDouble("confirmed"),.00001);
+            assertEquals(2,g.changes);assertEquals(1,g.stops);
+            g.value=100+sign*.79;f.reconcile(g.quote("ABC"));
+            assertTrue(f.flat());assertEquals(0,g.net);assertEquals(1,g.closes);
+        }
+    }
+    @Test public void readBackLostEntryWithoutReposting()throws Exception{
+        var f=prepare(false);g.lose=true;blocked(f::enter);assertEquals(1,g.entries);
+        f=LiveFlow.recover(g,prefs,f.key);f.reconcile(null);
+        assertEquals(1,g.lookups);assertTrue(f.protectedNow());assertEquals(1,g.entries);
+    }
+    @Test public void missingIdAndLostStopAcknowledgements()throws Exception{
+        g.emptyId=true;var f=prepare(false);f.enter();
+        assertTrue(f.protectedNow());assertEquals(2,g.lookups);
+        g.loseAmend=true;g.value=100.65;blocked(()->f.reconcile(g.quote("ABC")));
+        var restored=LiveFlow.recover(g,prefs,f.key);restored.reconcile(null);
+        assertTrue(restored.protectedNow());assertEquals(1,g.changes);assertEquals(100.6,restored.data.getDouble("confirmed"),.00001);
+    }
+    @Test public void partialFillCancelsRemainingAndProtectsOnlyFour()throws Exception{
+        g.partial=true;var f=prepare(false);f.enter();f.reconcile(null);
+        assertEquals(4,g.net);assertEquals(1,g.cancels);assertEquals(4,f.data.getLong("covered"));assertTrue(f.protectedNow());
+    }
+    @Test public void cancelRacingWithStopNeverDoublesExit()throws Exception{
+        var f=prepare(false);f.enter();g.stopWins=true;f.requestExit("SELL");f.reconcile(null);
+        assertTrue(f.flat());assertEquals(0,g.net);assertEquals(0,g.closes);
+    }
+    @Test public void stopRejectionClosesOnlyOwnedQuantity()throws Exception{
+        var f=prepare(false);g.reject=true;f.enter();
+        assertTrue(f.data.optBoolean("risk"));assertTrue(f.flat());assertEquals(1,g.closes);assertEquals(0,g.net);
+    }
+    @Test public void foreignOrderOrDifferentUserNeverActedOn()throws Exception{
+        var f=prepare(true);f.enter();f.requestExit("SELL");g.wrong=true;
+        blocked(()->f.reconcile(null));assertEquals(0,g.cancels);assertEquals(0,g.closes);
+        g.wrong=false;g.net=0;blocked(()->f.reconcile(null));assertEquals(0,g.closes);
+        g.account="other";blocked(()->LiveFlow.recover(g,prefs,f.key));
+    }
+    @Test public void noUnverifiedReversal()throws Exception{
+        var f=prepare(false);f.enter();g.stall=true;f.requestExit("SELL");
+        f.reconcile(null);f.reconcile(null);
+        assertEquals(1,g.cancels);assertEquals(0,g.closes);assertFalse(f.flat());
+    }
+    @Test public void pendingEntryHasNoExitAuthority()throws Exception{
+        g.delayedEntry=true;var f=prepare(false);f.enter();
+        assertEquals(0,g.stops);f.requestExit("SELL");f.reconcile(null);f.reconcile(null);
+        assertTrue(f.flat());assertEquals(0,g.closes);assertEquals(0,g.net);
+    }
+    @Test public void partialCloseAndRecoveryDoNotRepeatExit()throws Exception{
+        g.partialExit=true;var f=prepare(true);f.enter();f.requestExit("BUY");f.reconcile(null);
+        assertFalse(f.flat());assertEquals(8,f.remaining());
+        var r=LiveFlow.recover(g,prefs,f.key);r.reconcile(null);assertEquals(1,g.closes);
+        g.fill(g.x,10,101);r.reconcile(null);assertTrue(r.flat());assertEquals(1,g.closes);
+    }
+    @Test public void rejectStaleAndNoMargin()throws Exception{
+        long t=g.now();blocked(()->g.plan("ABC",false,1000,99,101,t-2));
+        blocked(()->LiveFlow.plan("ABC",false,1000,99,101,t+5000,.05,0,g.quote("ABC"),5000,3000,(p,n)->3400,g::now));
+        var real=g.plan("ABC",false,10000,99,101,t+5000);
+        assertEquals(100,real.qty());assertEquals(2000,real.margin(),.001);
+    }
+    @Test public void sessionEndClosesEvenWhenNoQuotesArrive()throws Exception{
+        var f=prepare(false);f.enter();g.time=Rules.time(g.time).withHour(15).withMinute(10).toInstant().toEpochMilli();
+        f.reconcile(null);assertTrue(f.flat());assertEquals(1,g.closes);
+    }
+    void set(String name,Object val)throws Exception{
+        var field=LiveDesk.class.getDeclaredField(name);field.setAccessible(true);field.set(c.real,val);
+    }
+    void startDesk()throws Exception{
+        TradeService.active=true;SignalListener.connected=true;
+        set("broker",g);set("armedAt",g.time-5000);set("flags",Actions.SIMPLE);c.real.armed=true;
+    }
+    void notifyTrade(String text)throws Exception{
+        g.time+=50;var row=helper.capture(c.db,text,g.time);
+        assertTrue(c.real.route(row,true));c.real.lane.submit(()->{}).get(5,TimeUnit.SECONDS);
+    }
+    @Test public void sellAtProfitMustCloseBeforeShort()throws Exception{
+        startDesk();notifyTrade(AndroidChecks.BULL);
+        assertEquals(100,g.net);
+        g.value=100.85;g.time+=60;c.real.orderUpdate();c.real.lane.submit(()->{}).get(5,TimeUnit.SECONDS);
+        var original=c.real.legs.get("ABC");
+        assertTrue(original.protectedNow());
+        notifyTrade(AndroidChecks.SELL);
+        assertTrue(original.flat());assertEquals(2,g.entries);assertEquals(1,g.closes);assertEquals(2,g.stops);
+        assertTrue(g.net<0);assertEquals(-99,g.net);assertTrue(c.real.legs.get("ABC").protectedNow());
+        assertTrue(g.operations.indexOf("X")<g.operations.lastIndexOf("E"));
+        notifyTrade(AndroidChecks.SELL);assertEquals(2,g.entries);
+    }
+    @Test public void noReversalIfPartiallyFilled()throws Exception{
+        startDesk();notifyTrade(AndroidChecks.BULL);g.partialExit=true;notifyTrade(AndroidChecks.SELL);
+        assertEquals(98,g.net);assertEquals(1,g.entries);assertEquals(1,g.closes);
+        c.real.orderUpdate();c.real.lane.submit(()->{}).get(5,TimeUnit.SECONDS);assertEquals(1,g.entries);
+    }
+    @Test public void recoveredAlertsAndDisarmedSessionCannotStart()throws Exception{
+        assertFalse(c.real.armed);startDesk();
+        assertTrue(c.real.route(helper.capture(c.db,AndroidChecks.BULL,g.time),false));
+        assertEquals(0,g.entries);c.real.pause("Off");assertFalse(c.real.armed);
+        assertEquals(0,g.entries);
+    }
+}

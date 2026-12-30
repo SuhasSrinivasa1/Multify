@@ -249,7 +249,7 @@ public class AndroidChecks {
         var i=ReadOnly.parse("NSE,1,AAA,NSE-AAA,Alpha Test,EQ,CASH,EQ,TEST,,,,,1,0.05,,,1,1,AAA-EQ,1");
         assertTrue(i.intraday());assertEquals(.05,i.tick(),.00001);
         for(var r:ReadOnly.Route.values())if(r.path.startsWith("order"))
-            assertTrue(r==ReadOnly.Route.ORDERS||r==ReadOnly.Route.ACTIVE_OCO||r==ReadOnly.Route.REFERENCE);
+            assertTrue(r==ReadOnly.Route.ORDERS||r==ReadOnly.Route.ACTIVE_OCO||r==ReadOnly.Route.REFERENCE||r==ReadOnly.Route.DETAIL);
         assertTrue(ReadOnly.Route.ORDERS.path.startsWith("order/list?"));
         assertTrue(ReadOnly.Route.ACTIVE_OCO.path.startsWith("order-advance/list?"));
     }

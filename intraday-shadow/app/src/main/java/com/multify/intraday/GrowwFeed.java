@@ -29,7 +29,7 @@ final class GrowwFeed {
             maintain();
         });
     }
-    private boolean eligible(){return wantedSession&&owner.enabled()&&api.sameNetwork();}
+    private boolean eligible(){return wantedSession&&(owner.enabled()||owner.real.operating())&&api.sameNetwork();}
     private void timer(){
         if(!wantedSession){running=false;return;}
         try{maintain();}finally{io.schedule(this::timer,4,TimeUnit.SECONDS);}
@@ -115,14 +115,16 @@ final class GrowwFeed {
                 if(!ready){
                     ready=true;failures=0;state="Stream connected";retryAt=0;
                     send("SUB "+orders+" 1\r\n");
-                    subscribe();owner.broker.refresh();
+                    subscribe();if(owner.real.operating())owner.real.orderUpdate();else owner.broker.refresh();
                 }
             }else if(!line.equals("+OK"))throw new IOException();
         }
         public void message(String topic,int sid,byte[] body)throws Exception{
             if(!ready||live!=this||epoch!=api.epoch)return;
             if(sid==1){
-                if(orders.equals(topic)&&FeedWire.order(body))owner.broker.refresh();
+                if(orders.equals(topic)&&FeedWire.order(body)){
+                    if(owner.real.operating())owner.real.orderUpdate();else owner.broker.refresh();
+                }
                 return;
             }
             Topic subscription=topics.get(sid);
@@ -130,6 +132,10 @@ final class GrowwFeed {
             FeedWire.Depth d=FeedWire.depth(body);if(d==null)return;
             long received=arrived;String symbol=subscription.symbol;
             var quote=d.quote();
+            if(owner.real.operating()){
+                if(live==this&&api.epoch==epoch&&api.sameNetwork())owner.real.price(symbol,quote,received);
+                return;
+            }
             if(backlog.incrementAndGet()>128){backlog.decrementAndGet();throw new IOException();}
             owner.lane.execute(()->{
                 try{

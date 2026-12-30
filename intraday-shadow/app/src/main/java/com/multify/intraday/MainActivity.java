@@ -68,7 +68,7 @@ public final class MainActivity extends AppCompatActivity {
         if(Build.VERSION.SDK_INT>=35)root.setOnApplyWindowInsetsListener((v,i)->{
             var b=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(b.left,b.top,b.right,b.bottom);return i;});
         LinearLayout top=layout(true),title=layout(false);top.setPadding(dp(18),dp(7),dp(9),dp(7));
-        add(title,text("Multify 2.4",23,fg,true));add(title,text("SIMULATION  ·  NO LIVE ORDERS",11,warn,true));weight(top,title,1);
+        add(title,text("Multify 3",23,fg,true));modeLine=text("REAL MONEY OFF",11,warn,true);add(title,modeLine);weight(top,title,1);
         icon(top,R.drawable.budget,"Budget",this::budget);icon(top,R.drawable.settings,"Trade rules",this::actions);add(root,top);
         scroll=new ScrollView(this);body=layout(false);body.setPadding(dp(18),0,dp(18),dp(24));scroll.addView(body);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         nav=new BottomNavigationView(this);nav.setLabelVisibilityMode(1);
@@ -76,7 +76,7 @@ public final class MainActivity extends AppCompatActivity {
         nav.setSelectedItemId(tab+1);
         nav.setOnItemSelectedListener(it->{tab=it.getItemId()-1;scroll.scrollTo(0,0);draw();return true;});
         add(root,nav);note(body,"Opening trades…");
-        files.execute(()->{j.init();collector.resume();runOnUiThread(this::draw);});
+        files.execute(()->{j.init();collector.resume();if(collector.real.exposed()&&!collector.real.armed)collector.real.recover();runOnUiThread(this::draw);});
     }
     @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putInt("tab",tab);}
     @Override public void onResume(){super.onResume();if(j!=null)draw();ui.postDelayed(refresh,1000);}
@@ -87,6 +87,8 @@ public final class MainActivity extends AppCompatActivity {
     void toast(String msg){Toast.makeText(this,msg,Toast.LENGTH_LONG).show();}
     void draw(){
         if(isDestroyed()||isFinishing())return;
+        modeLine.setText(collector.real.armed?"REAL MONEY · LIVE":collector.real.starting?"CHECKING GROWW":
+            collector.real.exposed()?"REAL POSITIONS · ENTRIES OFF":collector.following()?"SIMULATION · REAL MONEY OFF":"REAL MONEY OFF");
         int y=scroll.getScrollY();body.removeAllViews();visible=j.revision;
         if(!j.error.isEmpty())add(body,text(j.error,15,warn,true));
         switch(tab){case 0->live();case 1->signals();case 2->trades();}
@@ -110,47 +112,108 @@ public final class MainActivity extends AppCompatActivity {
         add(l,b);
     }
     boolean connected(){return api.valid()&&api.profile.equals("NSE cash enabled")&&api.sameNetwork();}
+
+    private TextView modeLine;
+    void confirmLive(){
+        if(!connected()){login();return;}
+        if(!SignalListener.connected){permission();return;}
+        if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                !=android.content.pm.PackageManager.PERMISSION_GRANTED){
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},30);
+            toast("Allow warnings, then enable real money");return;
+        }
+        if(!getSystemService(android.app.NotificationManager.class).areNotificationsEnabled()){
+            toast("Allow trade warnings in Android settings");return;
+        }
+        if(j.actions().both()){toast("Turn off the simulated short on BUY first");actions();return;}
+        if(hasOpen()){toast("Finish open simulations or recover existing positions first");return;}
+        boolean flip=j.actions().on(Actions.POST);
+        var box=layout(false);
+        add(box,text("Real NSE intraday orders",18,warn,true));
+        note(box,"Budget per stock  "+money(j.budget()));
+        if(!j.overrides().isEmpty())note(box,j.overrides());
+        note(box,flip?"Half per direction. A SELL closes the long even while trailing. After Groww confirms zero shares, a fresh SELL can start a short.":"A SELL closes the long even while trailing. No automatic reversal.");
+        note(box,"Direct short calls may use the full stock budget. Multiple stocks can trade at once.");
+        note(box,"The 2% stop uses a broker stop-limit. Orders may stay unfilled. A disconnected phone cannot advance the trail or guarantee an exit.");
+        note(box,"Use only your approved account and fixed network. Avoid other order apps. This session ends today. Check positions directly in Groww.");
+        var verified=toggle(box,"I have verified broker fills, stop changes, cancellations and recovery for this setup",false);
+        var d=dialog("Enable real money?",box,"Enable real orders today",()->{
+            if(!verified.isChecked()||collector.real.operating()||collector.busy||!connected()||!SignalListener.connected)throw new IllegalArgumentException();
+            feedback="";collector.real.arm();draw();
+        });
+        var ok=d.getButton(DialogInterface.BUTTON_POSITIVE);ok.setEnabled(false);
+        verified.setOnCheckedChangeListener((v,on)->ok.setEnabled(on));
+    }
+    void confirmExit(){
+        var box=layout(false);
+        note(box,"Stop new entries, cancel remaining app entry orders and close only verified app-owned positions with limit orders. Check Groww until all fills are confirmed.");
+        dialog("Exit all live trades?",box,"Request exits",()->{collector.real.exitAll();draw();});
+    }
+    void actualPositions(boolean history){
+        var rows=history?collector.real.closed:collector.real.open;
+        for(var x:rows){
+            var cell=layout(false);cell.setPadding(0,dp(9),0,dp(9));
+            long qty=x.optLong("filled")-x.optLong("closed");
+            headline(cell,x.optString("symbol"),x.optBoolean("short")?"REAL SHORT":"REAL LONG",warn);
+            note(cell,x.optString("phase")+" · "+when(x.optLong("updated")));
+            note(cell,fmt("%d filled · %d open · Avg %s",x.optLong("filled"),qty,money(x.optDouble("average"))));
+            if(!history){
+                note(cell,"Broker stop "+(x.optLong("covered")==qty&&qty>0?money(x.optDouble("confirmed")):"Awaiting confirmation"));
+                if(x.has("desired"))note(cell,"Desired stop "+money(x.optDouble("desired"))+" · "+x.optInt("locked")/100.0+"% locked step");
+                if(qty>0&&(x.optLong("covered")!=qty||x.optBoolean("risk")))add(cell,text("Verify protection in Groww now",14,warn,true));
+            }else note(cell,"Gross before fees "+money(x.optDouble("gross")));
+            add(body,cell);rule();
+        }
+        if(!history&&rows.isEmpty())note(body,collector.real.needsRecovery?"Match the original account to recover.":"No app-owned live trades open.");
+    }
     void live(){
         boolean ready=connected(),listening=SignalListener.connected,active=collector.following();
+        LiveDesk real=collector.real;
         LinearLayout c=panel();
         add(c,text("BUDGET PER STOCK",12,ink,true));add(c,text(money(j.budget()),29,fg,true));
-        MaterialSwitch follow=toggle(c,"Follow Multify alerts",active);follow.setTextSize(17);
-        follow.setOnCheckedChangeListener((v,on)->{
-            if(on&&!ready){draw();login();return;}
-            if(on&&!SignalListener.connected){draw();permission();return;}
-            if(!collector.follow(on))toast("Check Groww and notification access");
-            else{
-                feedback=on?"Following new alerts":"New entries paused. Open trades still use available quotes.";
-                if(on&&Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
-                        !=android.content.pm.PackageManager.PERMISSION_GRANTED)
-                    requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},24);
-            }
-            draw();
+        MaterialSwitch money=toggle(c,"Real money",real.armed||real.starting);money.setTextSize(18);
+        money.setOnCheckedChangeListener((v,on)->{
+            if(on){draw();confirmLive();}
+            else{real.pause("New live entries off · monitor open orders");draw();}
         });
+        if(!real.operating()){
+            MaterialSwitch follow=toggle(c,"Simulate Multify alerts",active);
+            follow.setOnCheckedChangeListener((v,on)->{
+                if(on&&!ready){draw();login();return;}
+                if(on&&!listening){draw();permission();return;}
+                if(!collector.follow(on))toast("Check Groww and notification access");
+                else feedback=on?"Simulation on":"New simulations paused";
+                draw();
+            });
+        }
         if(collector.busy)note(c,"Connecting to Groww…");
         else if(!ready){
             if(api.saved())primary(c,"Connect with saved login",()->connect("","","",Mode.SAVED));
             else primary(c,"Connect Groww",this::login);
         }else if(!listening)primary(c,"Allow Multify notifications",this::permission);
-        else note(c,active?"Trading on fresh alerts with simulated money.":"Switch on to follow new BUY and SELL alerts.");
-        if(!feedback.isEmpty()&&!collector.busy)add(body,text(feedback,14,ink,true));
+        if(!real.banner.isEmpty())add(c,text(real.banner,14,real.armed?fg:warn,true));
+        if(real.exposed()){
+            if(!real.armed&&ready)button(c,"Recheck live positions",real::recover);
+            button(c,"Exit all live trades",this::confirmExit);
+        }
+        if(!real.operating()&&!feedback.isEmpty()&&!collector.busy)add(body,text(feedback,14,ink,true));
         if(api.saved()&&!ready&&!collector.busy)note(body,"TOTP token, secret and IP saved · sign in to connect.");
         if(!api.last.isEmpty()&&(api.last.contains("failed")||api.last.contains("401")||api.last.contains("403")||
                  api.last.contains("429")||api.last.contains("interrupted")||api.last.contains("mismatch")))
             add(body,text(api.last,14,warn,true));
-        if(active||collector.watching>0)note(c,collector.feed.state);
-        if(!collector.broker.status.isEmpty()&&active)add(body,text(collector.broker.status,14,warn,true));
-        else if(!api.positions.isEmpty())add(body,text("Manage existing Groww positions in Groww.",14,warn,true));
-        if(!collector.notice.message.isEmpty()&&!collector.notice.message.equals(collector.broker.status))
+        if(active||collector.watching>0||real.operating())note(c,collector.feed.state);
+        if(!collector.notice.message.isEmpty()&&!collector.notice.message.equals(real.banner))
             add(body,text("Last warning · "+collector.notice.message,14,warn,true));
-        LinearLayout status=layout(true);status.setPadding(0,dp(7),0,0);
+        LinearLayout status=layout(true);status.setPadding(0,dp(7),0,dp(7));
         button(status,ready?"Groww · Connected":api.saved()?"Groww · Saved":"Groww setup",this::login);
         button(status,listening?"Alerts · Connected":"Allow alerts",this::permission);add(body,status);
         Actions a=j.actions();
-        note(body,(a.both()?"BUY → Long + short":"BUY → Long")+(a.on(Actions.POST)?"      SELL → Short":"      SELL → Exit only"));
+        note(body,(a.both()?"BUY → Long + short":"BUY → Long")+(a.on(Actions.POST)?"      SELL → Exit then short":"      SELL → Exit only"));
         note(body,"Stop 2%   ·   Trail at +0.50% in 0.10% steps");
-        heading("Open positions");positions(false);
-        if(!collector.lastAction.isEmpty())note(body,collector.lastAction+"  ·  "+collector.lastActionMs+" ms");
+        heading("Open positions");
+        if(real.operating()||!active&&!hasOpen())actualPositions(false);else positions(false);
+        if(!real.last.isEmpty())note(body,"Real · "+real.last);
+        if(active&&!collector.lastAction.isEmpty())note(body,collector.lastAction+"  ·  "+collector.lastActionMs+" ms");
     }
     String exitName(ShadowEngine.Exit reason){
         return switch(reason){
@@ -211,7 +274,11 @@ public final class MainActivity extends AppCompatActivity {
         }
         if(count==0)note(body,"New BUY and SELL alerts will appear here.");
     }
-    void trades(){heading("Closed trades");note(body,"Simulated results after estimated fees.");positions(true);}
+    void trades(){
+        heading("Closed trades");note(body,"Real · confirmed broker fills");actualPositions(true);
+        if(collector.real.closed.isEmpty())note(body,"No confirmed live exits yet.");
+        if(!j.engine(true).positions().isEmpty()){heading("Simulation");positions(true);}
+    }
     EditText field(LinearLayout l,String label,String initial,boolean numeric){
         note(l,label);EditText e=new EditText(this);e.setSingleLine(true);e.setContentDescription(label);e.setMinHeight(dp(48));
         if(numeric)e.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
@@ -241,6 +308,7 @@ public final class MainActivity extends AppCompatActivity {
 
     void permission(){startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));}
     AlertDialog budget(){
+        if(collector.real.operating()){toast("Finish live trading before changing the budget");return null;}
         var c=layout(false);
         var base=field(c,"Budget per stock (₹)",Double.toString(j.budget()),true);
         note(c,"When a short can follow a BUY, each side gets half the stock budget, even after an exit. A standalone SELL call uses its own stock budget.");
@@ -255,13 +323,14 @@ public final class MainActivity extends AppCompatActivity {
         });
     }
     AlertDialog actions(){
+        if(collector.real.operating()){toast("Finish live trading before changing rules");return null;}
         var c=layout(false);var a=j.actions();
         add(c,text("BUY opens a long",16,ink,true));
         var both=toggle(c,"Also open a short on BUY",a.both());
         var post=toggle(c,"Open a short on SELL",a.on(Actions.POST));
-        note(c,"SELL closes a long below +0.50%. Once trailing starts, only the stop or market close exits it. An open short keeps its own stop.");
+        note(c,"Live SELL closes the long even after +0.50%. A short can start only once Groww confirms flat. Simulation can model both directions separately.");
         note(c,"Each direction keeps its own half of the budget. Only the simulator can hold both sides. Groww combines them.");
-        note(c,"If depth is low, the short can wait up to 3 seconds. An eligible long exit goes first.");
+        note(c,"A direct short call opens a short. Book Profit on a direct short covers it. Simultaneous long and short is simulation only.");
         add(c,text("2% stop from average entry",16,ink,true));
         note(c,"For each side, the stop moves to +0.50%, then +0.60%, +0.70% and so on.");
         note(c,"Changes apply to new entries. A price gap can move past a stop.");
@@ -278,7 +347,7 @@ public final class MainActivity extends AppCompatActivity {
     private void forget(){
         var c=layout(false);note(c,"This removes your encrypted Groww login, IP and session from this phone.");
         dialog("Forget Groww login?",c,"Remove",()->{
-            if(collector.busy||hasOpen()){toast("Finish the current connection or open trades first");return;}
+            if(collector.busy||hasOpen()||collector.real.operating()){toast("Finish existing trades or checks first");return;}
             collector.stop();feedback="Removing saved login…";draw();
             collector.lane.execute(()->runOnUiThread(()->{
                 feedback=api.saved()||api.savedIp()||api.valid()?"Check saved login":"Saved login removed";draw();
@@ -292,6 +361,7 @@ public final class MainActivity extends AppCompatActivity {
         }
     }
     AlertDialog login(){
+        if(collector.real.armed||collector.real.starting){toast("Pause real entries before changing login");return null;}
         var c=layout(false);boolean saved=api.saved(),address=api.savedIp();
         if(saved||address||api.valid()){
             add(c,text(connected()?"Connected to Groww":api.valid()?"Check your connection":"Sign-in required",17,fg,true));
@@ -329,7 +399,7 @@ public final class MainActivity extends AppCompatActivity {
             if(!address.isEmpty()&&!android.util.Patterns.IP_ADDRESS.matcher(address).matches())throw new IllegalArgumentException();
             if(!k.isEmpty())GrowwLogin.key(k);
             if(!s.isEmpty())try{GrowwLogin.otp(s,System.currentTimeMillis()/1000);}catch(Exception e){throw new IllegalArgumentException();}
-            if(collector.busy||hasOpen()){toast("Finish the current connection or open trades first");throw new IllegalArgumentException();}
+            if(collector.busy||hasOpen()||collector.real.armed||collector.real.starting){toast("Finish the current connection or open trades first");throw new IllegalArgumentException();}
             key.setText("");ip.setText("");if(!daily)seed.setText("");
             connect(k,s,address,daily?Mode.DAILY:Mode.PAIR);
         });
@@ -347,7 +417,7 @@ public final class MainActivity extends AppCompatActivity {
                 else if(mode==Mode.RECHECK)api.signIn("","","",false,false,false);
                 else api.signIn("","","",true,false,true);
                 showFeedback((api.saved()?"Login saved":"Daily token saved")+" · Groww connected");
-                collector.resume();
+                collector.resume();if(collector.real.exposed())collector.real.recover();
             }catch(Exception e){
                 String detail=e instanceof ReadOnly.Fault f?f.label:"Check the network and Groww login";
                 showFeedback((api.saved()?"Login saved · ":"")+detail);

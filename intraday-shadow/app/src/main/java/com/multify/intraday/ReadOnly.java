@@ -20,7 +20,7 @@ class ReadOnly {
     enum Route {
         TOKEN("token/api/access"), STREAM("api/apex/v1/socket/token/create/"), PROFILE("user/detail"), MARGIN("margins/detail/user"),
         COST("margins/detail/orders?segment=CASH"), QUOTE("live-data/quote?exchange=NSE&segment=CASH&trading_symbol="),
-        REFERENCE("order/status/reference/"), ORDERS("order/list?segment=CASH&page=0&page_size=100"),
+        DETAIL("order/detail/"), REFERENCE("order/status/reference/"), ORDERS("order/list?segment=CASH&page=0&page_size=100"),
         ACTIVE_OCO("order-advance/list?segment=CASH&smart_order_type=OCO&status=ACTIVE&page=0&page_size=50"),
         POSITIONS("positions/user?segment=CASH"), HISTORY("historical/candles?exchange=NSE&segment=CASH&groww_symbol=NSE-");
         final String path;Route(String p){path=p;}
@@ -46,7 +46,8 @@ class ReadOnly {
     volatile long epoch;
     volatile int openMis=-1;
     volatile double clearCash=Double.NaN;
-    volatile String orders="Not checked";
+    volatile String orders="Not checked",accountKey="";
+    private long nextQuote, nextRead;
     ReadOnly(Context c){
         store=c.getSharedPreferences("read_only_v2",0);
         credentials=c.getSharedPreferences("local_groww_login",0);
@@ -186,7 +187,7 @@ class ReadOnly {
     }
     synchronized void forget(){credentials.edit().clear().commit();clear();}
     synchronized void clear(){
-        invalidateAddress();epoch++;orders="Not checked";openMis=-1;clearCash=Double.NaN;
+        invalidateAddress();epoch++;accountKey="";orders="Not checked";openMis=-1;clearCash=Double.NaN;
         store.edit().clear().commit();profile="Signed out";ip=data=exposure="Not checked";
         positions="";last="Offline";funds=Double.NaN;cost="No estimate";checked=0;
     }
@@ -215,6 +216,10 @@ class ReadOnly {
         if(path==Route.QUOTE&&!SignalParser.valid(symbol))throw new Fault("Invalid symbol");
         if(bearer==null||bearer.isEmpty()||bearer.contains("\n")||bearer.contains("\r"))throw new Fault("Invalid credentials");
         String url="https://api.groww.in/v1/"+path.path+(path==Route.QUOTE?URLEncoder.encode(symbol,"UTF-8"):"");
+        if(path==Route.DETAIL){
+            if(symbol==null||!symbol.matches("[A-Za-z0-9_-]{1,80}"))throw new Fault("Invalid order ID");
+            url+=symbol+"?segment=CASH";
+        }
         if(path==Route.REFERENCE){
             if(symbol==null||!symbol.matches("[A-Za-z0-9-]{8,20}"))throw new Fault("Invalid order reference");
             url+=symbol+"?segment=CASH";
@@ -234,10 +239,19 @@ class ReadOnly {
                 c.setRequestProperty("x-client-id","growwapi");
             }
             // Share a pacing gate, never the whole transport, across account reads and quote requests.
-            synchronized(this){
-                long wait=next-android.os.SystemClock.elapsedRealtime();if(wait>0)Thread.sleep(wait);
-                if(System.currentTimeMillis()<until)throw new Fault("Cooling down");
-                next=android.os.SystemClock.elapsedRealtime()+QuoteQueue.SPACING;requests++;
+            boolean price=path==Route.QUOTE||path==Route.HISTORY;
+            while(true){
+                long wait;
+                synchronized(this){
+                    long mono=android.os.SystemClock.elapsedRealtime();
+                    wait=(price?nextQuote:nextRead)-mono;
+                    if(System.currentTimeMillis()<until)throw new Fault("Cooling down");
+                    if(wait<=0){
+                        if(price)nextQuote=mono+215;else nextRead=mono+130;
+                        requests++;break;
+                    }
+                }
+                Thread.sleep(wait);
             }
             if(body!=null){
                 c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json");
@@ -260,7 +274,7 @@ class ReadOnly {
         }catch(IOException ex){if(path!=Route.STREAM)backoff(null);throw new Fault("Transport interrupted");}
         finally{c.disconnect();}
     }
-    private synchronized void backoff(String after){
+    synchronized void backoff(String after){
         until=Math.max(until,System.currentTimeMillis()+Rules.retry(after,streak++));
     }
     void login(String key,String otp)throws Exception{
@@ -312,6 +326,8 @@ class ReadOnly {
         JSONObject p=request(Route.PROFILE,t,null,null);boolean cash=false;
         JSONArray a=p.getJSONArray("active_segments");for(int i=0;i<a.length();i++)cash|="CASH".equalsIgnoreCase(a.optString(i));
         if(!p.optBoolean("nse_enabled")||!cash){profile="CASH unavailable";throw new Fault(profile);}
+        String id=p.optString("ucc","").trim();
+        accountKey=id.isEmpty()||id.equals("null")?"":Journal.hash("Groww/NSE/"+id);
         profile="NSE cash enabled";margin(t);
         JSONArray positions=request(Route.POSITIONS,t,null,null).getJSONArray("positions");int open=0;StringBuilder detail=new StringBuilder();
         for(int i=0;i<positions.length();i++){JSONObject x=positions.getJSONObject(i);
