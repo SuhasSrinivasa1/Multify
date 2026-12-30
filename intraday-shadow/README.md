@@ -1,18 +1,26 @@
-# Multify Intraday 3.1.0
+# Multify Intraday 3.2.0
 
-Multify 3.1 can send real NSE cash intraday orders to Groww. The Real money switch starts off. Installing the APK, signing in, granting notification access and switching on simulation never authorize real entries.
+Multify 3.2 can send real NSE cash intraday orders to Groww. The Real money switch starts off. Installing the APK, signing in, granting notification access and switching on simulation never authorize real entries.
 
 ## Set up
 
-1. Install Multify-Intraday-3.1.0.apk. Android treats com.multify.intraday.logs31 as a separate app. The workflow uses a temporary personal signing key for this build. Future builds signed with different keys cannot replace it in place. Preserve any active order supervision before changing installations.
+1. Install Multify-Intraday-3.2.0.apk. Android treats com.multify.intraday.fast32 as a separate app. The workflow uses a temporary personal signing key for this build. Future builds signed with different keys cannot replace it in place. Preserve any active order supervision before changing installations.
 2. Use Connect Groww on the phone. Enter the TOTP token, Base32 secret and registered fixed IP, or use the daily token option. Saved values are masked. Reconnect on the same network as needed. The IP comparison uses api.ipify.org without sending the Groww login there.
-3. Allow Android notification access for Multify 3.1 alerts and allow trade warnings. Set the budget using the wallet. Review stock overrides and the Open a short on SELL option. Disable simultaneous simulated entries for live use.
+3. Allow Android notification access for Multify 3.2 alerts and allow trade warnings. Set the budget using the wallet. Review stock overrides and the Open a short on SELL option. Disable simultaneous simulated entries for live use.
 4. Keep real trading off until a broker-approved test verifies the complete entry, partial fill, stop placement and amendment, cancellation and restart path. The automated suite uses a test broker. It cannot validate your actual account. The on-device verification switch records your confirmation for this activation. It cannot inspect external test results.
 5. Once verified, use Real money and Enable real orders today on the registered network during normal entry hours, 09:15 to before 15:00 IST. Check the mode line and account alerts. Existing notifications and previously missed orders are never replayed into live trading.
 
+## Faster checks and trailing
+
+The app loads today's eligible instruments at activation. A new alert starts independent broker reads concurrently. The writer gives priority to exits and stop changes. SELL can prepare a short estimate during closure. Every short still needs fresh checks after the long has settled. Both directions remain intraday.
+
+A fresh bid or ask can wake the monitor immediately. The app reads stop details and position size in parallel and checks the updated stop with Groww. If several price steps arrive during these checks the strongest valid step wins. A pullback through the requested level starts exit reconciliation. The phone must stay online. An earlier confirmed stop can remain in effect while the next change is pending.
+
+In timings.csv compare elapsed_ms for TRAIL rows at step_bps 50. BODY_WRITTEN marks local submission and CONFIRMED marks broker verification. Measure STREAM and REST separately. These times depend on the phone and network, broker limits and execution. There is no guaranteed completion time.
+
 ## Daily Logs
 
-Multify 3.1 uses a separate installation and storage area. Sign in again and give Multify 3.1 notification access. Check open orders in the original app first. Once the original account is flat with no pending orders, keep earlier trading automation off. Never run two order senders together.
+Multify 3.2 uses a separate installation and storage area. Sign in again and give Multify 3.2 notification access. Check open orders in the original app first. Once the original account is flat with no pending orders, keep earlier trading automation off. Never run two order senders together.
 
 The **Logs** button is beside the budget icon. Alert capture starts when the notification listener is connected. You can log with both trading switches off. No data is shared automatically. Alerts are stored on this phone. To add price history, connect Groww on the verified network. With the app running, a background task tries to fetch completed minute data from 15:32 IST. Android can suspend the process. The next export can retrieve missing history.
 
@@ -22,7 +30,7 @@ The **Logs** button is beside the budget icon. Alert capture starts when the not
 
 An offline or intraday export contains available evidence and explicit gaps. Reconnect and export the same date again after closing any active order session to complete the history. Check coverage.csv before analysis. You cannot recover missed notifications or historical order book snapshots this way. The 50 values on each feature row are computed from completed bars on export. A feature stays blank until its window is available.
 
-The ZIP includes a field guide. Look for signals.csv, features.csv, outcomes.csv, minutes.csv, quotes.jsonl, activity.jsonl, decisions.jsonl, live_positions.jsonl and simulated_positions.csv. Keep comparisons and future outcomes separate. Even without recorded calls, the regular trading-day export can show the comparison basket. Look for gaps in the five-minute notification listener checks before interpreting a quiet day. The 12-stock comparison group covers part of the NSE universe. This release cannot scan the entire exchange for independent orders or learn its own trading rules.
+The ZIP includes a field guide. Look for signals.csv, features.csv, outcomes.csv, minutes.csv, quotes.jsonl, timings.csv, activity.jsonl, decisions.jsonl, live_positions.jsonl and simulated_positions.csv. Keep comparisons and future outcomes separate. Even without recorded calls, the regular trading-day export can show the comparison basket. Look for gaps in the five-minute notification listener checks before interpreting a quiet day. The 12-stock comparison group covers part of the NSE universe. This release cannot scan the entire exchange for independent orders or learn its own trading rules.
 
 ## Trading rules
 

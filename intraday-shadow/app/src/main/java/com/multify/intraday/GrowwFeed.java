@@ -122,8 +122,9 @@ final class GrowwFeed {
         public void message(String topic,int sid,byte[] body)throws Exception{
             if(!ready||live!=this||epoch!=api.epoch)return;
             if(sid==1){
-                if(orders.equals(topic)&&FeedWire.order(body)){
-                    if(owner.real.operating())owner.real.orderUpdate();else owner.broker.refresh();
+                String id=orders.equals(topic)?FeedWire.orderId(body):"";
+                if(!id.isEmpty()){
+                    if(owner.real.operating())owner.real.orderUpdate(id);else owner.broker.refresh();
                 }
                 return;
             }

@@ -7,7 +7,7 @@ import org.robolectric.*;
 import org.robolectric.annotation.Config;
 import org.json.*;
 import java.util.*;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.*;
 import java.io.IOException;
 import android.content.SharedPreferences;
 
@@ -15,7 +15,26 @@ import android.content.SharedPreferences;
 @Config(sdk=34)
 public class LiveFlowChecks {
     static final class Fake implements LiveFlow.Market {
-        long time=AndroidChecks.when(),net;
+        volatile long time=AndroidChecks.when(),net;
+        volatile long generation;
+        volatile int checks,drafts;
+        volatile boolean parallel;
+        CountDownLatch began,release,inspecting,continueInspection;
+        public boolean concurrent(){return parallel;}
+        public long version(){return generation;}
+        public void invalidate(){generation++;}
+        public LiveFlow.Draft draft(String symbol,double cap,long deadline)throws Exception{
+            drafts++;
+            return LiveFlow.Market.super.draft(symbol,cap,deadline);
+        }
+        public LiveFlow.Inspection inspect(String ref,String id,String symbol)throws Exception{
+            if(inspecting!=null){
+                inspecting.countDown();
+                if(!continueInspection.await(5,TimeUnit.SECONDS))throw new IOException("inspection timed out");
+                inspecting=null;
+            }
+            return LiveFlow.Market.super.inspect(ref,id,symbol);
+        }
         double value=100;
         String account="accountA";
         final Map<String,JSONObject> byId=new HashMap<>();
@@ -29,6 +48,11 @@ public class LiveFlowChecks {
         public long net(String sym){return net;}
         public LiveFlow.Price quote(String sym){return new LiveFlow.Price(value,value,time,500,500,80,120);}
         public LiveFlow.Plan plan(String sym,boolean sell,double cap,double l,double h,long deadline)throws Exception{
+            checks++;
+            if(began!=null){
+                began.countDown();
+                if(!release.await(5,TimeUnit.SECONDS))throw new IOException("blocked test");
+            }
             assertEquals(0,net);
             return LiveFlow.plan(sym,sell,cap,l,h,deadline,.05,0,quote(sym),30000,30000,(price,n)->n*price/5,this::now);
         }
@@ -93,6 +117,7 @@ public class LiveFlowChecks {
         c=new Collector(helper.ctx,new ReadOnly(helper.ctx),g::now);c.db.init();
     }
     @After public void close(){
+        if(g.release!=null)g.release.countDown();if(g.continueInspection!=null)g.continueInspection.countDown();
         c.real.armed=false;TradeService.active=false;SignalListener.connected=false;
         c.real.lane.shutdownNow();c.lane.shutdownNow();c.reads.shutdownNow();c.account.shutdownNow();c.feed.io.shutdownNow();
     }
@@ -224,5 +249,87 @@ public class LiveFlowChecks {
         assertTrue(c.real.route(helper.capture(c.db,AndroidChecks.BULL,g.time),false));
         assertEquals(0,g.entries);c.real.pause("Off");assertFalse(c.real.armed);
         assertEquals(0,g.entries);
+    }
+
+    private void waitLane()throws Exception{c.real.lane.submit(()->{}).get(5,TimeUnit.SECONDS);}
+    private void ready(int entries)throws Exception{
+        long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(5);
+        do{
+            boolean done=c.real.lane.submit(()->g.entries==entries&&c.real.legs.get("ABC")!=null&&
+                c.real.legs.get("ABC").protectedNow()).get(4,TimeUnit.SECONDS);
+            if(done)return;
+            Thread.sleep(5);
+        }while(System.nanoTime()<until);
+        fail("No protected entry "+entries+" "+c.real.last+" "+c.real.banner);
+    }
+    void tick(double bid,double ask)throws Exception{
+        long at=++g.time;
+        c.real.price("ABC",AndroidChecks.quote(at,bid,ask),at);
+    }
+    @Test public void streamingCrossingWakesWriterWithoutTimer()throws Exception{
+        startDesk();notifyTrade(AndroidChecks.BULL);
+        tick(100.45,100.60);waitLane();assertEquals(0,g.changes);
+        long began=System.nanoTime();tick(100.50,100.60);waitLane();
+        long elapsed=System.nanoTime()-began;
+        var f=c.real.legs.get("ABC");
+        assertEquals(1,g.changes);assertEquals(100.5,f.data.getDouble("confirmed"),.00001);
+        assertEquals(g.time,f.data.getLong("firstTrailAt"));assertEquals("STREAM",f.data.getString("stepSource"));
+        tick(100.50,100.60);waitLane();assertEquals(0,g.closes);
+        tick(100.45,100.60);waitLane();assertEquals(1,g.closes);assertEquals(0,g.net);
+        System.out.println("Synthetic streaming stop cycle microseconds "+elapsed/1000);
+    }
+    @Test public void quickCrossingAndPullbackPreservedInQueue()throws Exception{
+        startDesk();notifyTrade(AndroidChecks.BULL);
+        c.real.lane.submit(()->{tick(100.50,100.55);tick(100.45,100.50);return null;}).get(4,TimeUnit.SECONDS);
+        waitLane();
+        assertEquals(50,c.real.legs.get("ABC").data.getInt("locked"));
+        assertEquals(1,g.closes);assertEquals(0,g.changes);assertEquals(0,g.net);
+    }
+    @Test public void readInFlightUsesStrongestStepWithOneAmendment()throws Exception{
+        startDesk();notifyTrade(AndroidChecks.BULL);
+        g.inspecting=new CountDownLatch(1);g.continueInspection=new CountDownLatch(1);
+        tick(100.50,100.55);
+        assertTrue(g.inspecting.await(3,TimeUnit.SECONDS));
+        long first=g.time;
+        tick(100.65,100.70);tick(100.85,100.90);
+        g.continueInspection.countDown();waitLane();
+        var f=c.real.legs.get("ABC");
+        assertEquals(1,g.changes);assertEquals(80,f.data.getInt("locked"));
+        assertEquals(first,f.data.getLong("firstTrailAt"));assertEquals(g.time,f.data.getLong("stepAt"));
+        assertEquals(100.8,f.data.getDouble("confirmed"),.00001);
+    }
+    @Test public void pendingChangeDoesNotRepeatOrPreventVerifiedExit()throws Exception{
+        var f=prepare(false);f.enter();g.stall=true;g.value=100.50;f.reconcile(g.quote("ABC"));
+        assertTrue(f.data.has("amend"));assertEquals(1,g.changes);
+        g.value=100.65;f.reconcile(g.quote("ABC"));assertEquals(1,g.changes);
+        g.value=100.4;f.mark(g.quote("ABC"));g.stall=false;
+        f.reconcile(g.quote("ABC"));assertEquals(1,g.changes);
+        assertEquals(1,g.cancels);assertEquals(1,g.closes);assertTrue(f.flat());assertEquals(0,g.net);
+    }
+    @Test public void parallelChecksCannotCommitAfterPause()throws Exception{
+        startDesk();g.parallel=true;g.began=new CountDownLatch(1);g.release=new CountDownLatch(1);
+        notifyTrade(AndroidChecks.BULL);
+        assertTrue(g.began.await(3,TimeUnit.SECONDS));
+        c.real.pause("Test paused");waitLane();
+        g.release.countDown();
+        for(int i=0;i<200&&!c.real.last.contains("session changed");i++){Thread.sleep(5);waitLane();}
+        assertTrue(c.real.last.contains("session changed"));assertEquals(0,g.entries);
+    }
+    @Test public void invalidationRechecksThenReversesOnlyFromFlat()throws Exception{
+        startDesk();g.parallel=true;g.began=new CountDownLatch(1);g.release=new CountDownLatch(1);
+        notifyTrade(AndroidChecks.BULL);assertTrue(g.began.await(3,TimeUnit.SECONDS));
+        c.real.orderUpdate("id1");g.release.countDown();ready(1);
+        assertEquals(2,g.checks);assertEquals(100,g.net);
+        notifyTrade(AndroidChecks.SELL);ready(2);
+        assertTrue(g.drafts>=1);assertEquals(1,g.closes);assertTrue(g.net<0);
+        tick(99.40,99.55);waitLane();assertEquals(0,g.changes);
+        tick(99.45,99.50);waitLane();assertEquals(1,g.changes);
+        assertEquals(99.5,c.real.legs.get("ABC").data.getDouble("confirmed"),.00001);
+    }
+    @Test public void parallelReversalHoldsUntilFullFill()throws Exception{
+        startDesk();g.parallel=true;notifyTrade(AndroidChecks.BULL);ready(1);g.partialExit=true;
+        notifyTrade(AndroidChecks.SELL);waitLane();assertEquals(1,g.entries);assertEquals(98,g.net);
+        assertEquals(1,g.checks);g.fill(g.x,100,100);
+        c.real.orderUpdate(g.x);ready(2);assertEquals(1,g.closes);assertEquals(-100,g.net);
     }
 }

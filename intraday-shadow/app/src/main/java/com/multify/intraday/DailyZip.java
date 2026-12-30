@@ -74,6 +74,18 @@ final class DailyZip {
             }
         }
         end();
+        start("timings.csv");
+        csv("event_key","symbol","action","stage","source","step_bps","trigger","origin_ms","phone_ms","elapsed_ms","http_status");
+        try(Cursor cursor=logs.book.events(day)){
+            while(cursor.moveToNext()){
+                long at=cursor.getLong(1);
+                if(at>asof||!"TIMING".equals(cursor.getString(2)))continue;
+                JSONObject d=new JSONObject(cursor.getString(3));
+                csv(sid(d.optString("event")),d.opt("symbol"),d.opt("action"),d.opt("stage"),d.opt("source"),
+                    d.opt("bps"),d.opt("trigger"),d.opt("origin"),at,d.opt("elapsed_ms"),d.opt("http"));
+            }
+        }
+        end();
         start("quotes.jsonl");
         try(Cursor cursor=logs.book.events(day)){
             while(cursor.moveToNext()){
@@ -217,7 +229,7 @@ final class DailyZip {
             zip=z;zip.setLevel(3);
             audit();signals();positions();bars();observations();
             start("manifest.json");
-            line(new JSONObject().put("format","multify-log-3.1.0").put("date_ist",day).put("timezone","Asia/Kolkata")
+            line(new JSONObject().put("format","multify-log-3.2.0").put("date_ist",day).put("timezone","Asia/Kolkata")
                 .put("export_started",ist(asof)).put("history_check",status).put("alert_count",alerts.size())
                 .put("studied_alerts",count).put("alerts_with_prior_close",usable).put("alerts_with_full_session",complete)
                 .put("sample_rows",points.size()).put("features",new JSONArray(Arrays.asList(NAMES)))
@@ -231,7 +243,7 @@ final class DailyZip {
         }
     }
     static final String GUIDE="""
-        Multify 3.1 daily research log
+        Multify 3.2 daily research log
         Times are IST or Unix milliseconds. Use date_ist and sample_key to join and deduplicate repeated exports.
         These files contain prices, quantities and trade results. Share only where appropriate.
 
@@ -241,6 +253,11 @@ final class DailyZip {
         Prices and suggested stops in the original alert are separate from the execution rules.
         The CSV event_key is E followed by the local signal ID. JSONL event and link use the bare local ID.
         Decisions use event-, skip-, post- and pass- prefixes. Campaigns use the entry decision ID.
+        timings.csv measures phone time from the alert, recorded fill, exit decision or executable price update.
+        REQUEST starts transport. BODY_WRITTEN marks local submission. RESPONSE records the HTTP result.
+        CONFIRMED marks an observed fill, a verified stop or a verified flat position. An entry fill can be partial.
+        For TRAIL, step_bps 50 means +0.50%. Look at STREAM and fallback REST separately.
+        A coalesced jump uses the newest step time. firstTrailAt on the broker record preserves the first crossing.
         activity.jsonl contains mode, warnings, HTTP timing and broker checkpoints. sentE/S/X are intent times.
         E means entry, S protection, X exit. A request alone never proves a fill. Timestamps are phone observations.
         desired and confirmed stops may differ. The current state is in live_positions.jsonl.

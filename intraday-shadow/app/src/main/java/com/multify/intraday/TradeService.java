@@ -16,7 +16,7 @@ public final class TradeService extends Service {
         manager.createNotificationChannel(new NotificationChannel(CHANNEL,"Real-money session",NotificationManager.IMPORTANCE_LOW));
         PendingIntent open=PendingIntent.getActivity(this,32,new Intent(this,MainActivity.class),
             PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
-        var note=new Notification.Builder(this,CHANNEL).setContentTitle("Multify 3.1 · Groww live monitor")
+        var note=new Notification.Builder(this,CHANNEL).setContentTitle("Multify 3.2 · Groww live monitor")
             .setContentText("Open to check orders, pause entries or exit trades").setContentIntent(open)
             .setVisibility(Notification.VISIBILITY_PRIVATE).setSmallIcon(R.drawable.live).setOngoing(true).build();
         startForeground(301,note);active=true;

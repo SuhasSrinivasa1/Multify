@@ -75,11 +75,17 @@ public class LogChecks {
             .put("filled",10).put("updated",when+500).put("amend",new JSONObject().put("quantity",10).put("groww_order_id","PRIVATE_FIXTURE"));
         c.real.ledger.edit().putString("leg.PRIVATE_FIXTURE",leg.toString()).commit();
         c.logs.checkpoint(leg.toString());
+        var sample=new LiveFlow.Timing("ABC",alert.getString("id"),"TRAIL",when,"STREAM",50,100.50);
+        c.logs.timing(sample,"BODY_WRITTEN",when+57,0);
+        c.logs.timing(sample,"CONFIRMED",when+187,0);
         JSONObject q=AndroidChecks.quote(when,100,100.05).put("last_price",100.05).put("token","PRIVATE_FIXTURE");
         c.logs.quote("ABC",q,when,"REST");
         Series s=StudySource.normalize(date,LENGTH,candles(LENGTH));
         for(String symbol:LogBook.universe(Arrays.asList(alert)))c.logs.book.put(date,symbol,now,"OK",s);
         var zip=report();
+        assertTrue(zip.get("timings.csv").contains("BODY_WRITTEN"));
+        assertTrue(zip.get("timings.csv").contains(",57,"));
+        assertTrue(zip.get("timings.csv").contains(",187,"));
         assertTrue(zip.containsKey("README.txt"));assertTrue(zip.containsKey("minutes.csv"));
         assertTrue(zip.containsKey("quotes.jsonl"));assertTrue(zip.containsKey("live_positions.jsonl"));
         assertFalse(zip.toString().contains("PRIVATE_FIXTURE"));assertFalse(zip.toString().contains("groww_order_id"));

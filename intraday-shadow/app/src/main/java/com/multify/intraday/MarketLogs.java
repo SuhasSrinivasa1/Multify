@@ -58,6 +58,16 @@ final class MarketLogs {
         long now=c.now();
         submit(()->book.insert(now,"HTTP",new JSONObject().put("operation",method).put("status",code).put("duration_ms",Math.max(0,latency))));
     }
+    void timing(LiveFlow.Timing t,String stage,long now,int code){
+        submit(()->{
+            var data=new JSONObject().put("event",t.event()).put("symbol",t.symbol()).put("action",t.operation())
+                .put("stage",stage).put("origin",t.origin()).put("source",t.source()).put("bps",t.bps());
+            if(t.trigger()>0)data.put("trigger",t.trigger());
+            if(now>=t.origin()&&t.origin()>0)data.put("elapsed_ms",now-t.origin());
+            if(code>0)data.put("http",code);
+            book.insert(now,"TIMING",data);
+        });
+    }
     void checkpoint(String serialized){
         submit(()->{
             var leg=LogBook.trade(new JSONObject(serialized));

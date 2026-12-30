@@ -1,4 +1,4 @@
-# Multify 3.1 execution and recovery
+# Multify 3.2 execution and recovery
 
 ## Entry authorization
 
@@ -13,6 +13,12 @@ The real and simulated paths are mutually exclusive. The simulation engine uses 
 GrowwOrders is the only production writer for order/create, order/modify and order/cancel. It pins the Android network, uses HTTPS bearer authentication, disallows redirects and sends fixed-length bodies. ReadOnly handles Groww login, account rights, the instrument list, margin, market quotes, order book, positions, order references and details. Android Keystore protects saved login material. Live order metadata stays in application-private storage with Android backup disabled.
 
 The preflight checks current positions, pending orders, active OCO orders, session lifetime, clear cash and MIS funds. Each entry checks the symbol again, inspects depth, spread, tick and circuit limits, computes whole shares, and checks the required margin. A ten-second signal deadline and three-second quote age apply. Entries are DAY limits at the ask or bid. A partial entry requests cancellation of the remainder. Explicit exits use a marketable limit. Exit and protective limits allow approximately 0.30% beyond the reference price, subject to tick and circuit rounding.
+
+## Latency and ordering
+
+The account worker pool runs positions, margin, order book, OCO and bid/ask reads concurrently. The broker margin calculation follows sizing. Live events invalidate account hints. Only an unexpired plan from the current account generation can reach the writer. Newer alerts, exit priority, paused sessions and account changes invalidate entry permission. A changed generation can restart read checks up to twice before submission. No write can be replayed this way.
+
+The price stream feeds an ordered per-symbol queue. Urgent checks use separate workers to read stop status and net shares together. Routine position reviews and rotating REST book requests run outside the single writer and discard superseded results. Any unresolved status requires reconciliation. Bounded rolling request windows leave headroom for protection, subject to the broker's own limits. Feed order IDs select a position for prompt review. Only broker queries establish execution.
 
 ## Confirmed fills and stops
 

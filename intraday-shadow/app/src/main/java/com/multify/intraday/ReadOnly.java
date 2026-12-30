@@ -38,7 +38,7 @@ class ReadOnly {
     volatile String profile="Not checked",ip="Not checked",data="Not checked",cost="No margin estimate",exposure="Not checked",last="Offline";
     volatile long until,checked;volatile double funds=Double.NaN;
     volatile String positions="";volatile int requests;int streak;long next,lastAuth;
-    String tradingDay="";
+    volatile String tradingDay="";
     final ConnectivityManager connectivity;
     final SharedPreferences credentials;
     private volatile Network matched;
@@ -48,7 +48,18 @@ class ReadOnly {
     volatile int openMis=-1;
     volatile double clearCash=Double.NaN;
     volatile String orders="Not checked",accountKey="";
-    private long nextQuote, nextRead;
+    final BrokerWindow quoteStarts=BrokerWindow.prices(),readStarts=BrokerWindow.reads(),writeStarts=BrokerWindow.orders();
+    boolean renewSoon(){return !currentIp()||android.os.SystemClock.elapsedRealtime()-matchedAt>=45000;}
+    void permit(BrokerWindow window,boolean priority)throws Exception{
+        long start=android.os.SystemClock.elapsedRealtime();
+        while(true){
+            if(System.currentTimeMillis()<until)throw new Fault("Cooling down");
+            long now=android.os.SystemClock.elapsedRealtime(),delay=window.take(now,priority);
+            if(delay==0)return;
+            if(now-start+delay>(priority?1700:1100))throw new Fault("Broker request budget exhausted · check Groww");
+            Thread.sleep(delay);
+        }
+    }
     ReadOnly(Context c){
         store=c.getSharedPreferences("read_only_v2",0);
         credentials=c.getSharedPreferences("local_groww_login",0);
@@ -212,6 +223,9 @@ class ReadOnly {
         return switch(code){case 401->"401 • Sign in again";case 403->"403 • Check grants and IP";case 429->"429 • Broker backoff";default->"HTTP "+code+" • No replay";};
     }
     JSONObject request(Route path,String bearer,String symbol,String body)throws Exception{
+        return request(path,bearer,symbol,body,null,epoch,false);
+    }
+    JSONObject request(Route path,String bearer,String symbol,String body,Network pinned,long version,boolean urgent)throws Exception{
         long now=System.currentTimeMillis();
         if(now<until)throw new Fault("Cooling down");
         synchronized(this){
@@ -236,7 +250,11 @@ class ReadOnly {
             String day=java.time.LocalDate.parse(args[1]).toString();
             url+=URLEncoder.encode(args[0],"UTF-8")+"&start_time="+day+"%2009:15:00&end_time="+day+"%2015:30:00&candle_interval=1minute";
         }
-        HttpsURLConnection c=connect(url);
+        HttpsURLConnection c=pinned==null?connect(url):(HttpsURLConnection)pinned.openConnection(new URL(url));
+        if(pinned!=null){
+            c.setInstanceFollowRedirects(false);c.setUseCaches(false);
+            c.setConnectTimeout(1800);c.setReadTimeout(2200);
+        }
         int httpStatus=-1;
         try{
             c.setRequestProperty("Accept","application/json");c.setRequestProperty("Authorization","Bearer "+bearer);
@@ -245,27 +263,18 @@ class ReadOnly {
                 c.setRequestProperty("x-request-id",UUID.randomUUID().toString());
                 c.setRequestProperty("x-client-id","growwapi");
             }
-            // Share a pacing gate, never the whole transport, across account reads and quote requests.
             boolean price=path==Route.QUOTE||path==Route.HISTORY;
-            while(true){
-                long wait;
-                synchronized(this){
-                    long mono=android.os.SystemClock.elapsedRealtime();
-                    wait=(price?nextQuote:nextRead)-mono;
-                    if(System.currentTimeMillis()<until)throw new Fault("Cooling down");
-                    if(wait<=0){
-                        if(price)nextQuote=mono+215;else nextRead=mono+130;
-                        requests++;break;
-                    }
-                }
-                Thread.sleep(wait);
-            }
+            permit(price?quoteStarts:readStarts,urgent);
+            if(pinned!=null&&(epoch!=version||!pinned.equals(network())||!currentIp()))
+                throw new Fault("Network or account changed");
+            synchronized(this){requests++;}
             if(body!=null){
                 c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json");
                 byte[] b=body.getBytes(StandardCharsets.UTF_8);c.setFixedLengthStreamingMode(b.length);
                 try(OutputStream out=c.getOutputStream()){out.write(b);}
             }
             int code=c.getResponseCode();httpStatus=code;
+            if(pinned!=null&&epoch!=version)throw new Fault("Session changed");
             if(code>=300||code<200){
                 if(code==401&&path!=Route.STREAM)clear();
                 if(code==429)backoff(c.getHeaderField("Retry-After"));
@@ -282,7 +291,10 @@ class ReadOnly {
             if(path==Route.QUOTE&&logs!=null)try{logs.quote(symbol,payload,System.currentTimeMillis(),"REST");}
                 catch(RuntimeException ignored){}
             return payload;
-        }catch(IOException ex){if(path!=Route.STREAM)backoff(null);throw new Fault("Transport interrupted");}
+        }catch(IOException ex){
+            if(path!=Route.STREAM&&pinned==null)backoff(null);
+            throw new Fault("Transport interrupted");
+        }
         finally{
             c.disconnect();
             if(logs!=null&&(httpStatus!=200||path!=Route.QUOTE))try{
@@ -412,9 +424,13 @@ class ReadOnly {
         cost=String.format(Locale.ROOT,"%s • %s • %,d shares at ₹%.2f\nValue ₹%,.2f   Required ₹%,.2f\nImplied %.2f×   Stop risk ₹%,.2f before gaps and fees\nEstimate only • no reservation",sym,sell?"SHORT":"LONG",qty,price,price*qty,req,price*qty/req,price*qty*hard);
     }
     double required(String t,String sym,double price,long qty,boolean sell)throws Exception{
+        return required(t,sym,price,qty,sell,null,epoch);
+    }
+    double required(String t,String sym,double price,long qty,boolean sell,Network pinned,long version)throws Exception{
         JSONObject order=new JSONObject().put("trading_symbol",sym).put("quantity",qty).put("price",price)
             .put("transaction_type",sell?"SELL":"BUY").put("order_type","LIMIT").put("product","MIS").put("exchange","NSE");
-        double req=request(Route.COST,t,null,new JSONArray().put(order).toString()).getDouble("total_requirement");
+        String body=new JSONArray().put(order).toString();
+        double req=(pinned==null?request(Route.COST,t,null,body):request(Route.COST,t,null,body,pinned,version,false)).getDouble("total_requirement");
         if(!Double.isFinite(req)||req<=0)throw new Fault("Unknown requirement");return req;
     }
 }

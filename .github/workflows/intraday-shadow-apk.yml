@@ -51,6 +51,10 @@ jobs:
           import glob, xml.etree.ElementTree as ET
           suites=[ET.parse(p).getroot() for p in glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml")]
           assert suites and all(not int(x.attrib[k]) for x in suites for k in ("failures","errors","skipped"))
+          for suite in suites:
+              for line in (suite.findtext("system-out") or "").splitlines():
+                  if line.startswith("Synthetic streaming stop cycle microseconds ") and line.split()[-1].isdigit():
+                      print(line)
           print("Android JVM tests passed",sum(int(x.attrib["tests"]) for x in suites))
           PY
       - name: Verify APK identity and signature
@@ -60,17 +64,17 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK" | tee signer.txt
           grep -F 'Verified using v2 scheme (APK Signature Scheme v2): true' signer.txt
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" > apk-badging.txt
-          grep -F "package: name='com.multify.intraday.logs31' versionCode='9' versionName='3.1.0'" apk-badging.txt
+          grep -F "package: name='com.multify.intraday.fast32' versionCode='10' versionName='3.2.0'" apk-badging.txt
           grep -E "^(sdkVersion|targetSdkVersion)" apk-badging.txt
-          cp "$APK" Multify-Intraday-3.1.0.apk
-          sha256sum Multify-Intraday-3.1.0.apk | tee SHA256SUMS
+          cp "$APK" Multify-Intraday-3.2.0.apk
+          sha256sum Multify-Intraday-3.2.0.apk | tee SHA256SUMS
           sha256sum -c SHA256SUMS
           if grep -q "^application-debuggable" apk-badging.txt; then exit 1; fi
       - uses: actions/upload-artifact@v4
         with:
-          name: Multify-Intraday-3.1.0
+          name: Multify-Intraday-3.2.0
           path: |
-            intraday-shadow/Multify-Intraday-3.1.0.apk
+            intraday-shadow/Multify-Intraday-3.2.0.apk
             intraday-shadow/SHA256SUMS
             intraday-shadow/signer.txt
             intraday-shadow/apk-badging.txt

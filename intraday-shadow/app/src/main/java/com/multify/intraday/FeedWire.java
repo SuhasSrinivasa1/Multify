@@ -40,7 +40,7 @@ final class FeedWire {
         try{
             byte[] sig=new Ed25519Sign(secret).sign(nonce.getBytes(UTF_8));
             var data=new JSONObject().put("verbose",false).put("pedantic",false).put("tls_required",true)
-                .put("lang","java").put("version","2.4.0").put("protocol",1).put("echo",false)
+                .put("lang","java").put("version","3.2.0").put("protocol",1).put("echo",false)
                 .put("jwt",jwt).put("sig",Base64.getUrlEncoder().withoutPadding().encodeToString(sig));
             return "CONNECT "+data+"\r\n";
         }finally{Arrays.fill(secret,(byte)0);}
@@ -118,9 +118,12 @@ final class FeedWire {
         return new Depth(stamp,bid,ask);
     }
     // An equity update only invalidates the account snapshot. Never infer a fill or ownership from the push.
-    static boolean order(byte[] bytes)throws IOException{
-        byte[] data=field(bytes,2);if(data==null)return false;
+    static boolean order(byte[] bytes)throws IOException{return !orderId(bytes).isEmpty();}
+    static String orderId(byte[] bytes)throws IOException{
+        byte[] data=field(bytes,2);if(data==null)return "";
         byte[] id=field(data,7);
-        return id!=null&&id.length>0&&id.length<128;
+        if(id==null||id.length==0||id.length>=128)return "";
+        String value=new String(id,UTF_8);
+        return value.matches("[A-Za-z0-9_-]+")?value:"";
     }
 }

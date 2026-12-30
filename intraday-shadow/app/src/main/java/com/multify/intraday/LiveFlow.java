@@ -11,9 +11,19 @@ import java.math.RoundingMode;
 /** Single-writer, write-ahead order ledger. Only broker facts can advance fill/flat/coverage state. */
 final class LiveFlow {
     static final class NotSent extends IOException {}
+    record Inspection(JSONObject row,long net,long started){}
+    record Timing(String symbol,String event,String operation,long origin,String source,int bps,double trigger){}
+    record Draft(double reference,long units,long deadline,double cap,Price book){}
     interface Port {
         String owner();long now();
         default void checkpoint(String data){}
+        default void verified(Timing timing){}
+        default Inspection inspect(String reference,String id,String symbol)throws Exception{
+            return new Inspection(detail(reference,id),net(symbol),now());
+        }
+        default JSONObject tracked(String op,JSONObject body,long deadline,Timing timing)throws Exception{
+            return post(op,body,deadline);
+        }
         long net(String symbol)throws Exception;
         JSONObject detail(String reference,String id)throws Exception;
         JSONObject post(String operation,JSONObject body,long entryDeadline)throws Exception;
@@ -21,6 +31,21 @@ final class LiveFlow {
     }
     interface Market extends Port {
         boolean same();
+        default boolean concurrent(){return false;}
+        default void warm(){}
+        default Price poll(String symbol)throws Exception{return quote(symbol);}
+        default Inspection review(String ref,String id,String symbol)throws Exception{return inspect(ref,id,symbol);}
+        default long version(){return 0;}
+        default void invalidate(){}
+        default Draft draft(String symbol,double cap,long deadline)throws Exception{
+            Price q=quote(symbol);
+            need(q.usable(now()),"Short needs a fresh bid");
+            return new Draft(q.bid(),Math.min(q.bids(),(long)(cap/q.bid())),Math.min(deadline,q.stamp()+3000),cap,q);
+        }
+        default Plan reversal(String symbol,double cap,Draft preview,long deadline)throws Exception{
+            if(preview==null||preview.deadline()<now())preview=draft(symbol,cap,deadline);
+            return plan(symbol,true,cap,preview.reference(),preview.reference(),deadline);
+        }
         Plan plan(String symbol,boolean sell,double cap,double low,double high,long deadline)throws Exception;
     }
     interface Margin {double required(double price,long units)throws Exception;}
@@ -37,6 +62,12 @@ final class LiveFlow {
     static void need(boolean ok,String message)throws ReadOnly.Fault{
         if(!ok)throw new ReadOnly.Fault(message);
     }
+    static long size(double cap,double price,long depth,long freeze){
+        long qty=BigDecimal.valueOf(cap).divide(BigDecimal.valueOf(price),0,RoundingMode.DOWN).longValue();
+        qty=Math.min(qty,depth);
+        if(freeze>0)qty=Math.min(qty,freeze);
+        return qty;
+    }
     static Plan plan(String symbol,boolean sell,double cap,double low,double high,long deadline,double tick,long freeze,
                      Price q,double cash,double available,Margin margin,LongSupplier clock)throws Exception{
         long t=clock.getAsLong();
@@ -49,9 +80,7 @@ final class LiveFlow {
         double hard=new StepStop(price,!sell,tick,.02).stop();
         need(hard>q.lower&&hard<q.upper&&Math.abs(hard-price)>=tick*.99,"Stop outside price limits");
         // Notional ceiling, independent of how much intraday leverage the broker offers.
-        long qty=BigDecimal.valueOf(Math.min(cap,Math.min(cash,available))).divide(BigDecimal.valueOf(price),0,RoundingMode.DOWN).longValue();
-        qty=Math.min(qty,sell?q.bids:q.offers);
-        if(freeze>0)qty=Math.min(qty,freeze);
+        long qty=size(Math.min(cap,Math.min(cash,available)),price,sell?q.bids:q.offers,freeze);
         need(qty>0&&qty<=Integer.MAX_VALUE,"No affordable shares");
         double required=margin.required(price,qty);
         need(Double.isFinite(required)&&required>0&&required<=Math.min(cap,Math.min(cash,available)),"Insufficient broker margin");
@@ -64,6 +93,30 @@ final class LiveFlow {
     final String key,symbol,ref,day;
     final int sign;
     final double tick;
+    long revision;
+    interface Drain {void refresh(LiveFlow f)throws Exception;}
+    Drain drain;
+    java.util.concurrent.CompletableFuture<Draft> preview;
+    private Price exitPrice(Price price){
+        if(price!=null&&price.usable(port.now())&&price.stamp()>=data.optLong("quoteStamp"))return price;
+        if(preview==null||preview.isCompletedExceptionally())return null;
+        Draft p=preview.getNow(null);
+        return p!=null&&p.deadline()>=port.now()&&p.book().usable(port.now())&&
+              p.book().stamp()>=data.optLong("quoteStamp")?p.book():null;
+    }
+    Timing timing(String action){
+        boolean trail=action.equals("TRAIL"),entry=action.equals("BUY")||action.equals("SHORT");
+        boolean closing=action.equals("EXIT")||action.equals("CANCEL_STOP");
+        long start=data.optLong("start");
+        long when=trail?data.optLong("stepAt",start):entry?data.optLong("receivedAt",start):
+            closing?data.optLong("sellAt",data.optLong("exitAt",start)):data.optLong("fillAt",start);
+        String source=trail?data.optString("stepSource","PRICE"):entry?"ALERT":closing?data.optString("why","EXIT"):"FILL";
+        return new Timing(symbol,closing?data.optString("sellEvent",data.optString("event")):data.optString("event"),
+            action,when,source,trail?data.optInt("locked"):0,data.optDouble("desired",0));
+    }
+    void confirmed(Timing timing){
+        if(timing!=null)try{port.verified(timing);}catch(RuntimeException ignored){}
+    }
     private LiveFlow(Port port,SharedPreferences store,JSONObject data)throws Exception{
         this.port=port;this.store=store;this.data=data;
         symbol=data.getString("symbol");ref=data.getString("ref");day=data.getString("day");key="leg."+ref;
@@ -90,7 +143,7 @@ final class LiveFlow {
         return f;
     }
     void save()throws Exception{
-        data.put("updated",port.now());
+        revision++;data.put("updated",port.now());
         String encoded=data.toString();
         if(!store.edit().putString(key,encoded).commit())throw new IOException("Journal write");
         try{port.checkpoint(encoded);}catch(RuntimeException ignored){}
@@ -122,7 +175,8 @@ final class LiveFlow {
         data.put("sent"+leg,port.now()).put("qty"+leg,quantity).put("price"+leg,price);
         if(leg.equals("S"))data.put("target",trigger);
         phase(leg.equals("E")?"Entry awaiting Groww":leg.equals("S")?"Verifying broker stop":"Exit awaiting Groww");
-        JSONObject reply=port.post("create",body,deadline);
+        String action=leg.equals("E")?(sign>0?"BUY":"SHORT"):leg.equals("S")?"INITIAL_STOP":"EXIT";
+        JSONObject reply=port.tracked("create",body,deadline,timing(action));
         if(!reply.isNull("groww_order_id")){data.put("id"+leg,id(reply));save();}
     }
     record Order(String id,String status,long qty,long filled,long remaining,double average,double trigger,double price){
@@ -133,7 +187,10 @@ final class LiveFlow {
     Order lookup(String leg)throws Exception{
         need(data.has("sent"+leg),"No matching order intent");
         String old=data.optString("id"+leg);
-        JSONObject x=port.detail(ref+leg,old);
+        return validate(leg,port.detail(ref+leg,old));
+    }
+    Order validate(String leg,JSONObject x)throws Exception{
+        String old=data.optString("id"+leg);
         String id=id(x);
         need((old.isEmpty()||id.equals(old))&&(ref+leg).equals(x.getString("order_reference_id"))&&
             symbol.equals(x.getString("trading_symbol"))&&"NSE".equals(x.getString("exchange"))&&
@@ -159,7 +216,8 @@ final class LiveFlow {
     void cancel(String leg,Order o)throws Exception{
         if(data.has("cancel"+leg)||o.terminal())return;
         own();data.put("cancel"+leg,port.now());save();
-        var reply=port.post("cancel",new JSONObject().put("groww_order_id",o.id).put("segment","CASH"),0);
+        var reply=port.tracked("cancel",new JSONObject().put("groww_order_id",o.id).put("segment","CASH"),0,
+            timing(leg.equals("S")?"CANCEL_STOP":"CANCEL_ENTRY"));
         need(o.id.equals(id(reply)),"Cancellation acknowledgement unclear");
     }
     void enter()throws Exception{
@@ -180,6 +238,7 @@ final class LiveFlow {
         double gross=sign*(data.optDouble("avgS",0)*data.optLong("fillS")+data.optDouble("avgX",0)*data.optLong("fillX")
                 -data.optDouble("average",0)*data.optLong("filled"));
         data.put("gross",gross);phase(why);
+        if(data.optLong("filled")>0)confirmed(timing("EXIT"));
     }
     private void entryState()throws Exception{
         if(data.optBoolean("entryFinal"))return;
@@ -190,6 +249,7 @@ final class LiveFlow {
             double prev=data.optDouble("desired",first.stop());
             data.put("desired",sign>0?Math.max(first.stop(),prev):Math.min(first.stop(),prev));
             data.put("covered",0);phase("Protecting confirmed fill");
+            confirmed(timing(sign>0?"BUY":"SHORT"));
         }
         if(e.terminal()){
             data.put("entryFinal",true);save();
@@ -211,19 +271,31 @@ final class LiveFlow {
     void checkNet(long units)throws Exception{
         need(units>=0&&port.net(symbol)==sign*units,"Position differs from recorded fills. Review Groww.");
     }
+    void checkPair(Inspection pair,long units)throws Exception{
+        if(pair==null||port.now()-pair.started()>800||port.now()<pair.started()){checkNet(units);return;}
+        need(units>=0&&pair.net()==sign*units,"Position differs from recorded fills. Review Groww.");
+    }
     void amend(Order s,double trigger,double limit)throws Exception{
         own();
         need(!data.has("amend")&&s.pendingStop()&&s.qty<=remaining()&&
               sign*(trigger-s.trigger)>=-1e-7,"Stop reconciliation needed");
         JSONObject body=new JSONObject().put("groww_order_id",s.id).put("segment","CASH").put("order_type","SL")
             .put("trigger_price",trigger).put("price",limit).put("quantity",remaining());
-        data.put("amend",body).put("amendAt",port.now());phase("Verifying stop change");
-        var reply=port.post("modify",body,0);
+        Timing m=timing(data.optInt("locked")>0?"TRAIL":"RESIZE");
+        data.put("amend",body).put("amendAt",port.now()).put("amendOrigin",m.origin)
+            .put("amendSource",m.source).put("amendStep",m.bps);phase("Verifying stop change");
+        var reply=port.tracked("modify",body,0,m);
         need(s.id.equals(id(reply)),"Stop change acknowledgement unclear");
     }
 
+    Timing applied(double trigger){
+        int bps=data.optInt("amendStep");
+        return new Timing(symbol,data.optString("event"),bps>0?"TRAIL":"RESIZE",
+            data.optLong("amendOrigin",port.now()),data.optString("amendSource","PRICE"),bps,trigger);
+    }
     /** Each price is the executable side. Never loosen a confirmed stop after a late fill. */
-    boolean mark(Price q)throws Exception{
+    boolean mark(Price q)throws Exception{return mark(q,port.now(),"PRICE");}
+    boolean mark(Price q,long arrived,String source)throws Exception{
         if(flat()||remaining()<=0||data.optBoolean("exit")||q==null||!q.usable(port.now())||
            q.stamp<data.optLong("quoteStamp"))return false;
         double price=sign>0?q.bid:q.ask,avg=data.getDouble("average"),desired=data.getDouble("desired");
@@ -236,12 +308,15 @@ final class LiveFlow {
         StepStop ladder=new StepStop(avg,sign>0,tick,.02);
         ladder.update(price);
         if(ladder.armed()&&sign*(ladder.stop()-desired)>tick*1e-6){
-            data.put("desired",tickPrice(ladder.stop(),sign>0)).put("locked",ladder.lockedBps());
+            if(!data.has("firstTrailAt"))data.put("firstTrailAt",arrived);
+            data.put("desired",tickPrice(ladder.stop(),sign>0)).put("locked",ladder.lockedBps())
+                .put("stepAt",arrived).put("stepSource",source);
             save();return true;
         }
         return false;
     }
-    void reconcile(Price q)throws Exception{
+    void reconcile(Price q)throws Exception{reconcile(q,null);}
+    void reconcile(Price q,Inspection pair)throws Exception{
         if(flat())return;
         if(!data.has("sentE")){data.put("flat",true);phase("Interrupted before order dispatch");return;}
         own();
@@ -249,7 +324,11 @@ final class LiveFlow {
         entryState();if(flat()||data.optLong("filled")==0)return;
         long filled=data.getLong("filled");
         boolean entryDone=data.optBoolean("entryFinal");
-        Order s=data.has("sentS")?lookup("S"):null;
+        if(data.has("sentS")&&pair==null&&!data.has("sentX")&&entryDone&&
+              "TRIGGER_PENDING".equals(data.optString("stateS"))){
+            pair=port.inspect(ref+"S",data.optString("idS"),symbol);
+        }
+        Order s=!data.has("sentS")?null:pair==null?lookup("S"):validate("S",pair.row());
         if(s!=null){
             data.put("closed",s.filled+data.optLong("fillX"));
             if(!s.pendingStop()){
@@ -283,41 +362,55 @@ final class LiveFlow {
                 data.put("risk",true);requestExit("No valid stop inside circuit");
             }else{
                 send("S",remaining(),limit,trigger,0);
-                s=lookup("S");
+                pair=port.inspect(ref+"S",data.optString("idS"),symbol);
+                s=validate("S",pair.row());
                 if(!s.pendingStop()){
                     if(s.rejected()){data.put("risk",true);requestExit("Stop rejected");}
                     else{phase("Waiting for Groww stop confirmation");return;}
                 }
             }
         }
+        boolean cancelPendingChange=false;
         if(s!=null&&s.pendingStop()){
+            Timing verifiedChange=null;
             if(data.has("amend")){
                 JSONObject x=data.getJSONObject("amend");
                 if(s.qty!=x.getLong("quantity")||Math.abs(s.trigger-x.getDouble("trigger_price"))>1e-6||
                     Math.abs(s.price-x.getDouble("price"))>1e-6){
-                    need(port.now()-data.getLong("amendAt")<3500,"Stop change unresolved · check Groww");
-                    return;
+                    // An unacknowledged modify can still leave the original stop working.
+                    // Never repeat the modify. Only an independently matched old stop can be cancelled.
+                    if(!data.optBoolean("exit")){
+                        need(port.now()-data.getLong("amendAt")<3500,"Stop change unresolved · check Groww");
+                        return;
+                    }
+                    cancelPendingChange=true;
+                }else{
+                    verifiedChange=applied(s.trigger);
+                    data.put("target",s.trigger).put("priceS",s.price).put("qtyS",s.qty);data.remove("amend");save();
                 }
-                data.put("target",s.trigger).put("priceS",s.price).put("qtyS",s.qty);data.remove("amend");save();
             }
             need(s.qty==data.getLong("qtyS")&&Math.abs(s.trigger-data.getDouble("target"))<1e-6&&
                  Math.abs(s.price-data.getDouble("priceS"))<1e-6&&s.qty<=remaining(),"Stop changed outside the app");
-            checkNet(remaining());
+            checkPair(pair,remaining());
             if(data.optLong("covered")!=s.qty||Math.abs(data.optDouble("confirmed",0)-s.trigger)>1e-6){
                 data.put("covered",s.qty).put("confirmed",s.trigger).put("verifiedAt",port.now());
                 phase("Groww stop confirmed");
+                confirmed(verifiedChange==null?timing("INITIAL_STOP"):verifiedChange);
             }
         }
         if(q!=null)mark(q);
+        if(drain!=null&&!data.optBoolean("exit"))drain.refresh(this);
         if(data.optBoolean("exit")&&entryDone){
             if(s!=null&&!s.terminal()&&!s.pendingStop()&&!s.status.equals("OPEN")&&s.filled==0){
                 phase("Waiting for stop status");return;
             }
-            if(s!=null&&data.has("amend")&&!s.terminal()){phase("Waiting for amendment status");return;}
-            Price executable=q!=null&&q.usable(port.now())?q:port.quote(symbol);
+            if(s!=null&&data.has("amend")&&!s.terminal()&&!cancelPendingChange){phase("Waiting for amendment status");return;}
+            Price executable=exitPrice(q);
+            if(executable==null)executable=port.quote(symbol);
             need(executable.usable(port.now()),"No fresh exit quote. Review Groww.");
             if(s!=null&&!s.terminal()){
-                checkNet(remaining());
+                if(s.pendingStop()&&pair!=null&&port.now()-pair.started()<=350)checkPair(pair,remaining());
+                else checkNet(remaining());
                 cancel("S",s);s=lookup("S");
                 data.put("closed",s.filled);save();
                 if(!s.terminal()){phase("Waiting for stop cancellation");return;}
@@ -350,13 +443,15 @@ final class LiveFlow {
             }
             if(s.qty==remaining()&&sign*(data.optDouble("last",wanted)-wanted)<-tick*1e-6)return;
             amend(s,wanted,protectiveLimit(wanted));
-            var changed=lookup("S");
+            Inspection proof=port.inspect(ref+"S",s.id,symbol);
+            var changed=validate("S",proof.row);
             if(changed.pendingStop()&&changed.qty==remaining()&&Math.abs(changed.trigger-wanted)<1e-6&&
                 Math.abs(changed.price-protectiveLimit(wanted))<1e-6){
-                checkNet(remaining());data.remove("amend");
+                checkPair(proof,remaining());data.remove("amend");
                 data.put("confirmed",wanted).put("covered",changed.qty).put("verifiedAt",port.now())
                     .put("target",wanted).put("priceS",changed.price).put("qtyS",changed.qty);
                 phase("Groww stop confirmed");
+                confirmed(applied(wanted));
             }
         }
     }
