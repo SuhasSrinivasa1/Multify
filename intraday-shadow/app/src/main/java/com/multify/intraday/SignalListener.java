@@ -12,6 +12,7 @@ public final class SignalListener extends NotificationListenerService {
     @Override public void onListenerConnected(){
         super.onListenerConnected();connected=true;
         Collector.get(this).resume();Collector.get(this).logs.status("LISTENER","CONNECTED");
+        Collector.get(this).daily.opened();
         try{StatusBarNotification[] all=getActiveNotifications();if(all!=null)for(var n:all)capture(n,false);}
         catch(Exception ignored){Journal.get(this).note("","Active notification recovery unavailable");}
     }

@@ -342,6 +342,14 @@ class ReadOnly {
             }
             verify();
             if(!address.isEmpty()&&!sameNetwork())throw new Fault("Network changed • check again");
+            if(saved()&&(useSaved||!changed)&&!accountKey.isEmpty()){
+                String expected=credentials.getString("verifiedAccount","");
+                if(!expected.isEmpty()&&!expected.equals(accountKey)){
+                    clear();throw new Fault("Account changed · review Groww setup");
+                }
+                if(expected.isEmpty()&&!credentials.edit().putString("verifiedAccount",accountKey).commit())
+                    throw new Fault("Cannot verify saved account");
+            }
             if(changed&&!useSaved){
                 if(pair&&save)saveLogin(input,second,address);
                 else if(!saved())saveDailyIp(address);
@@ -410,6 +418,7 @@ class ReadOnly {
         double b=q.getDouble("bid_price"),a=q.getDouble("offer_price");
         String why=Rules.reject(q.getLong("last_trade_time"),System.currentTimeMillis(),0,b,a,q.getLong("bid_quantity"),q.getLong("offer_quantity"));
         if(!why.isEmpty())throw new Fault(why);
+        if(sell)ShortRule.from(q).require();
         double price=sell?b:a,cap=Math.min(budget,funds);int lot=i.lot;
         if(cap<=0)throw new Fault("Insufficient funds");
         long probe=Math.max(1,(long)(cap/price/lot))*lot;

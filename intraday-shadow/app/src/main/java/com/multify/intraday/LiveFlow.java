@@ -49,13 +49,16 @@ final class LiveFlow {
         Plan plan(String symbol,boolean sell,double cap,double low,double high,long deadline)throws Exception;
     }
     interface Margin {double required(double price,long units)throws Exception;}
-    record Price(double bid,double ask,long stamp,long bids,long offers,double lower,double upper){
+    record Price(double bid,double ask,long stamp,long bids,long offers,double lower,double upper,ShortRule move){
+        Price(double bid,double ask,long stamp,long bids,long offers,double lower,double upper){
+            this(bid,ask,stamp,bids,offers,lower,upper,ShortRule.UNKNOWN);
+        }
         boolean usable(long t){
             return Double.isFinite(bid+ask)&&bid>0&&ask>=bid&&stamp>0&&stamp<=t&&t-stamp<=3000&&bids>0&&offers>0;
         }
     }
     record Plan(String symbol,boolean shortSide,long qty,double price,double tick,double lower,
-                double upper,double cap,double margin,long deadline){}
+                double upper,double cap,double margin,long deadline,ShortRule move){}
     static boolean inSession(long t){
         String s=Rules.session(t);return s.equals("Study window")||s.equals("Exits only")||s.equals("Close studies");
     }
@@ -74,6 +77,7 @@ final class LiveFlow {
         need(SignalParser.valid(symbol)&&Rules.start(t)&&t<=deadline&&q.usable(t),"No fresh executable quote");
         need(Double.isFinite(cap+tick+q.lower+q.upper+cash+available+low+high)&&tick>0&&cap>0&&cap<=1e12&&
             available>0&&cash>0&&q.lower>0&&q.upper>q.lower&&q.bid>q.lower&&q.ask<q.upper&&freeze>=0,"Check cash, tick or price band");
+        if(sell)q.move.require();
         double price=sell?q.bid:q.ask;
         need((q.ask-q.bid)/q.bid<=.003&&price>=low*.995&&price<=high*1.005&&low>0&&high>=low,"Price moved outside the alert range");
         need(Math.abs(price/tick-Math.rint(price/tick))<.00001,"Unexpected price increment");
@@ -85,7 +89,7 @@ final class LiveFlow {
         double required=margin.required(price,qty);
         need(Double.isFinite(required)&&required>0&&required<=Math.min(cap,Math.min(cash,available)),"Insufficient broker margin");
         t=clock.getAsLong();need(q.usable(t)&&t<=deadline&&Rules.start(t),"Quote or alert expired during margin check");
-        return new Plan(symbol,sell,qty,price,tick,q.lower,q.upper,cap,required,Math.min(deadline,q.stamp+3000));
+        return new Plan(symbol,sell,qty,price,tick,q.lower,q.upper,cap,required,Math.min(deadline,q.stamp+3000),q.move);
     }
     final Port port;
     final SharedPreferences store;
@@ -131,12 +135,15 @@ final class LiveFlow {
     static LiveFlow prepare(Port port,SharedPreferences store,Plan p,String event)throws Exception{
         need(Rules.start(port.now())&&port.now()<=p.deadline&&p.qty>0&&p.price>0&&p.cap>0&&p.margin>0&&
              p.price*p.qty<=p.cap+.00001&&p.margin<=p.cap,"Entry expired or exceeds allocation");
+        if(p.shortSide)p.move.require();
         String ref="M"+UUID.randomUUID().toString().replace("-","").substring(0,16);
         JSONObject row=new JSONObject().put("symbol",p.symbol).put("short",p.shortSide).put("tick",p.tick)
             .put("day",Rules.day(port.now())).put("owner",port.owner()).put("ref",ref).put("quantity",p.qty)
             .put("event",event).put("start",port.now()).put("lower",p.lower).put("upper",p.upper)
             .put("cap",p.cap).put("margin",p.margin).put("limit",p.price).put("deadline",p.deadline)
             .put("phase","Prepared");
+        if(p.move.known())row.put("entryDayPct",p.move.percent());
+        if(p.shortSide)row.put("shortChecked",p.move.allowed());
         var f=new LiveFlow(port,store,row);
         need(!store.contains(f.key)&&!store.contains("used."+event),"Repeat entry blocked");
         if(!store.edit().putString(f.key,row.toString()).putString("used."+event,ref).commit())throw new IOException();
@@ -222,6 +229,8 @@ final class LiveFlow {
     }
     void enter()throws Exception{
         need(!data.has("sentE"),"Entry already submitted");
+        if(sign<0)need(data.optBoolean("shortChecked")&&data.optDouble("entryDayPct",Double.NaN)<=3,
+            "Missing short entry check");
         try{
             send("E",data.getLong("quantity"),data.getDouble("limit"),0,data.getLong("deadline"));
         }catch(NotSent ex){data.put("flat",true);phase("Entry disarmed before dispatch");return;}

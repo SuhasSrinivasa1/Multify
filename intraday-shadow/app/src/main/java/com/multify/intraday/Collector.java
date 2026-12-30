@@ -17,7 +17,8 @@ final class Collector {
     final Map<String,String> newest=new ConcurrentHashMap<>();
     final QuoteQueue queue=new QuoteQueue();
     private ScheduledFuture<?> timer;
-    final LiveDesk real;final MarketLogs logs;
+    final LiveDesk real;final MarketLogs logs;final DailySession daily;
+    volatile boolean signingOut;
     final Notices notice;final GrowwFeed feed;final BrokerMonitor broker;
     final ExecutorService reads=Executors.newSingleThreadExecutor();
     final Map<String,Long> streamed=new HashMap<>(),applied=new HashMap<>();
@@ -47,6 +48,7 @@ final class Collector {
         clock=time;notice=new Notices(c);broker=new BrokerMonitor(this);
         db=Journal.get(c);api=reads;history=new History(this);desk=new BrokerDesk(this);feed=new GrowwFeed(this);real=new LiveDesk(this,c);lane.setRemoveOnCancelPolicy(true);
         logs=new MarketLogs(c,this);api.logs=logs;notice.logs=logs;
+        daily=new DailySession(this,c);
     }
     boolean enabled(){return db.prefs.getBoolean("sample",false)&&api.valid();}
     boolean allow(){return !db.prefs.getBoolean("pause",false);}
@@ -276,7 +278,7 @@ final class Collector {
                     long t=now();
                     if(watch.get(s)!=e||api.epoch!=epoch||!enabled()||!session(s,e,t))return;
                     if(in==null){finish(e,t,"Symbol absent from today's NSE EQ list");drop(s);return;}
-                    if(streamed.getOrDefault(s,0L)>=start){fast=true;return;}
+                    if(streamed.getOrDefault(s,0L)>=start&&!pending(e)){fast=true;return;}
                     lastSample=t;lastReadMs=t-start;
                     fast=process(s,e,in,q,start,t);
                     if(!db.engine(true).open(s)&&!pending(e))drop(s);
@@ -310,7 +312,7 @@ final class Collector {
         return "";
     }
     private static boolean transientBlock(String reason){
-        return "Wide spread".equals(reason)||"Insufficient depth".equals(reason);
+        return "Wide spread".equals(reason)||"Insufficient depth".equals(reason)||ShortRule.WAIT.equals(reason);
     }
     /** Deterministic path for a new book, streamed depth or an HTTP snapshot. */
     boolean process(String s,JSONObject signal,ReadOnly.Instrument in,JSONObject q,long start,long receipt)throws Exception{
@@ -345,6 +347,8 @@ final class Collector {
                 finish(signal,receipt,"Price window expired");done=true;retry=false;
             }
             if(reason.isEmpty()){
+                ShortRule move=!done&&(book||direct||choice.on(Actions.COUNTER))?ShortRule.from(q):ShortRule.UNKNOWN;
+                String veto=!move.known()&&q.optBoolean("stream")?ShortRule.WAIT:move.reason();
                 previous.put(s,trade);
                 if(active&&window.equals("Close studies")){
                     if(!done)finish(signal,receipt,"Session closing");
@@ -358,6 +362,8 @@ final class Collector {
                         String block=!latest?"Superseded alert":!allowed||signal.optBoolean("paused")||!afterStart(signal)?
                             "Paused, cutoff or MIS unavailable":wide?"Wide spread":shortBlock(engine,s,b,cash,buy);
                         if(!choice.on(Actions.POST))block="Short switch off";
+                        else if(!engine.direct(s)&&!engine.hasSide(s,ShadowEngine.Side.SHORT)&&!veto.isEmpty()&&
+                                (block.isEmpty()||transientBlock(block)))block=veto;
                         if(!block.isEmpty())permit=false;
                         if(retry){
                             parent=old.optString("parent");
@@ -375,9 +381,14 @@ final class Collector {
                 }else if(!book&&!done&&(direct||kind.equals("RELEASE"))){
                     if(!latest)reason="Superseded alert";
                     else if(open||active&&!engine.booked(s))reason="Call already active";
+                    else if((direct||choice.on(Actions.COUNTER)&&!choice.on(Actions.BUY))&&!veto.isEmpty())reason=veto;
                     else if(!permit)reason=wide&&allowed?"Wide spread":"Paused, cutoff or MIS unavailable";
-                    else reason=choice.entryBlock(direct,cash,signal.optDouble("low"),signal.optDouble("high"),b,a,buy,sell);
-                    if(reason.isEmpty())op=direct?"SHORT":"BUY";
+                    else reason=choice.entryBlock(direct,cash,signal.optDouble("low"),signal.optDouble("high"),b,a,buy,sell,
+                        !direct&&choice.both()&&!veto.isEmpty());
+                    if(reason.isEmpty()){
+                        op=direct?"SHORT":"BUY";
+                        if(!direct&&choice.both()&&!veto.isEmpty())reason=move.reason();
+                    }
                     else if(transientBlock(reason)&&choice.eligible(direct)&&allowed&&!signal.optBoolean("paused")&&afterStart(signal)){
                         if(!delays.containsKey(link)){
                             deadline=Math.min(ttl,receipt+RETRY);
@@ -392,7 +403,8 @@ final class Collector {
                     String event=alert?(op.equals("POST")?"post-":"event-")+link:UUID.randomUUID().toString();
                     // Distinct events may arrive in the same clock millisecond. Preserve arrival order.
                     long at=Math.max(receipt,applied.getOrDefault(s,0L)+1);
-                    if(!db.step(true,op,s,event,at,b,a,in.tick(),alert?permit:allowed&&!wide,
+                    if(!db.step(true,op,s,event,at,b,a,in.tick(),alert?permit:allowed&&!wide&&
+                            (!current.on(Actions.EXTRA)||ShortRule.from(q).allowed()),
                             alert?choice:current,reason,deadline,parent)){
                         reason="Duplicate or missing campaign";
                         if(alert)finish(signal,receipt,reason);
@@ -419,13 +431,14 @@ final class Collector {
             return db.fast()&&(engine.open(s)||pending(signal)&&fresh);
         }
     }
-    void stop(){
+    synchronized void stop(){
+        signingOut=true;
         generation++;desk.cancel("Signed out");history.running=false;db.prefs.edit().putBoolean("sample",false).commit();
         feed.sync(false,Collections.emptyMap());broker.status="";
         lane.execute(()->{
             for(var row:watch.values())finish(row,now(),"Signed out");
             watch.clear();queue.clear();delays.clear();streamed.clear();watching=0;previous.clear();newest.clear();
-            api.forget();reschedule();db.revision++;
+            api.forget();daily.remove();signingOut=false;reschedule();db.revision++;
         });
     }
 }

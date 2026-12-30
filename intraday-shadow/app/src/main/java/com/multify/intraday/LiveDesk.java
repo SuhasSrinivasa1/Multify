@@ -311,6 +311,7 @@ final class LiveDesk {
             start(new Entry(s,direct,allocation,event.getDouble("low"),event.getDouble("high"),deadline,id,false,
                 key,event.getLong("at"),null,f),0);
         }catch(Exception ex){
+            if(ex instanceof ShortRule.Held held){blocked(id,s,held);return;}
             result(id,s,display(ex));warning(s+" · "+display(ex));
             if(exposed())dirty.set(true);
         }
@@ -333,6 +334,7 @@ final class LiveDesk {
         var b=broker;long version=b.version();
         Callable<LiveFlow.Plan> check=()->e.reversal?b.reversal(e.sym,e.cap,e.preview,e.deadline):
             b.plan(e.sym,e.sell,e.cap,e.lo,e.hi,e.deadline);
+        if(e.reversal&&e.preview!=null&&e.preview.book().move().over())e.preview.book().move().require();
         if(!b.concurrent()){commit(e,b,version,check.call());return;}
         BrokerReads.submit(BrokerReads.PLAN,check).whenComplete((plan,error)->lane.execute(()->{
             try{
@@ -340,19 +342,34 @@ final class LiveDesk {
                 if(wake.get()||dirty.get())runCycle();
                 need(broker==b&&b.same(),"Login changed before dispatch");
                 guard(e);
+                if(error instanceof ShortRule.Held held)throw held;
                 if(version!=b.version()&&attempt<2){start(e,attempt+1);return;}
                 if(error instanceof Exception ex)throw ex;
                 need(error==null&&plan!=null,"Broker verification unavailable");
                 commit(e,b,version,plan);
             }catch(Exception ex){
+                if(ex instanceof ShortRule.Held held){blocked(e.event,e.sym,held);return;}
                 result(e.event,e.sym,display(ex));warning(e.sym+" · "+display(ex));
                 if(exposed()){dirty.set(true);wakeSoon();}
             }
         }));
     }
+    private void blocked(String event,String symbol,ShortRule.Held hold){
+        result(event,symbol,hold.label);
+        c.logs.status("SHORT_BLOCK",symbol+" · "+hold.label);
+    }
     private void commit(Entry e,LiveFlow.Market b,long version,LiveFlow.Plan plan)throws Exception{
         guard(e);need(exits.isEmpty()&&version==b.version()&&c.now()<=plan.deadline()&&
               e.sym.equals(plan.symbol())&&plan.shortSide()==e.sell,"Broker snapshot changed");
+        if(e.sell){
+            plan.move().require();
+            // The preview may finish while the authoritative post-flat checks are running.
+            var stage=e.previous==null?null:e.previous.preview;
+            if(e.reversal&&stage!=null&&stage.isDone()&&!stage.isCompletedExceptionally()){
+                var draft=stage.getNow(null);
+                if(draft!=null&&draft.book().move().over())draft.book().move().require();
+            }
+        }
         String sym=e.sym,event=e.event;
         LiveFlow f=LiveFlow.prepare(b,ledger,plan,event);f.drain=this::drain;
         f.data.put("fromSell",e.reversal).put("receivedAt",e.received);f.save();
@@ -499,6 +516,7 @@ final class LiveDesk {
                 start(new Entry(s,true,cap,0,0,deadline,f.data.getString("sellEvent"),true,session.get(),
                     f.data.getLong("sellAt"),preview,f),0);
             }catch(Exception e){
+                if(e instanceof ShortRule.Held held){blocked(f.data.optString("sellEvent"),s,held);continue;}
                 result(f.data.optString("sellEvent"),s,"Short check · "+display(e));
                 warning(s+" · Check short status · "+display(e));
             }

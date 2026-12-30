@@ -132,6 +132,10 @@ public final class ShadowEngine {
         return release(id,s,q,budget,plan,Actions.LEGACY,false);
     }
     boolean release(String id,String s,Quote q,double budget,Plan plan,Actions act,boolean direct){
+        return release(id,s,q,budget,plan,act,direct,false);
+    }
+    boolean release(String id,String s,Quote q,double budget,Plan plan,Actions act,boolean direct,boolean skipCounter){
+        if(skipCounter&&(direct||!act.both()))return false;
         if(id==null||id.trim().isEmpty()||!Double.isFinite(budget)||budget<=0||budget>1e12)throw new IllegalArgumentException();
         if(!act.eligible(direct)||ids.contains(id)||open(s)||q.bid<=plan.tick)return false;
         if(active(s)&&(!booked(s)||act.old()))return false;
@@ -142,7 +146,7 @@ public final class ShadowEngine {
         if(direct)open(c,s,Leg.DIRECT_SHORT,Side.SHORT,q);
         else{
             if(act.on(Actions.BUY))open(c,s,Leg.RELEASE_LONG,Side.LONG,q);
-            if(act.on(Actions.COUNTER))c.initial=open(c,s,Leg.RELEASE_SHORT,Side.SHORT,q);
+            if(!skipCounter&&act.on(Actions.COUNTER))c.initial=open(c,s,Leg.RELEASE_SHORT,Side.SHORT,q);
         }
         return true;
     }

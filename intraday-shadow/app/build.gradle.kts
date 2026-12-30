@@ -3,12 +3,12 @@ android {
     namespace = "com.multify.intraday"
     compileSdk = 35
     defaultConfig {
-        applicationId = "com.multify.intraday.fast32"
+        applicationId = "com.multify.intraday.guard33"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "3.2.0"
-        resValue("string", "app_name", "Multify 3.2")
+        versionCode = 11
+        versionName = "3.3.0"
+        resValue("string", "app_name", "Multify 3.3")
     }
     signingConfigs {
         if (System.getenv("MULTIFY_STORE") != null) {
@@ -36,6 +36,7 @@ android {
     }
 }
 dependencies {
+    implementation("androidx.work:work-runtime:2.10.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.google.crypto.tink:tink-android:1.15.0")
     implementation("com.google.protobuf:protobuf-javalite:3.25.5")

@@ -112,6 +112,7 @@ final class BrokerDesk {
                 need(in!=null&&in.intraday()&&in.lot()>0,"MIS symbol unavailable");
                 JSONObject q=api.quote(symbol);
                 long trade=q.getLong("last_trade_time");
+                if("SHORT_OBSERVATION".equals(e.optString("type")))ShortRule.from(q).require();
                 Ticket draft;
                 try{
                     draft=Ticket.prepare(symbol,"SHORT_OBSERVATION".equals(e.getString("type")),

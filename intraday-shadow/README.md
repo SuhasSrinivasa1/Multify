@@ -1,14 +1,26 @@
-# Multify Intraday 3.2.0
+# Multify Intraday 3.3.0
 
-Multify 3.2 can send real NSE cash intraday orders to Groww. The Real money switch starts off. Installing the APK, signing in, granting notification access and switching on simulation never authorize real entries.
+Multify 3.3 can send real NSE cash intraday orders to Groww. The Real money switch starts off. Installing the APK, signing in, granting notification access and switching on simulation never authorize real entries.
 
 ## Set up
 
-1. Install Multify-Intraday-3.2.0.apk. Android treats com.multify.intraday.fast32 as a separate app. The workflow uses a temporary personal signing key for this build. Future builds signed with different keys cannot replace it in place. Preserve any active order supervision before changing installations.
+1. Install Multify-Intraday-3.3.0.apk. Android treats com.multify.intraday.guard33 as a separate app. The workflow uses a temporary personal signing key for this build. Future builds signed with different keys cannot replace it in place. Preserve any active order supervision before changing installations.
 2. Use Connect Groww on the phone. Enter the TOTP token, Base32 secret and registered fixed IP, or use the daily token option. Saved values are masked. Reconnect on the same network as needed. The IP comparison uses api.ipify.org without sending the Groww login there.
-3. Allow Android notification access for Multify 3.2 alerts and allow trade warnings. Set the budget using the wallet. Review stock overrides and the Open a short on SELL option. Disable simultaneous simulated entries for live use.
+3. Allow Android notification access for Multify 3.3 alerts and allow trade warnings. Set the budget using the wallet. Review stock overrides and the Open a short on SELL option. Disable simultaneous simulated entries for live use.
 4. Keep real trading off until a broker-approved test verifies the complete entry, partial fill, stop placement and amendment, cancellation and restart path. The automated suite uses a test broker. It cannot validate your actual account. The on-device verification switch records your confirmation for this activation. It cannot inspect external test results.
 5. Once verified, use Real money and Enable real orders today on the registered network during normal entry hours, 09:15 to before 15:00 IST. Check the mode line and account alerts. Existing notifications and previously missed orders are never replayed into live trading.
+
+## Daily connection
+
+Enter the Groww TOTP token, Base32 secret and registered IP once in the new installation. Only enter these details on the phone. The app encrypts them with Android Keystore and generates the current six-digit code locally. The daily access token option still requires manual renewal.
+
+With a saved TOTP login the app schedules a network check after 06:05 IST each day and checks again when opened. Android can delay background tasks. Keep the phone on the registered network and allow notifications. If Groww requires approval, complete it on the Groww API keys page and choose **Connect with saved login**. You can see the last successful verification under Groww. **Forget login** clears the local credentials and cancels future refreshes.
+
+Authentication never enables real orders. Live sessions still need daily confirmation. A running trade monitor takes precedence over sign-in. Review outstanding positions directly with Groww before reconnecting.
+
+## Short entry rule
+
+The app skips new shorts when the stock has gained more than 3% from its previous close. Exactly +3.00% remains eligible. The rule applies to bearish releases, SELL reversals and the optional simulated short on BUY. A missing or inconsistent daily change also blocks a new short. A qualifying live SELL still closes the long, including while trailing. Short covers and protective stops stay active. A blocked signal cannot be replayed automatically on a later dip.
 
 ## Faster checks and trailing
 
@@ -20,7 +32,7 @@ In timings.csv compare elapsed_ms for TRAIL rows at step_bps 50. BODY_WRITTEN ma
 
 ## Daily Logs
 
-Multify 3.2 uses a separate installation and storage area. Sign in again and give Multify 3.2 notification access. Check open orders in the original app first. Once the original account is flat with no pending orders, keep earlier trading automation off. Never run two order senders together.
+Multify 3.3 uses a separate installation and storage area. Sign in again and give Multify 3.3 notification access. Check open orders in the original app first. Once the original account is flat with no pending orders, keep earlier trading automation off. Never run two order senders together.
 
 The **Logs** button is beside the budget icon. Alert capture starts when the notification listener is connected. You can log with both trading switches off. No data is shared automatically. Alerts are stored on this phone. To add price history, connect Groww on the verified network. With the app running, a background task tries to fetch completed minute data from 15:32 IST. Android can suspend the process. The next export can retrieve missing history.
 

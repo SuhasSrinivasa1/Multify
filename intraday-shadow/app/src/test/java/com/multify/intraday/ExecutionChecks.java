@@ -133,4 +133,53 @@ public class ExecutionChecks {
         assertTrue(cmd.startsWith("CONNECT "));assertFalse(cmd.contains("test-nonce"));
         assertEquals(64,Base64.getUrlDecoder().decode(new JSONObject(cmd.substring(8)).getString("sig")).length);
     }
+
+    @Test public void threePercentRuleUsesDayMoveAndChecksRounding()throws Exception{
+        var q=new JSONObject().put("last_price",103).put("day_change",3).put("day_change_perc",3);
+        assertTrue(ShortRule.from(q).allowed());
+        q.put("last_price",103.004).put("day_change",3.004);
+        assertFalse(ShortRule.from(q).allowed());
+        q.put("day_change_perc",0);assertFalse(ShortRule.from(q).known());
+        q.remove("day_change_perc");assertTrue(ShortRule.from(q).over());
+        assertTrue(ShortRule.from(new JSONObject().put("day_change_perc",-9)).allowed());
+        assertFalse(ShortRule.from(new JSONObject().put("day_change_perc","invalid")).allowed());
+        assertFalse(ShortRule.from(new JSONObject()).allowed());
+        assertFalse(ShortRule.from(new JSONObject().put("last_price",99).put("day_change",99)).allowed());
+    }
+    @Test public void blockedShortKeepsLongExitAndCannotRetryAfterDip()throws Exception{
+        JSONObject sell=opened();String id=sell.getString("id");
+        var q=quote(t+70,100.20,100.25).put("day_change_perc",3.01);
+        c.process("ABC",sell,CASH,q,t+70,t+71);
+        assertEquals(1,db.engine(true).positions().size());assertFalse(db.engine(true).open("ABC"));
+        assertFalse(db.action(id).has("retryUntil"));assertTrue(db.action(id).getString("result").contains("above +3%"));
+        process(sell,200,100,200);assertEquals(1,db.engine(true).positions().size());
+    }
+    @Test public void dualSimulationKeepsHalfBudgetLongAndRemembersVeto()throws Exception{
+        db.simpleSettings(true,false);
+        JSONObject release=helper.capture(db,BULL,t);
+        var q=quote(t,100,100).put("day_change_perc",4.1).put("bid_quantity",1);
+        c.process("ABC",release,CASH,q,t+1,t+3);
+        var positions=db.engine(true).positions();assertEquals(1,positions.size());
+        assertTrue(positions.get(0).isLong());assertEquals(100,positions.get(0).qty);
+        Journal restored=new Journal(helper.ctx);
+        assertTrue(restored.init());assertEquals(1,restored.engine(true).positions().size());
+        assertFalse(restored.engine(true).hasSide("ABC",ShadowEngine.Side.SHORT));restored.close();
+    }
+    @Test public void depthOnlySellExitsBeforeDailyChangeCheck()throws Exception{
+        JSONObject sell=opened();var q=quote(t+70,100,100.05).put("stream",true);q.remove("day_change_perc");
+        c.process("ABC",sell,CASH,q,t+70,t+75);
+        assertFalse(db.engine(true).open("ABC"));assertTrue(db.action(sell.getString("id")).has("retryUntil"));
+        q=quote(t+160,100,100.05).put("day_change_perc",3.05);
+        c.process("ABC",sell,CASH,q,t+160,t+170);
+        assertEquals(1,db.engine(true).positions().size());assertFalse(db.engine(true).open("ABC"));
+        assertFalse(db.action(sell.getString("id")).has("retryUntil"));
+    }
+    @Test public void dailyVetoCanStopAPendingDepthRetry()throws Exception{
+        JSONObject sell=opened();process(sell,100,100.25,1);
+        assertTrue(db.action(sell.getString("id")).has("retryUntil"));
+        var q=quote(t+270,100,100.05).put("day_change_perc",3.2);
+        c.process("ABC",sell,CASH,q,t+270,t+280);
+        process(sell,500,100.15,500);
+        assertEquals(1,db.engine(true).positions().size());
+    }
 }

@@ -25,8 +25,11 @@ record Actions(int bits) {
         return new Actions(CLOSE|TRAILING); // corrupted preferences must not initiate a trade
     }
     String entryBlock(boolean bearish,double budget,double low,double high,double bid,double ask,long buySize,long sellSize){
+        return entryBlock(bearish,budget,low,high,bid,ask,buySize,sellSize,false);
+    }
+    String entryBlock(boolean bearish,double budget,double low,double high,double bid,double ask,long buySize,long sellSize,boolean skipCounter){
         if(!eligible(bearish))return "Entry switch off";
-        boolean wantLong=!bearish&&on(BUY),wantShort=bearish||on(COUNTER);
+        boolean wantLong=!bearish&&on(BUY),wantShort=bearish||on(COUNTER)&&!skipCounter;
         if(!Double.isFinite(low+high+bid+ask+budget)||low<=0||high<low||bid<=0||ask<bid||budget<=0)return "Invalid entry";
         if((wantLong&&(ask>high*1.005||ask<low*.995))||(wantShort&&(bid>high*1.005||bid<low*.995)))return "Price drift";
         double limit=allocation(budget,bearish);

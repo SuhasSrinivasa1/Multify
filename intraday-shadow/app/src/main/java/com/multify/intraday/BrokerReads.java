@@ -77,7 +77,7 @@ final class BrokerReads {
     static LiveFlow.Price quote(JSONObject q)throws Exception{
         return new LiveFlow.Price(q.getDouble("bid_price"),q.getDouble("offer_price"),
             FeedWire.millis(q.getLong("last_trade_time")),q.getLong("bid_quantity"),q.getLong("offer_quantity"),
-            q.getDouble("lower_circuit_limit"),q.getDouble("upper_circuit_limit"));
+            q.getDouble("lower_circuit_limit"),q.getDouble("upper_circuit_limit"),ShortRule.from(q));
     }
     static LiveFlow.Inspection inspectStop(Callable<JSONObject> order,Callable<Long> net,long began)throws Exception{
         return inspectOn(RISK,order,net,began);

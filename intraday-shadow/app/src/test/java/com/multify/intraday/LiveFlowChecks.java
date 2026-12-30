@@ -36,6 +36,7 @@ public class LiveFlowChecks {
             return LiveFlow.Market.super.inspect(ref,id,symbol);
         }
         double value=100;
+        volatile ShortRule move=new ShortRule(0,false);
         String account="accountA";
         final Map<String,JSONObject> byId=new HashMap<>();
         final List<String> operations=new ArrayList<>();
@@ -46,7 +47,7 @@ public class LiveFlowChecks {
         public String owner(){return account;}
         public long now(){return time;}
         public long net(String sym){return net;}
-        public LiveFlow.Price quote(String sym){return new LiveFlow.Price(value,value,time,500,500,80,120);}
+        public LiveFlow.Price quote(String sym){return new LiveFlow.Price(value,value,time,500,500,80,120,move);}
         public LiveFlow.Plan plan(String sym,boolean sell,double cap,double l,double h,long deadline)throws Exception{
             checks++;
             if(began!=null){
@@ -352,5 +353,54 @@ public class LiveFlowChecks {
         notifyTrade(AndroidChecks.SELL);waitLane();assertEquals(1,g.entries);assertEquals(98,g.net);
         assertEquals(1,g.checks);g.fill(g.x,100,100);
         c.real.orderUpdate(g.x);ready(2);assertEquals(1,g.closes);assertEquals(-100,g.net);
+    }
+
+    @Test public void risingStockExitsLongEvenAfterTrailingWithoutReversing()throws Exception{
+        startDesk();notifyTrade(AndroidChecks.BULL);
+        g.value=100.80;g.move=new ShortRule(3.21,true);
+        tick(100.80,100.85);waitLane();
+        assertEquals(1,g.changes);
+        notifyTrade(AndroidChecks.SELL);
+        assertEquals(0,g.net);assertEquals(1,g.entries);assertEquals(1,g.closes);
+        assertTrue(c.real.last,c.real.last.contains("above +3%"));
+        assertTrue(c.real.armed);assertTrue(c.real.legs.get("ABC").flat());
+    }
+    @Test public void missingDayChangeNeverSuppressesExit()throws Exception{
+        startDesk();g.move=ShortRule.UNKNOWN;notifyTrade(AndroidChecks.BULL);assertEquals(100,g.net);
+        notifyTrade(AndroidChecks.SELL);
+        assertEquals(0,g.net);assertEquals(1,g.closes);assertEquals(1,g.entries);
+        assertTrue(c.real.last,c.real.last.contains("day change unavailable"));
+    }
+    @Test public void threePercentExactlyCanReverse()throws Exception{
+        startDesk();notifyTrade(AndroidChecks.BULL);g.move=new ShortRule(3,false);
+        notifyTrade(AndroidChecks.SELL);
+        assertEquals(2,g.entries);assertEquals(1,g.closes);assertTrue(g.net<0);
+        assertTrue(c.real.legs.get("ABC").data.getBoolean("shortChecked"));
+    }
+    @Test public void vetoWorksOnDirectBearishRelease()throws Exception{
+        startDesk();g.move=new ShortRule(3.01,true);
+        notifyTrade(AndroidChecks.BULL.replace("105","96").replace("97","104"));
+        assertEquals(0,g.net);assertEquals(0,g.entries);assertTrue(g.operations.isEmpty());
+        assertTrue(c.real.last,c.real.last.contains("above +3%"));
+    }
+    @Test public void coverStillWorksAboveThreePercent()throws Exception{
+        startDesk();notifyTrade(AndroidChecks.BULL.replace("105","96").replace("97","104"));
+        assertTrue(g.net<0);g.move=new ShortRule(4.5,true);notifyTrade(AndroidChecks.SELL);
+        assertEquals(0,g.net);assertEquals(1,g.closes);assertEquals(1,g.entries);
+    }
+    @Test public void rulesNeverForceShortOnWhenSwitchOff()throws Exception{
+        c.db.simpleSettings(false,false);startDesk();set("flags",c.db.actions().bits());
+        notifyTrade(AndroidChecks.BULL);g.move=new ShortRule(2.99,false);notifyTrade(AndroidChecks.SELL);
+        assertEquals(1,g.entries);assertEquals(0,g.net);assertEquals(1,g.closes);
+    }
+    @Test public void freshMoveOverridesPreviewAfterPartialClose()throws Exception{
+        startDesk();g.parallel=true;notifyTrade(AndroidChecks.BULL);ready(1);
+        g.partialExit=true;notifyTrade(AndroidChecks.SELL);
+        assertEquals(98,g.net);assertEquals(1,g.entries);
+        g.move=new ShortRule(3.67,true);
+        g.fill(g.x,100,100);c.real.orderUpdate(g.x);
+        for(int i=0;i<200&&!c.real.last.contains("above +3%");i++){Thread.sleep(5);waitLane();}
+        assertTrue(c.real.last,c.real.last.contains("above +3%"));
+        assertEquals(0,g.net);assertEquals(1,g.entries);assertEquals(1,g.closes);
     }
 }

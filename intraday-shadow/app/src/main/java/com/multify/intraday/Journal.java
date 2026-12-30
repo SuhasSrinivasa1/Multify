@@ -180,7 +180,7 @@ final class Journal extends SQLiteOpenHelper {
         if(!op.equals("BUY")&&!op.equals("SHORT")&&!e.active(s))return false;
         Actions actions=new Actions(j.optInt("actions",-1));
         switch(op){
-            case "BUY":case "SHORT":return allow&&e.release(id,s,q,j.getDouble("budget"),new ShadowEngine.Plan(j.getDouble("tick"),j.getDouble("arm"),j.getDouble("trail"),j.getDouble("hard")),actions,op.equals("SHORT"));
+            case "BUY":case "SHORT":return allow&&e.release(id,s,q,j.getDouble("budget"),new ShadowEngine.Plan(j.getDouble("tick"),j.getDouble("arm"),j.getDouble("trail"),j.getDouble("hard")),actions,op.equals("SHORT"),j.optBoolean("skipCounter"));
             case "BOOK":return e.book(id,s,q,allow,actions,j.getDouble("budget"),new ShadowEngine.Plan(j.getDouble("tick"),j.getDouble("arm"),j.getDouble("trail"),j.getDouble("hard")));
             case "POST":return allow&&e.retryShort(id,s,j.getString("parent"),q,j.getDouble("budget"),new ShadowEngine.Plan(j.getDouble("tick"),.005,.001,StepStop.HARD));
             case "TICK":e.tick(s,q,allow);return true;
@@ -200,6 +200,7 @@ final class Journal extends SQLiteOpenHelper {
             .put("symbol",symbol).put("op",op).put("bid",bid).put("ask",ask).put("tick",tick).put("budget",budget(symbol)).put("actions",act.bits())
             .put("arm",act.simple()?.005:pref("arm",.5)/100).put("trail",act.simple()?.001:pref("trail",.11)/100)
             .put("hard",act.simple()?StepStop.HARD:pref("hard",1)/100).put("allow",allow);
+        if(op.equals("BUY")&&act.both()&&!why.isEmpty())row.put("skipCounter",true);
         if(!parent.isEmpty())row.put("parent",parent);
         if(!apply(row)){ready=false;init();return false;}
         try{
@@ -212,6 +213,7 @@ final class Journal extends SQLiteOpenHelper {
                         summary+=" · Short waiting for price";
                     }else summary+=" · Short skipped · "+(why.isEmpty()?"Budget limit":why);
                 }
+                if(row.optBoolean("skipCounter"))summary+=" · "+why;
                 if(op.equals("POST"))summary="SELL processed · Short opened on next eligible quote";
                 row.put("result",summary);
             }

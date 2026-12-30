@@ -70,7 +70,7 @@ public final class MainActivity extends AppCompatActivity {
         if(Build.VERSION.SDK_INT>=35)root.setOnApplyWindowInsetsListener((v,i)->{
             var b=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(b.left,b.top,b.right,b.bottom);return i;});
         LinearLayout top=layout(true),title=layout(false);top.setPadding(dp(18),dp(7),dp(9),dp(7));
-        add(title,text("Multify 3.2",23,fg,true));modeLine=text("REAL MONEY OFF",11,warn,true);add(title,modeLine);weight(top,title,1);
+        add(title,text("Multify 3.3",23,fg,true));modeLine=text("REAL MONEY OFF",11,warn,true);add(title,modeLine);weight(top,title,1);
         var logs=new MaterialButton(this,null,com.google.android.material.R.attr.materialButtonOutlinedStyle);
         logs.setText("Logs");logs.setTextColor(ink);logs.setTextSize(14);logs.setAllCaps(false);logs.setMinWidth(0);
         logs.setPadding(dp(8),0,dp(8),0);logs.setOnClickListener(v->logs());
@@ -85,7 +85,7 @@ public final class MainActivity extends AppCompatActivity {
         files.execute(()->{j.init();collector.resume();if(collector.real.exposed()&&!collector.real.armed)collector.real.recover();runOnUiThread(this::draw);});
     }
     @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putInt("tab",tab);b.putString("exportDay",exportDay);}
-    @Override public void onResume(){super.onResume();if(j!=null){draw();collector.logs.resume();}ui.postDelayed(refresh,1000);}
+    @Override public void onResume(){super.onResume();if(j!=null){draw();collector.logs.resume();collector.daily.opened();}ui.postDelayed(refresh,1000);}
     @Override public void onPause(){ui.removeCallbacks(refresh);super.onPause();}
     static String fmt(String f,Object... args){return String.format(Locale.ROOT,f,args);}
     static String money(double n){return Double.isFinite(n)?fmt("₹%,.2f",n):"Unavailable";}
@@ -180,6 +180,7 @@ public final class MainActivity extends AppCompatActivity {
         if(!j.overrides().isEmpty())note(box,j.overrides());
         note(box,flip?"Half per direction. A SELL closes the long even while trailing. After Groww confirms zero shares, a fresh SELL can start a short.":"A SELL closes the long even while trailing. No automatic reversal.");
         note(box,"Direct short calls may use the full stock budget. Multiple stocks can trade at once.");
+        note(box,"No new shorts above +3% today or without a verified daily change. Exits stay available.");
         note(box,"The 2% stop uses a broker stop-limit. Orders may stay unfilled. A disconnected phone cannot advance the trail or guarantee an exit.");
         note(box,"Use only your approved account and fixed network. Avoid other order apps. This session ends today. Check positions directly in Groww.");
         var verified=toggle(box,"I have verified broker fills, stop changes, cancellations and recovery for this setup",false);
@@ -246,7 +247,10 @@ public final class MainActivity extends AppCompatActivity {
             button(c,"Exit all live trades",this::confirmExit);
         }
         if(!real.operating()&&!feedback.isEmpty()&&!collector.busy)add(body,text(feedback,14,ink,true));
-        if(api.saved()&&!ready&&!collector.busy)note(body,"TOTP token, secret and IP saved · sign in to connect.");
+        if(api.saved()&&!collector.busy){
+            if(!collector.daily.message.isEmpty())note(body,collector.daily.message);
+            else if(!ready)note(body,"TOTP and IP saved · daily sign-in enabled");
+        }
         if(!api.last.isEmpty()&&(api.last.contains("failed")||api.last.contains("401")||api.last.contains("403")||
                  api.last.contains("429")||api.last.contains("interrupted")||api.last.contains("mismatch")))
             add(body,text(api.last,14,warn,true));
@@ -385,7 +389,8 @@ public final class MainActivity extends AppCompatActivity {
         var post=toggle(c,"Open a short on SELL",a.on(Actions.POST));
         note(c,"Live SELL closes the long even after +0.50%. A short can start only once Groww confirms flat. Simulation can model both directions separately.");
         note(c,"Each direction keeps its own half of the budget. Only the simulator can hold both sides. Groww combines them.");
-        note(c,"A direct short call opens a short. Book Profit on a direct short covers it. Simultaneous long and short is simulation only.");
+        note(c,"Above +3% from the previous close, new shorts are blocked even with the switch on. A missing day change also blocks shorts. Exits and stops stay active.");
+        note(c,"Book Profit on a direct short covers it. Simultaneous long and short is simulation only.");
         add(c,text("2% stop from average entry",16,ink,true));
         note(c,"For each side, the stop moves to +0.50%, then +0.60%, +0.70% and so on.");
         note(c,"Changes apply to new entries. A price gap can move past a stop.");
@@ -422,6 +427,10 @@ public final class MainActivity extends AppCompatActivity {
             add(c,text(connected()?"Connected to Groww":api.valid()?"Check your connection":"Sign-in required",17,fg,true));
             if(saved){
                 savedField(c,"TOTP token");savedField(c,"TOTP secret");
+                note(c,"Daily sign-in after 6:05 am IST · real trading stays off until you enable it");
+                long last=api.credentials.getLong("lastVerifiedAt",0);
+                if(last>0)note(c,"Last verified "+Rules.day(last)+" · "+when(last));
+                if(!collector.daily.message.isEmpty())note(c,collector.daily.message);
             }else if(api.valid())savedField(c,"Daily token");
             if(address)savedField(c,"Static IP");
             note(c,api.ipStatus());
@@ -438,6 +447,7 @@ public final class MainActivity extends AppCompatActivity {
     }
     AlertDialog entry(boolean daily){
         LinearLayout c=layout(false);boolean keep=api.saved()&&!daily;
+        if(!daily)note(c,"Enter your TOTP details once. Daily sign-in uses the saved details on your registered network. Groww may ask for approval.");
         if(keep)note(c,"Only type the values you want to change. Masked values stay saved.");
         var key=secret(c,daily?"Daily access token":"TOTP token");
         var seed=daily?null:secret(c,"TOTP secret");
@@ -471,12 +481,15 @@ public final class MainActivity extends AppCompatActivity {
                 if(mode==Mode.DAILY)api.useDaily(key,address);
                 else if(mode==Mode.RECHECK)api.signIn("","","",false,false,false);
                 else api.signIn("","","",true,false,true);
+                collector.daily.connectedManually();
                 showFeedback((api.saved()?"Login saved":"Daily token saved")+" · Groww connected");
                 collector.resume();if(collector.real.exposed())collector.real.recover();
             }catch(Exception e){
                 String detail=e instanceof ReadOnly.Fault f?f.label:"Check the network and Groww login";
                 showFeedback((api.saved()?"Login saved · ":"")+detail);
                 throw e;
+            }finally{
+                if(api.saved())collector.daily.schedule();
             }
         });
     }

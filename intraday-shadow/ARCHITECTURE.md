@@ -1,4 +1,4 @@
-# Multify 3.2 execution and recovery
+# Multify 3.3 execution and recovery
 
 ## Entry authorization
 
@@ -7,6 +7,16 @@ SignalListener accepts notifications from com.multyfi.invest. SignalParser recog
 LiveDesk owns a serialized queue for live decisions. The session is held in memory and starts only through the confirmation screen. TradeService supplies the foreground notification and wake lock. Replacing the session invalidates queued entries. A fresh post, matching alert ID, switch, same account, fixed network, valid session and open entry window are checked again before writing entry bytes. An authorization never survives process restart. Opening the app with unresolved trades can resume supervision for the original account without arming new entries.
 
 The real and simulated paths are mutually exclusive. The simulation engine uses a separate ledger and cannot call the order writer. Simulation retains independent overlapping positions and can therefore differ from the live exit-then-short sequence.
+
+## Daily authentication
+
+A dated WorkManager request schedules the next 06:05 IST check and requires connectivity. The Android worker and foreground recovery share a single login guard. The worker carries only a due time. It checks the fixed network before requesting a session with the saved TOTP pair, verifies Groww account continuity and respects broker approval failures. The token lifetime is limited by the broker expiry or the next 06:00 IST rollover. Network retries are bounded, with a connection warning if verification fails. Login never grants trade permission.
+
+Groww's [REST introduction](https://groww.in/trade-api/docs/curl) mentions daily approval. Its [Python introduction](https://groww.in/trade-api/docs/python-sdk) describes the TOTP setup as having no expiry. The app respects Groww's response on every exchange.
+
+## Day change and short entries
+
+The fresh Groww quote provides day_change_perc. If last_price and day_change are present, their difference supplies the previous close. Comparing the rupee change with 3% of that price avoids relying on a percentage rounded to two decimal places. A conflict over 0.051 percentage points or unavailable data vetoes short entry. A known rise over 3% also vetoes the reversal when seen in its preview. Every short plan needs the fresh post-flat or direct quote. The entry record and dispatch path check the decision. SELL exits, short covers, and protective changes are independent of this rule. The simulation journal records when the counter leg is skipped so replay preserves the same budget.
 
 ## Broker transport
 

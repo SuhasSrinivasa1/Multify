@@ -91,7 +91,7 @@ public class AndroidChecks {
     static final String SELL="✅ Book Profit : ABC\nExit Price: 100.1\nReturns 🚀 : 0.1% on capital";
     static final ReadOnly.Instrument CASH=new ReadOnly.Instrument(.05,1,true,0);
     static org.json.JSONObject quote(long clock,double bid,double ask)throws Exception{
-        return new org.json.JSONObject().put("bid_price",bid).put("offer_price",ask)
+        return new org.json.JSONObject().put("day_change_perc",0).put("bid_price",bid).put("offer_price",ask)
             .put("bid_quantity",1000).put("offer_quantity",1000).put("last_trade_time",clock);
     }
     org.json.JSONObject capture(Journal db,String text,long at)throws Exception{
