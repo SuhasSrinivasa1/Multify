@@ -22,7 +22,11 @@ final class Collector {
     volatile boolean busy;private volatile long generation;
     private Collector(Context c){
         this(c,new ReadOnly(c));
-        api.monitorNetwork(()->desk.cancel("Network changed"));
+        api.monitorNetwork(()->{
+            desk.cancel("Network changed");
+            db.prefs.edit().putBoolean("pause",true).apply();db.revision++;
+        });
+        if(db.prefs.getBoolean("sample",false))db.prefs.edit().putBoolean("pause",true).apply();
     }
     private final java.util.function.LongSupplier clock;
     long now(){return clock.getAsLong();}
@@ -33,6 +37,14 @@ final class Collector {
     }
     boolean enabled(){return db.prefs.getBoolean("sample",false)&&api.valid();}
     boolean allow(){return !db.prefs.getBoolean("pause",false);}
+    boolean following(){return enabled()&&allow();}
+    synchronized boolean follow(boolean active){
+        if(active&&(!api.valid()||!SignalListener.connected||!db.error.isEmpty()))return false;
+        var edit=db.prefs.edit().putBoolean("pause",!active);
+        if(active)edit.putBoolean("sample",true).putLong("followFrom",now());
+        if(!edit.commit())return false;
+        db.revision++;resume();return true;
+    }
     interface Task {void run()throws Exception;}
     synchronized void run(Task task){
         if(busy)return;busy=true;
@@ -54,13 +66,13 @@ final class Collector {
     void resume(){
         lane.execute(()->{
             if(!db.init())return;
-            long now=System.currentTimeMillis();
+            long now=now();
             try{expireOld(now);}catch(Exception e){fault("",e);return;}
             if(!enabled()){reschedule();return;}
             // Fetch the master before an alert if this session did not already load it.
             try{api.master();}catch(Exception e){fault("",e);}
             Map<String,JSONObject> last=new LinkedHashMap<>();
-            for(JSONObject row:db.latest("SIGNAL",500))if(eligible(row,now))last.putIfAbsent(row.optString("symbol"),row);
+            for(JSONObject row:db.latest("SIGNAL",500))if(eligible(row,now)&&db.engine(true).open(row.optString("symbol")))last.putIfAbsent(row.optString("symbol"),row);
             for(JSONObject row:last.values()){
                 String s=row.optString("symbol");newest.putIfAbsent(s,row.optString("id"));
                 if(row.optString("id").equals(newest.get(s)))track(row,now);
@@ -77,18 +89,23 @@ final class Collector {
         if(e.optBoolean("paused")||"SAFETY_PAUSE".equals(e.optString("type")))desk.cancel("Safety pause");
         long now=now();if(!eligible(e,now))return;
         newest.put(e.optString("symbol"),e.optString("id"));
-        lane.execute(()->{track(e,System.currentTimeMillis());reschedule();});
+        lane.execute(()->{track(e,now());reschedule();});
         desk.offer(e,fresh);
     }
     void track(JSONObject e,long now){
         if(!enabled()||!eligible(e,now))return;
         String s=e.optString("symbol");
+        if(!db.engine(true).open(s)&&(!allow()||!afterStart(e)))return;
         JSONObject pending=watch.get(s);
         if(pending!=null&&"BOOK_PROFIT".equals(pending.optString("type"))&&db.engine(true).open(s)&&
             !db.has("event-"+pending.optString("id"))&&!"BOOK_PROFIT".equals(e.optString("type"))){
             db.note(s,"New entry held while exit awaits a quote");return;
         }
         watch.put(s,e);queue.alert(s,"BOOK_PROFIT".equals(e.optString("type")));watching=queue.size();
+    }
+    private boolean afterStart(JSONObject e){
+        long t=db.prefs.getLong("followFrom",0);
+        return t==0||(e.optBoolean("receivedWhileOn")&&e.optLong("post")>t&&e.optLong("at")>t);
     }
     private void reschedule(){
         if(timer!=null)timer.cancel(false);timer=null;
@@ -120,6 +137,8 @@ final class Collector {
             long receipt=System.currentTimeMillis();lastSample=receipt;lastReadMs=receipt-start;
             if(!enabled()||!Rules.day(start).equals(Rules.day(receipt)))return;
             fast=process(s,signal,in,q,start,receipt);
+            if(!db.engine(true).open(s)&&(db.has("event-"+signal.optString("id"))||db.has("skip-"+signal.optString("id"))
+                  ||receipt-signal.optLong("at")>30000))drop(s);
         }catch(Exception e){fault(s,e);}
         finally{queue.complete(s,sent,fast);reschedule();}
     }
@@ -143,7 +162,7 @@ final class Collector {
             Actions current=db.actions();
             Actions choice=new Actions(current.bits()&signal.optInt("actions",current.bits()));
             boolean allowed=allow()&&Rules.start(receipt)&&in.intraday()&&in.lot()==1&&!wide;
-            boolean permit=allowed&&!signal.optBoolean("paused");
+            boolean permit=allowed&&!signal.optBoolean("paused")&&afterStart(signal)&&start>=signal.optLong("at");
             double cash=db.budget(s);
             boolean skip=false;
             if(reason.isEmpty()){
@@ -152,9 +171,10 @@ final class Collector {
                 else if(book&&!done){
                     if(!active||engine.booked(s)||engine.started(s)>signal.getLong("at")){reason="No matching open call";skip=true;}
                     else{
-                        op=isFresh?"BOOK":"GAP";
-                        if(!isFresh)reason="Exit quote overdue";
-                        if(cash<b||buy<Math.floor(cash/b))permit=false;
+                        if(!isFresh||start<signal.getLong("at")){
+                            reason="Expired SELL • keep existing stops";skip=true;
+                        }else op="BOOK";
+                        if(cash<b||buy<Math.floor(cash/b)||!link.equals(newest.getOrDefault(s,link)))permit=false;
                     }
                 }else if(!book&&!done&&(direct||kind.equals("RELEASE"))){
                     if(!link.equals(newest.getOrDefault(s,link)))reason="Superseded alert";
@@ -171,7 +191,7 @@ final class Collector {
                     String event=alert?"event-"+link:id;
                     if(!db.step(true,op,s,event,receipt,b,a,in.tick(),alert?permit:allowed,alert?choice:current))reason="Duplicate or missing campaign";
                     else if(alert){
-                        lastActionMs=age;lastAction=s+" · "+(op.equals("BOOK")?(choice.on(Actions.CLOSE)?"Close":"Book held"):op.equals("SHORT")?"SHORT":choice.buyLabel());
+                        lastActionMs=age;lastAction=s+" · "+engine.result(s,op,receipt);
                     }
                 }
             }

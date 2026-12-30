@@ -50,14 +50,56 @@ class ReadOnly {
         credentials=c.getSharedPreferences("local_groww_login",0);
         connectivity=c.getSystemService(ConnectivityManager.class);
     }
-    boolean saved(){return credentials.contains("saved");}
+    boolean saved(){return credentials.contains("saved")&&credentials.contains("iv");}
+    boolean savedIp(){return saved()||credentials.contains("ipCipher")&&credentials.contains("ipIv");}
+    private void saveDailyIp(String address)throws Exception{
+        if(address.isEmpty())return;
+        Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.ENCRYPT_MODE,key());
+        cipher.updateAAD("multify.groww.address.1".getBytes(StandardCharsets.UTF_8));
+        byte[] enc=cipher.doFinal(address.getBytes(StandardCharsets.UTF_8));
+        if(!credentials.edit().putString("ipIv",Base64.encodeToString(cipher.getIV(),Base64.NO_WRAP))
+            .putString("ipCipher",Base64.encodeToString(enc,Base64.NO_WRAP)).commit())throw new IOException();
+    }
+    private String readIp()throws Exception{
+        if(saved())return savedLogin().getString(2);
+        if(!savedIp())return "";
+        Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,Base64.decode(credentials.getString("ipIv",""),Base64.NO_WRAP)));
+        cipher.updateAAD("multify.groww.address.1".getBytes(StandardCharsets.UTF_8));
+        byte[] raw=cipher.doFinal(Base64.decode(credentials.getString("ipCipher",""),Base64.NO_WRAP));
+        try{return new String(raw,StandardCharsets.UTF_8);}finally{Arrays.fill(raw,(byte)0);}
+    }
+    /** Save once locally even when the network is unavailable. Blank edits retain saved fields. */
+    void updatePair(String token,String seed,String address)throws Exception{
+        if(saved()&&(token.isEmpty()||seed.isEmpty()||address.isEmpty())){
+            JSONArray old=savedLogin();
+            if(token.isEmpty())token=old.getString(0);
+            if(seed.isEmpty())seed=old.getString(1);
+            if(address.isEmpty())address=old.getString(2);
+        }
+        if(address.isEmpty())address=readIp();
+        if(!android.util.Patterns.IP_ADDRESS.matcher(address).matches())throw new Fault("Check your registered IP");
+        try{GrowwLogin.key(token);GrowwLogin.otp(seed,System.currentTimeMillis()/1000);}
+        catch(IllegalArgumentException e){throw new Fault("Check your TOTP token and Base32 secret");}
+        saveLogin(token,seed,address);
+        JSONArray check=savedLogin();
+        if(!token.equals(check.getString(0))||!seed.equals(check.getString(1))||!address.equals(check.getString(2)))throw new IOException();
+        clear();last="Saved on this phone";
+    }
+    void useDaily(String input,String address)throws Exception{
+        if(input.isEmpty())throw new Fault("Enter a daily token");
+        if(saved())throw new Fault("Remove the saved pair before switching login method");
+        if(address.isEmpty())address=readIp();
+        if(!android.util.Patterns.IP_ADDRESS.matcher(address).matches())throw new Fault("Check your registered IP");
+        signIn(input,"",address,false,false,false);
+    }
     private void saveLogin(String key,String seed,String address)throws Exception{
         Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.ENCRYPT_MODE,key());
         cipher.updateAAD("multify.groww.pair.1".getBytes(StandardCharsets.UTF_8));
         byte[] raw=new JSONArray().put(key).put(seed).put(address).toString().getBytes(StandardCharsets.UTF_8);
         try {
             byte[] enc=cipher.doFinal(raw);
-            if(!credentials.edit().putString("iv",Base64.encodeToString(cipher.getIV(),Base64.NO_WRAP))
+            if(!credentials.edit().clear().putString("iv",Base64.encodeToString(cipher.getIV(),Base64.NO_WRAP))
                 .putString("saved",Base64.encodeToString(enc,Base64.NO_WRAP)).commit())throw new IOException();
         } finally {Arrays.fill(raw,(byte)0);}
     }
@@ -232,7 +274,7 @@ class ReadOnly {
             throw new Fault("Enter the Groww TOTP token, secret and registered IP");
         boolean changed=!input.isEmpty();
         if(changed)clear();
-        else if(address.isEmpty())address=expectedAddress;
+        else if(address.isEmpty())address=expectedAddress.isEmpty()?readIp():expectedAddress;
         invalidateAddress();checkAddress(address);
         try{
             if(changed){
@@ -248,7 +290,7 @@ class ReadOnly {
             if(!address.isEmpty()&&!sameNetwork())throw new Fault("Network changed • check again");
             if(changed&&!useSaved){
                 if(pair&&save)saveLogin(input,second,address);
-                else if(!credentials.edit().clear().commit())throw new IOException();
+                else if(!saved())saveDailyIp(address);
             }
         }catch(Exception e){if(changed)clear();else invalidateAddress();throw e;}
     }
@@ -270,7 +312,7 @@ class ReadOnly {
             }}
         this.positions=detail.toString().trim();
         openMis=open;exposure=open+" open MIS • account snapshot";checked=System.currentTimeMillis();
-        last="Read checks completed";
+        last="Connected to Groww";
     }
     void margin(String t)throws Exception{
         JSONObject response=request(Route.MARGIN,t,null,null);

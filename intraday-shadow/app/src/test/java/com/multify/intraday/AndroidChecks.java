@@ -29,16 +29,16 @@ public class AndroidChecks {
         try(var controller=Robolectric.buildActivity(MainActivity.class).setup()){
             var a=controller.get();a.draw();View top=a.getWindow().getDecorView();
             var nav=a.nav;
-            String[] labels={"Open experiments","Paid equity alerts","Closed experiments","Shadow outcomes"};
-            for(int i=0;i<4;i++){nav.setSelectedItemId(i+1);assertTrue(labels[i],label(top,labels[i]));}
-            a.budget();a.settings();a.strategy();a.actions();
+            assertEquals(3,nav.getMenu().size());String[] labels={"Open positions","Multify alerts","Closed trades"};
+            for(int i=0;i<3;i++){nav.setSelectedItemId(i+1);assertTrue(labels[i],label(top,labels[i]));}
+            a.budget();a.login();a.actions();
         }
     }
     @Test @Config(sdk=35,qualifiers="w360dp-h800dp-night") public void nightMode(){
         try(var controller=Robolectric.buildActivity(MainActivity.class).setup()){
             var a=controller.get();a.draw();
-            for(int i=1;i<=4;i++)a.nav.setSelectedItemId(i);
-            assertTrue(label(a.getWindow().getDecorView(),"Historical research"));
+            for(int i=1;i<=3;i++)a.nav.setSelectedItemId(i);
+            assertTrue(label(a.getWindow().getDecorView(),"Closed trades"));
         }
     }
     @Test public void rollover()throws Exception{
@@ -103,7 +103,7 @@ public class AndroidChecks {
         assertEquals(125,c.lastActionMs);var p=db.engine(true).positions().get(0);
         assertEquals(1,db.engine(true).positions().size());
         c.process("ABC",signal,CASH,quote(t,100.6,100.65),t+300,t+400);
-        assertTrue(p.armed());assertEquals(100.45,p.stop(),.0001);
+        assertTrue(p.armed());assertEquals(100.60,p.stop(),.0001);
         c.process("ABC",signal,CASH,quote(t-1,98,98.05),t+500,t+600);
         assertFalse(p.closed());
         c.process("ABC",signal,CASH,quote(t,100.4,100.45),t+700,t+820);
@@ -168,33 +168,64 @@ public class AndroidChecks {
     @Test @Config(sdk=35,qualifiers="w360dp-h800dp-night") public void editSwitches()throws Exception{
         try(var controller=Robolectric.buildActivity(MainActivity.class).setup()){
             var a=controller.get();var d=a.actions();View panel=d.getWindow().getDecorView();
-            var open=switchFor(panel,"Open LONG");assertTrue(open.isChecked());
-            var counter=switchFor(panel,"Open SHORT on BUY");assertFalse(counter.isChecked());counter.performClick();
-            var close=switchFor(panel,"Close matching positions");
-            var post=switchFor(panel,"Open SHORT after closing");post.performClick();assertTrue(post.isChecked());
-            close.performClick();assertFalse(post.isEnabled());assertFalse(post.isChecked());
-            switchFor(panel,"Fast quote checks").performClick();
+            var counter=switchFor(panel,"Also open a short on BUY");assertFalse(counter.isChecked());counter.performClick();
+            var post=switchFor(panel,"Open a short on SELL");assertTrue(post.isChecked());post.performClick();
+            var stop=switchFor(panel,"Use 2% stop instead of 1%");assertFalse(stop.isChecked());stop.performClick();
+            assertNull(switchFor(panel,"Fast quote checks"));
             d.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick();
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
-            var j=Journal.get(ctx);assertTrue(j.actions().both());assertFalse(j.actions().on(Actions.CLOSE));assertFalse(j.fast());
+            var j=Journal.get(ctx);assertTrue(j.actions().both());assertTrue(j.actions().on(Actions.CLOSE));assertTrue(j.fast());
+            assertFalse(j.actions().on(Actions.POST));assertEquals(2,j.pref("hard",1),0);
         }
     }
 
     @Test @Config(sdk=35,qualifiers="w360dp-h800dp-night") public void brokerPanelAndLogin(){
         try(var controller=Robolectric.buildActivity(MainActivity.class).setup()){
             var a=controller.get();a.draw();
-            var d=a.broker();View panel=d.getWindow().getDecorView();
-            assertFalse(switchFor(panel,"Automatic broker orders").isEnabled());
-            assertFalse(switchFor(panel,"Automatic broker orders").isChecked());
-            assertFalse(switchFor(panel,"Check new Multify alerts").isChecked());
-            assertTrue(label(panel,"Check Groww account"));
+            View panel=a.getWindow().getDecorView();
+            assertTrue(label(panel,"SIMULATION  ·  NO LIVE ORDERS"));
+            assertFalse(switchFor(panel,"Follow Multify alerts").isChecked());
+            assertFalse(label(panel,"Start sampling"));assertFalse(label(panel,"Replay desk"));
             var login=a.login();View l=login.getWindow().getDecorView();
-            assertTrue(switchFor(l,"Trader Pro · TOTP token and secret").isChecked());
-            assertFalse(switchFor(l,"Remember TOTP pair on this device").isChecked());
-            switchFor(l,"Daily access token").performClick();
-            assertFalse(switchFor(l,"Trader Pro · TOTP token and secret").isChecked());
+            assertTrue(label(l,"TOTP token"));assertTrue(label(l,"TOTP secret"));assertTrue(label(l,"Registered static IP"));
             assertTrue((login.getWindow().getAttributes().flags&WindowManager.LayoutParams.FLAG_SECURE)!=0);
         }
+    }
+    @Test public void savedLoginIsMaskedAndDistinctFromConnection(){
+        ctx.getSharedPreferences("local_groww_login",0).edit().putString("iv","fixture").putString("saved","sealed").commit();
+        try(var controller=Robolectric.buildActivity(MainActivity.class).setup()){
+            var a=controller.get();var d=a.login();View panel=d.getWindow().getDecorView();
+            assertTrue(label(panel,"••••••  Saved"));assertTrue(label(panel,"Static IP"));assertTrue(label(panel,"TOTP secret"));
+            assertTrue(label(panel,"TOTP token"));assertTrue(label(panel,"Sign-in required"));
+            assertFalse(label(panel,"sealed"));assertTrue(label(panel,"Connect with saved login"));
+        }
+    }
+    @Test public void stepSellAndRestore()throws Exception{
+        var c=Collector.get(ctx);long t=when();var db=c.db;
+        var entry=capture(db,BULL,t);
+        c.process("ABC",entry,CASH,quote(t,100,100),t+10,t+85);
+        var sell=capture(db,SELL,t+200);
+        c.process("ABC",sell,CASH,quote(t+220,100.8,100.85),t+210,t+300);
+        var positions=db.engine(true).positions();
+        assertEquals(2,positions.size());assertTrue(positions.get(0).armed());assertFalse(positions.get(0).closed());
+        assertEquals(100.8,positions.get(0).stop(),1e-6);assertEquals(100.8,positions.get(1).entry,1e-6);
+        assertTrue(db.action(sell.getString("id")).getString("result").contains("Long trailing"));
+        assertTrue(db.action(sell.getString("id")).getString("result").contains("Short opened"));
+        Journal after=new Journal(ctx);assertTrue(after.init());
+        assertEquals(2,after.engine(true).positions().size());
+        assertEquals(100.8,after.engine(true).positions().get(0).stop(),1e-6);
+        assertTrue(after.step(true,"TICK","ABC","tick",t+450,100.75,100.8,.05,true));
+        assertEquals(ShadowEngine.Exit.TRAIL_STOP,after.engine(true).positions().get(0).reason());
+        assertFalse(after.engine(true).positions().get(1).closed());after.close();
+    }
+    @Test public void recoveredNotificationsDoNotEnter()throws Exception{
+        var c=Collector.get(ctx);long t=when();
+        var recovered=c.db.capture(SignalParser.SOURCE,"existing",BULL,t-20,t,false);
+        assertFalse(Collector.eligible(recovered,t));
+        var fresh=capture(c.db,BULL,t+100);
+        c.db.prefs.edit().putLong("followFrom",t+120).commit();
+        c.process("ABC",fresh,CASH,quote(t+130,100,100.05),t+125,t+160);
+        assertEquals(0,c.db.engine(true).positions().size());
     }
     @Test public void readEndpoints(){
         assertTrue(ReadOnly.status(401).contains("Sign in"));assertTrue(ReadOnly.status(403).contains("grants"));

@@ -70,6 +70,26 @@ public class LoginChecks {
         api.address="192.0.2.90";try{api.recheckAddress();fail();}catch(ReadOnly.Fault expected){}
         assertFalse(api.sameNetwork());
     }
+    @Test public void saveBeforeNetworkAndEditOnlyTheAddress()throws Exception{
+        api.updatePair(KEY,VECTOR,IP);
+        assertEquals(0,api.posts);assertTrue(api.savedIp());assertTrue(api.saved());assertFalse(api.valid());
+        api.address="192.0.2.9";
+        try{api.signIn("","","",true,false,true);fail();}catch(ReadOnly.Fault expected){}
+        assertTrue(api.saved());assertFalse(api.valid());assertEquals(0,api.posts);
+        api.updatePair("","",api.address);
+        var restart=new Fixture(ctx,api.isolated);restart.address=api.address;
+        restart.signIn("","","",true,false,true);
+        assertTrue(restart.currentIp());assertTrue(restart.valid());
+        assertFalse(restart.credentials.getAll().toString().contains(api.address));
+        try{restart.updatePair("","bad!!","");fail();}catch(ReadOnly.Fault expected){}
+        assertTrue(restart.valid());assertTrue(restart.saved());
+    }
+    @Test public void dailyIpPersistsWithoutPlaintextOrPair()throws Exception{
+        api.useDaily(TOKEN,IP);assertTrue(api.savedIp());assertFalse(api.saved());
+        assertFalse(api.credentials.getAll().toString().contains(IP));
+        api.clear();assertTrue(api.savedIp());
+        api.useDaily(TOKEN,"");assertTrue(api.currentIp());api.forget();assertFalse(api.savedIp());
+    }
     @Test public void tamperCannotExtendDailySession()throws Exception{
         api.signIn(TOKEN,"",IP,false,false,false);
         api.store.edit().putLong("expiry",api.store.getLong("expiry",0)+86400000L).commit();

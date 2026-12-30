@@ -3,12 +3,12 @@ android {
     namespace = "com.multify.intraday"
     compileSdk = 35
     defaultConfig {
-        applicationId = "com.multify.intraday.control"
+        applicationId = "com.multify.intraday.simple"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "2.2.0-control"
-        resValue("string", "app_name", "Multify Control")
+        versionCode = 5
+        versionName = "2.3.0-simple"
+        resValue("string", "app_name", "Multify Simple")
     }
     buildTypes {
         getByName("release") {

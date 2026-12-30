@@ -116,7 +116,13 @@ final class Journal extends SQLiteOpenHelper {
         }catch(Exception ignored){}
         return budget();
     }
-    Actions actions(){return Actions.parse(prefs.getString("actions",""+Actions.DEFAULT));}
+    Actions actions(){return Actions.parse(prefs.getString("actions",""+Actions.SIMPLE));}
+    synchronized void simpleSettings(boolean dual,boolean shortOnSell,boolean twoPercent)throws Exception{
+        int bits=(Actions.SIMPLE&~Actions.POST)|(dual?Actions.COUNTER:0)|(shortOnSell?Actions.POST:0);
+        if(!prefs.edit().putString("actions",""+bits).putString("hard",twoPercent?"2":"1")
+             .putString("arm","0.50").putString("trail","0.10").putString("fast","1").commit())throw new IOException();
+        revision++;
+    }
     boolean fast(){return !"0".equals(prefs.getString("fast","1"));}
     synchronized boolean configure(int bits,boolean fast){
         if(bits<0)return false;
@@ -166,11 +172,19 @@ final class Journal extends SQLiteOpenHelper {
         if(!init()||!error.isEmpty()||has(id))return false;
         JSONObject row=new JSONObject().put("kind",forward?"SAMPLE":"MANUAL").put("at",at).put("id",id)
             .put("symbol",symbol).put("op",op).put("bid",bid).put("ask",ask).put("tick",tick).put("budget",budget(symbol)).put("actions",act.bits())
-            .put("arm",pref("arm",.5)/100).put("trail",pref("trail",.11)/100).put("hard",pref("hard",1)/100).put("allow",allow);
+            .put("arm",act.simple()?.005:pref("arm",.5)/100).put("trail",act.simple()?.001:pref("trail",.11)/100)
+            .put("hard",act.simple()?(pref("hard",1)==2?.02:.01):pref("hard",1)/100).put("allow",allow);
         if(!apply(row))return false;
-        try{save(row);return true;}catch(Exception ex){ready=false;init();throw ex;}
+        try{
+            if(op.equals("BUY")||op.equals("SHORT")||op.equals("BOOK"))
+                row.put("result",engine(forward).result(symbol,op,at));
+            save(row);return true;
+        }catch(Exception ex){ready=false;init();throw ex;}
     }
     synchronized JSONObject capture(String pkg,String key,String text,long post,long now)throws Exception{
+        return capture(pkg,key,text,post,now,true);
+    }
+    synchronized JSONObject capture(String pkg,String key,String text,long post,long now,boolean fresh)throws Exception{
         if(!SignalParser.SOURCE.equals(pkg)||text==null||text.isEmpty())return null;
         init();
         String id=hash(pkg+"|"+key+"|"+post+"|"+text);
@@ -179,7 +193,7 @@ final class Journal extends SQLiteOpenHelper {
         String s=ev.symbol()==null?"":ev.symbol(),fp=hash(Rules.day(post)+ev.signature());
         String state=ev.reason();
         if(ev.release()||ev.type()==SignalParser.Type.BOOK_PROFIT){
-            state=now-post>30000||post>now+1000?"Stale signal":"Observed";
+            state=!fresh?"Recovered • no trade":now-post>30000||post>now+1000?"Stale signal":"Observed";
             if(state.equals("Observed")){
                 for(var prev:latest("SIGNAL",128))if(fp.equals(prev.optString("fingerprint"))&&Math.abs(post-prev.optLong("post"))<120000){state="Duplicate update";break;}
             }
@@ -188,7 +202,7 @@ final class Journal extends SQLiteOpenHelper {
         JSONObject row=new JSONObject().put("kind","SIGNAL").put("id",id).put("fingerprint",fp).put("symbol",s)
             .put("at",now).put("post",post).put("lag",now-post).put("raw",text).put("type",ev.type().name())
             .put("low",ev.low()).put("high",ev.high()).put("target",ev.target()).put("sl",ev.stop()).put("exit",ev.exit())
-            .put("state",state).put("actions",actions().bits()).put("paused",prefs.getBoolean("pause",false)).put("processed",System.currentTimeMillis());
+            .put("state",state).put("receivedWhileOn",prefs.getBoolean("sample",false)).put("actions",actions().bits()).put("paused",prefs.getBoolean("pause",false)).put("processed",System.currentTimeMillis());
         save(row);return row;
     }
     synchronized void note(String sym,String reason){

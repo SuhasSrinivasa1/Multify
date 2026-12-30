@@ -21,13 +21,22 @@ public final class ShadowEngine {
         public final String campaign,symbol; public final Leg leg; public final Side side;
         public final long enteredAt,qty; public final double entry; final Plan plan;
         final boolean trailing;
+        final StepStop ladder;
         private double extreme,stop,exitPrice,mark; private boolean armed; private long exitedAt;
         double mfe=Double.NEGATIVE_INFINITY,mae=Double.POSITIVE_INFINITY; long activation; private Exit reason;
-        Position(String id,String sym,Leg kind,Side dir,Quote q,long n,Plan cfg,boolean trailing){
+        Position(String id,String sym,Leg kind,Side dir,Quote q,long n,Plan cfg,boolean trailing,boolean simple){
             this.trailing=trailing;
-            campaign=id;symbol=sym;leg=kind;side=dir;enteredAt=q.at();entry=q.entry(side);qty=n;plan=cfg;
-            extreme=entry;stop=round(entry*(isLong()?1-plan.hard:1+plan.hard));observe(q);
+            campaign=id;symbol=sym;leg=kind;side=dir;enteredAt=q.at();plan=cfg;
+            StepStop.Fills fills=new StepStop.Fills();fills.add(n,q.entry(side));
+            entry=fills.average();qty=fills.units();
+            ladder=simple?new StepStop(entry,isLong(),cfg.tick,plan.hard):null;
+            extreme=entry;stop=simple?ladder.stop():round(entry*(isLong()?1-plan.hard:1+plan.hard));observe(q);
+            if(ladder!=null&&ladder.update(mark))close(q,Exit.HARD_STOP);
         }
+        double mark(){return mark;}
+        private long lastQuote;
+        long lastQuoteAt(){return lastQuote;}
+        double gain(){return (mark/entry-1)*(isLong()?100:-100);}
         boolean isLong(){return side==Side.LONG;}
         double round(double v){return Rules.quantize(v,plan.tick,isLong());}
         public double stop(){return stop;} public boolean armed(){return armed;}
@@ -37,13 +46,20 @@ public final class ShadowEngine {
         double charges(){return Rules.charges(qty*(isLong()?entry:mark),qty*(isLong()?mark:entry));}
         double net(){return (isLong()?mark-entry:entry-mark)*qty-charges();}
         void observe(Quote q){
-            mark=q.exit(side);double change=(mark/entry-1)*(isLong()?1:-1);
+            lastQuote=q.at();mark=q.exit(side);double change=(mark/entry-1)*(isLong()?1:-1);
             mfe=Math.max(mfe,change);mae=Math.min(mae,change);
         }
         void close(Quote q,Exit why){if(closed())return;observe(q);exitPrice=mark;exitedAt=q.at();reason=why;}
         void tick(Quote q){
             if(closed()||q.at()<enteredAt)return;
             observe(q);
+            if(ladder!=null){
+                boolean hit=ladder.update(mark);
+                if(!armed&&ladder.armed()){armed=true;activation=q.at();}
+                stop=ladder.stop();
+                if(hit)close(q,armed?Exit.TRAIL_STOP:Exit.HARD_STOP);
+                return;
+            }
             if(isLong()?mark<=stop:mark>=stop){close(q,armed?Exit.TRAIL_STOP:Exit.HARD_STOP);return;}
             extreme=isLong()?Math.max(extreme,mark):Math.min(extreme,mark);
             if(trailing&&!armed&&mfe+1e-10>=plan.arm){armed=true;activation=q.at();}
@@ -64,6 +80,26 @@ public final class ShadowEngine {
     public List<Position> positions(){return Collections.unmodifiableList(legs);}
     boolean active(String s){return active.containsKey(s);}
     boolean open(String s){Campaign c=active.get(s);return c!=null&&c.open();}
+    boolean hasSide(String s,Side side){
+        Campaign c=active.get(s);if(c==null)return false;
+        for(Position p:c.legs)if(p.side==side&&!p.closed())return true;
+        return false;
+    }
+    String result(String symbol,String op,long at){
+        if(op.equals("BUY"))return hasSide(symbol,Side.SHORT)?"Long + short opened":"Long opened";
+        if(op.equals("SHORT"))return "Short opened";
+        Campaign c=active.get(symbol);
+        if(c==null)return "No matching position";
+        StringJoiner summary=new StringJoiner(" · ");
+        for(Position p:c.legs){
+            if(p.closed()&&p.exitedAt()!=at)continue;
+            String side=p.isLong()?"Long":"Short";
+            if(p.closed())summary.add(side+" closed");
+            else if(p.enteredAt==at)summary.add(side+" opened");
+            else summary.add(side+(p.armed()?" trailing":" held"));
+        }
+        return summary.length()==0?"Already closed":summary.toString();
+    }
     boolean booked(String s){Campaign c=active.get(s);return c!=null&&c.booked;}
     long started(String s){Campaign c=active.get(s);return c==null||c.legs.isEmpty()?0:c.legs.get(0).enteredAt;}
     String campaign(String s){return active(s)?active.get(s).id:"";}
@@ -76,7 +112,7 @@ public final class ShadowEngine {
         double cap=leg==Leg.RELEASE_LONG||leg==Leg.RELEASE_SHORT?c.actions.allocation(c.budget,false):c.budget;
         long n=(long)Math.floor(cap/q.entry(side));
         if(n<=0||q.bid<=c.cfg.tick)return null;
-        Position p=new Position(c.id,s,leg,side,q,n,c.cfg,c.actions.on(Actions.TRAILING));legs.add(p);c.legs.add(p);return p;
+        Position p=new Position(c.id,s,leg,side,q,n,c.cfg,c.actions.on(Actions.TRAILING),c.actions.simple());legs.add(p);c.legs.add(p);return p;
     }
     public boolean release(String id,String s,Quote q,double budget,double legacy){
         return release(id,s,q,budget*legacy,new Plan(0,ARM,TRAIL,HARD));
@@ -106,6 +142,30 @@ public final class ShadowEngine {
     boolean book(String id,String s,Quote q,boolean allowNew,Actions act,double budget,Plan plan){
         Campaign c=active.get(s);if(c==null||ids.contains(id)||c.booked||id==null||id.isEmpty())return false;
         check(s,q);ids.add(id);c.booked=true;
+        if(c.actions.simple()){
+            // The SELL quote itself can reach a new floor. Evaluate it before interpreting the alert.
+            boolean hasShort=false;
+            for(Position p:c.legs){
+                if(p.closed())continue;
+                p.tick(q);
+                if(!p.isLong()&&!p.closed())hasShort=true;
+                if(!p.closed()&&!p.armed()&&act.on(Actions.CLOSE)&&(p.isLong()||c.direct))
+                    p.close(q,Exit.BOOK_PROFIT);
+            }
+            // An existing short keeps its own fill, stop and high-water mark. Never stack it.
+            if(allowNew&&act.on(Actions.POST)&&!c.direct&&!hasShort){
+                double cap=Math.min(c.budget,budget);
+                if(c.open())cap/=2;
+                double used=0;
+                for(Position p:c.legs)if(!p.closed())used+=p.entry*p.qty;
+                cap=Math.min(cap,Math.min(c.budget,budget)-used);
+                if(cap>=q.bid){
+                    c.budget=cap;c.cfg=plan;
+                    open(c,s,Leg.BOOK_SHORT,Side.SHORT,q);
+                }
+            }
+            return true;
+        }
         if(!act.on(Actions.CLOSE)){
             for(Position p:c.legs)p.tick(q);
             return true;

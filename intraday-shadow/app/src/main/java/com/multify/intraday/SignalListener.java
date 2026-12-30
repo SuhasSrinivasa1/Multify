@@ -35,7 +35,7 @@ public final class SignalListener extends NotificationListenerService {
         var context=getApplicationContext();
         ingest.execute(()->{
             Journal j=Journal.get(context);
-            try{synchronized(j){var row=j.capture(SignalParser.SOURCE,key,msg,post,now);if(row!=null)Collector.get(context).onSignal(row,fresh);}}
+            try{synchronized(j){var row=j.capture(SignalParser.SOURCE,key,msg,post,now,fresh);if(row!=null)Collector.get(context).onSignal(row,fresh);}}
             catch(Exception ignored){j.note("","Capture failed. Check storage and listener access.");}
         });
     }
