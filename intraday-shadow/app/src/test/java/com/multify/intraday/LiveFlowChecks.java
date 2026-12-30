@@ -197,6 +197,10 @@ public class LiveFlowChecks {
         assertTrue(g.operations.indexOf("X")<g.operations.lastIndexOf("E"));
         notifyTrade(AndroidChecks.SELL);assertEquals(2,g.entries);
     }
+    @Test public void stopFailurePausesDeskEvenAfterEmergencyExit()throws Exception{
+        startDesk();g.reject=true;notifyTrade(AndroidChecks.BULL);
+        assertEquals(1,g.closes);assertEquals(0,g.net);assertFalse(c.real.armed);
+    }
     @Test public void noReversalIfPartiallyFilled()throws Exception{
         startDesk();notifyTrade(AndroidChecks.BULL);g.partialExit=true;notifyTrade(AndroidChecks.SELL);
         assertEquals(98,g.net);assertEquals(1,g.entries);assertEquals(1,g.closes);

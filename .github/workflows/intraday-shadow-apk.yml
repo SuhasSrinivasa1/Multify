@@ -29,6 +29,10 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
       - name: Broker simulator and parser regression
         run: bash checks/run.sh
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented
+          key: android-v34-v35-robolectric-4.14.1-i7
       - name: Android tests and single non-debuggable build
         run: |
           set -eo pipefail
@@ -40,7 +44,7 @@ jobs:
           if ! gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease; then
             # Retry only a failed Robolectric SDK download. Never ignore test or compiler failures.
             grep -q 'Failed to fetch maven artifact org.robolectric:android-all-instrumented:' app/build/test-results/testDebugUnitTest/TEST-*.xml || exit 1
-            sleep 5
+            export TEST_MAVEN_MIRROR=https://maven-central.storage-download.googleapis.com/maven2
             gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease
           fi
           python3 - <<'PY'
@@ -72,4 +76,4 @@ jobs:
             intraday-shadow/apk-badging.txt
           if-no-files-found: error
       - if: failure()
-        run: grep -h -A 25 '<failure' app/build/test-results/testDebugUnitTest/*.xml | head -150 || true
+        run: grep -hE '<failure|Caused by:|at com.multify.intraday.' app/build/test-results/testDebugUnitTest/*.xml | cut -c1-350 | sort -u | head -80 || true

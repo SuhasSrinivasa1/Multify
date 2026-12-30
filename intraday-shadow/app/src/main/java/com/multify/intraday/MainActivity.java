@@ -266,7 +266,12 @@ public final class MainActivity extends AppCompatActivity {
             JSONObject outcome=j.action(e.optString("id"));String state=e.optString("state");
             if(outcome!=null){
                 String result=outcome.optString("result",outcome.optString("reason",outcome.optString("op")));
-                add(body,text(result+"  ·  "+Math.max(0,outcome.optLong("at")-e.optLong("at"))+" ms",14,outcome.has("reason")||result.contains("skipped")?warn:ink,true));
+                long decision=outcome.optLong("at");
+                if("LIVE".equals(outcome.optString("kind"))){
+                    result=collector.real.ledger.getString("outcome."+e.optString("id"),result);
+                    decision=collector.real.ledger.getLong("decision."+e.optString("id"),decision);
+                }
+                add(body,text(result+"  ·  "+Math.max(0,decision-e.optLong("at"))+" ms",14,outcome.has("reason")||result.contains("skipped")?warn:ink,true));
             }else if(!state.equals("Observed"))note(body,state);
             else if(!e.optBoolean("receivedWhileOn")||e.optBoolean("paused"))note(body,"New entries were off");
             else note(body,System.currentTimeMillis()-e.optLong("at")<30000?"Waiting for a price":"No eligible price");

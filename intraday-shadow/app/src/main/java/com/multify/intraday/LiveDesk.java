@@ -199,6 +199,8 @@ final class LiveDesk {
     }
     private void result(String id,String sym,String text){
         try{
+            if(!id.isEmpty()&&!ledger.edit().putString("outcome."+id,"Real · "+text)
+                  .putLong("decision."+id,c.now()).commit())throw new IOException();
             if(!id.isEmpty()&&!c.db.has("event-"+id)&&!c.db.has("skip-"+id))
                 c.db.save(new JSONObject().put("kind","LIVE").put("id","event-"+id).put("at",c.now())
                     .put("symbol",sym).put("result","Real · "+text));
@@ -266,6 +268,10 @@ final class LiveDesk {
             dispatchSession=key;dispatchSymbol=sym;dispatchEvent=event;
             f.enter();verified.put(sym,c.now());dirty=true;
             result(event,sym,(sell?"SHORT":"BUY")+" · "+f.data.optString("phase"));publish();
+            if(f.data.optBoolean("risk")){
+                pause("Broker risk alert · new entries off");
+                warning(sym+" · Check Groww now · "+f.data.optString("why","Protection problem"));
+            }
         }catch(Exception e){
             pause("Order status uncertain. New orders off.");
             warning(sym+" · Check Groww now · "+display(e));dirty=true;throw e;
@@ -338,11 +344,14 @@ final class LiveDesk {
             var f=legs.get(s);long deadline=reverseBy.getOrDefault(s,0L);
             if(f==null||!armed||c.now()>=deadline||!f.data.optString("sellEvent").equals(latest.get(s))){
                 reversals.remove(s);
-                last=s+" · No short · interrupted or expired SELL";changed();continue;
+                if(f!=null)result(f.data.optString("sellEvent"),s,"No short · interrupted or expired SELL");
+                continue;
             }
             if(!f.flat())continue;
             reversals.remove(s);
-            if(f.sign<0||f.data.optLong("filled")<=0||f.data.optBoolean("risk"))continue;
+            if(f.sign<0||f.data.optLong("filled")<=0||f.data.optBoolean("risk")){
+                result(f.data.optString("sellEvent"),s,"No short · no eligible long fill");continue;
+            }
             try{
                 // The long's exit, stop and net must all be settled. Fetch a new executable bid.
                 need(f.data.optLong("closed")==f.data.optLong("filled"),"Long exit still unconfirmed");
@@ -350,7 +359,10 @@ final class LiveDesk {
                 need(q.usable(c.now()),"New short needs a fresh bid");
                 double cap=Math.min(f.data.getDouble("cap"),c.db.budget(s)/2);
                 start(s,true,cap,q.bid(),q.bid(),deadline,f.data.getString("sellEvent"),true,session.get());
-            }catch(Exception e){warning(s+" · Short held · "+display(e));}
+            }catch(Exception e){
+                result(f.data.optString("sellEvent"),s,"Short check · "+display(e));
+                warning(s+" · Check short status · "+display(e));
+            }
         }
         if(!armed&&!exposed())stopService();
     }
