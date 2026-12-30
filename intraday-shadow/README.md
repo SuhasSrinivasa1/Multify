@@ -1,27 +1,25 @@
-# Multify Simple 2.4.0
+# Multify Intraday 3.0.0
 
-Install Multify-Intraday-2.4.0-simple.apk. It uses the independent Android package com.multify.intraday.simple24. The build is non-debuggable and signed by the CI debug key. No previous installation needs to be removed. Credentials and Android permissions stay with their original installation. Leave any existing protection or open broker positions under their original supervision.
+Multify 3 can send real NSE cash intraday orders to Groww. The Real money switch starts off. Installing the APK, signing in, granting notification access and switching on simulation never authorize real entries.
 
-## Using the app
+## Set up
 
-1. In Home, select Connect Groww. Enter the TOTP token, TOTP secret and registered static IP on the phone. Save & connect encrypts them locally and checks the connection. You can use a daily token instead.
-2. Allow notification access for Multify Simple 2.4 alerts. Set the budget with the wallet icon. The sliders icon controls whether to open a short on BUY and whether to start a short on SELL. Only the latter is enabled by default.
-3. Turn on Follow Multify alerts. Only fresh eligible alerts can start simulated trades. Pausing blocks new entries and keeps monitoring open trades while quotes remain available. Check Alerts for each decision and Trades for closed positions.
+1. Install Multify-Intraday-3.0.0.apk. Android treats com.multify.intraday.live3 as a separate app. The workflow uses a temporary personal signing key for this build. Future builds signed with different keys cannot replace it in place. Preserve any active order supervision before changing installations.
+2. Use Connect Groww on the phone. Enter the TOTP token, Base32 secret and registered fixed IP, or use the daily token option. Saved values are masked. Reconnect on the same network as needed. The IP comparison uses api.ipify.org without sending the Groww login there.
+3. Allow Android notification access for Multify 3 alerts and allow trade warnings. Set the budget using the wallet. Review stock overrides and the Open a short on SELL option. Disable simultaneous simulated entries for live use.
+4. Keep real trading off until a broker-approved test verifies the complete entry, partial fill, stop placement and amendment, cancellation and restart path. The automated suite uses a test broker. It cannot validate your actual account. The on-device verification switch records your confirmation for this activation. It cannot inspect external test results.
+5. Once verified, use Real money and Enable real orders today on the registered network during normal entry hours, 09:15 to before 15:00 IST. Check the mode line and account alerts. Existing notifications and previously missed orders are never replayed into live trading.
 
-The saved Groww screen shows a masked Saved label for each stored item. Edit only the fields you need to change. Blank edits keep the earlier values. Sign-in status is separate. An IP comparison with api.ipify.org is performed without sending Groww credentials to that service.
+## Trading rules
 
-## Fixed rules
+A qualifying BUY opens a long. A matching Book Profit SELL requests a long exit even if trailing has started. By default, after the exit and zero net MIS shares are confirmed, the same fresh SELL can start a short. A direct bearish release can open a short. Book Profit on a direct short covers it. Independent long and short positions in one stock are available only in simulation.
 
-BUY starts a simulated long. The optional short opens on the same quote. When a short can overlap the long, half the stock budget is reserved for each side. SELL means a matching Multify Book Profit alert. It closes an unarmed long, keeps a trailing long under its own stop and opens a short by default if one is absent. The short keeps its half after a long exits. A new short checks the actual intended share count. On low depth or wide spread, an exit proceeds independently while the short may wait up to three seconds for an eligible quote. An existing short is never doubled. A separate bearish release starts a short and a matching Book Profit can cover it. Alerts before the switch, duplicates, unknown sources and stale quotes cannot start trades.
+With reversal on, each direction gets half the stock budget. A ₹20,000 setting means up to ₹10,000 for the long and up to ₹10,000 for its replacement short. A direct bearish entry can use the full stock budget. Multiple stocks can trade at once. The ceiling applies to entry sizing per stock. Losses and execution prices can differ from the plan.
 
-Both directions start with a fixed 2% stop. The reference is the quantity-weighted average entry of each side. A profit of 0.50% sets the first floor. Every completed 0.10 percentage point adds one step. A gap is recorded at the next eligible executable quote. The displayed floor is a trigger level before fees, never a guarantee.
+Each side uses a 2% initial broker stop-limit from the average fill price. The phone follows the executable bid for a long and ask for a short. The first profit trigger is +0.50% and each completed +0.10 percentage point advances the requested stop, with exchange tick rounding. Groww must confirm the new trigger. The phone must stay connected for further changes. There is a gap between entry execution and confirmed protection. Fast moves, delayed prices or rejected orders can leave a position exposed. Trigger levels do not guarantee execution or net profit.
 
-## Price and order checks
+After 15:00 IST the live session allows exits only. At 15:10 IST the monitor starts requesting intraday closure. Turning Real money off pauses new entries. Existing app trades still require monitoring. Exit all live trades requests exits for app-owned trades only. Always verify positions, pending orders and cancellations in Groww, especially after warnings or connection loss. Never run competing order automation in the same account.
 
-Allow trade warnings for updates about interrupted monitoring or skipped signals. The app tries the Groww market-depth and equity order feeds on the registered connection. REST quotes provide a fallback. Groww order updates prompt a read-only comparison of open MIS quantities with pending broker stop orders. The app cannot create stops or manage real orders. Always review the actual order status in Groww.
+## Build and checks
 
-## Release status
-
-The APK simulates trades from Groww bid and ask quotes. It cannot send real orders, protect a Groww position or guarantee a fill price. One Groww MIS position nets trades in the same symbol. Independent long and short positions only exist in the simulator. Restarting the process pauses new entries. Missing network, session expiry, OS suspension and API delays can interrupt monitoring.
-
-The dedicated GitHub workflow uses JDK 17, Gradle 8.9 and Android SDK 35. It runs checks/run.sh, the Android JVM tests and assembleRelease, verifies the APK signature and identity and publishes a single APK with its checksum.
+The dedicated GitHub workflow uses Java 17, Gradle 8.9 and Android SDK 35. It runs checks/run.sh, Android JVM tests, a non-debuggable release build, APK signature verification, package checks and SHA-256 verification. Test doubles stay outside the release APK. No account credentials are embedded or supplied to CI.

@@ -201,6 +201,19 @@ public class LiveFlowChecks {
         startDesk();g.reject=true;notifyTrade(AndroidChecks.BULL);
         assertEquals(1,g.closes);assertEquals(0,g.net);assertFalse(c.real.armed);
     }
+    @Test public void sellAfterEntryWindowOnlyExits()throws Exception{
+        startDesk();notifyTrade(AndroidChecks.BULL);assertEquals(100,g.net);
+        g.time=Rules.time(g.time).withHour(15).withMinute(2).toInstant().toEpochMilli();
+        notifyTrade(AndroidChecks.SELL);
+        assertEquals(0,g.net);assertEquals(1,g.entries);assertEquals(1,g.closes);
+    }
+    @Test public void sellBeforeTrailConfirmsFlatBeforeShort()throws Exception{
+        startDesk();notifyTrade(AndroidChecks.BULL);g.value=99.5;
+        var original=c.real.legs.get("ABC");
+        notifyTrade(AndroidChecks.SELL);
+        assertTrue(original.flat());assertEquals(1,g.closes);assertEquals(-100,g.net);
+        assertTrue(c.real.legs.get("ABC").protectedNow());
+    }
     @Test public void noReversalIfPartiallyFilled()throws Exception{
         startDesk();notifyTrade(AndroidChecks.BULL);g.partialExit=true;notifyTrade(AndroidChecks.SELL);
         assertEquals(98,g.net);assertEquals(1,g.entries);assertEquals(1,g.closes);

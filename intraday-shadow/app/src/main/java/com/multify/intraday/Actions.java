@@ -1,6 +1,6 @@
 package com.multify.intraday;
 
-/** Immutable routing choices saved with each study event. No orders. */
+/** Routing choices shared by simulation and the live arm dialog. */
 record Actions(int bits) {
     static final int BUY=1, COUNTER=2, CLOSE=4, POST=8, DIRECT=16, TRAILING=32, EXTRA=64;
     static final int DEFAULT=BUY|CLOSE|TRAILING;

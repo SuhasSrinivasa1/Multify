@@ -47,11 +47,12 @@ final class LiveDesk {
     }
     boolean operating(){return armed||starting||needsRecovery||!open.isEmpty();}
     boolean exposed(){return needsRecovery||!open.isEmpty();}
-    private boolean validEntry(){
+    private boolean validEntry(){return validSession()&&Rules.start(c.now());}
+    private boolean validSession(){
         LiveFlow.Market b=broker;
         return armed&&TradeService.active&&SignalListener.connected&&b!=null&&b.same()&&
             c.db.actions().bits()==flags&&c.db.error.isEmpty()&&Rules.day(c.now()).equals(Rules.day(armedAt))&&
-            !Rules.session(c.now()).equals("Exits only")&&!Rules.session(c.now()).equals("Close studies");
+            (Rules.start(c.now())||Rules.session(c.now()).equals("Exits only")&&exposed());
     }
     private void changed(){c.db.revision++;}
     private String display(Exception e){
@@ -121,7 +122,15 @@ final class LiveDesk {
             if(!row.optBoolean("flat")){
                 need(row.getString("owner").equals(b.owner()),"Use the original Groww account");
                 var f=LiveFlow.recover(b,ledger,item.getKey());
-                need(f.day.equals(Rules.day(c.now())),"Earlier order unresolved. Review it in Groww.");
+                if(f.day.compareTo(Rules.day(c.now()))<0){
+                    // DAY orders cannot authorize cross-session writes. Require a fresh, quiet book.
+                    b.inventory(f.symbol);
+                    f.data.put("archived",true).put("flat",true).put("flatAt",c.now());
+                    f.phase("Previous day flat now · review past fills in Groww");
+                    last=f.symbol+" · Previous day flat now · review past fills in Groww";
+                    continue;
+                }
+                need(f.day.equals(Rules.day(c.now())),"Check phone date and earlier orders in Groww.");
                 need(recovered.put(f.symbol,f)==null,"Overlapping orders require review");
             }
         }
@@ -137,6 +146,9 @@ final class LiveDesk {
                 var b=new GrowwOrders(api,this::mayDispatch);b.check();restore(b);
                 if(needsRecovery){
                     service();banner="Managing existing real trades · new entries off";dirty=true;schedule();
+                }else{
+                    banner="No current MIS position for recovered orders · check past fills in Groww";
+                    changed();stopService();
                 }
             }catch(Exception ex){warning("Verify open positions in Groww · "+display(ex));}
         });
@@ -186,7 +198,7 @@ final class LiveDesk {
         if(broker!=null){
             for(var item:ledger.getAll().entrySet())if(item.getKey().startsWith("leg.")){
                 JSONObject row=new JSONObject((String)item.getValue());
-                if(broker.owner().equals(row.optString("owner"))&&row.optBoolean("flat")&&row.optLong("filled")>0)
+                if(broker.owner().equals(row.optString("owner"))&&row.optBoolean("flat")&&!row.optBoolean("archived")&&row.optLong("filled")>0)
                     history.add(row);
             }
             history.sort((a,b)->Long.compare(b.optLong("flatAt"),a.optLong("flatAt")));
@@ -225,7 +237,7 @@ final class LiveDesk {
         boolean sell=kind.equals("BOOK_PROFIT"),direct=kind.equals("SHORT_OBSERVATION");
         long deadline=event.optLong("post")+Ticket.ALERT_AGE;
         try{
-            need(key==session.get()&&validEntry()&&c.now()<=deadline&&event.optLong("post")<=event.optLong("at")&&
+            need(key==session.get()&&(sell?validSession():validEntry())&&c.now()<=deadline&&event.optLong("post")<=event.optLong("at")&&
                  event.optLong("at")<=c.now(),"Session changed or alert expired");
             String fingerprint=event.getString("fingerprint");
             need(!ledger.contains("signal."+fingerprint),"Duplicate notification");
@@ -235,7 +247,7 @@ final class LiveDesk {
                 need(f!=null&&f.day.equals(Rules.day(c.now()))&&f.data.optLong("start")<=event.optLong("at")&&
                     !f.data.has("sellEvent")&&!f.data.optBoolean("fromSell"),"No matching live entry");
                 f.data.put("sellEvent",id);f.save();
-                if(f.sign>0&&new Actions(flags).on(Actions.POST)){
+                if(f.sign>0&&validEntry()&&new Actions(flags).on(Actions.POST)){
                     reversals.add(s);reverseBy.put(s,deadline);
                 }
                 if(!f.flat())f.requestExit("Multify SELL");
@@ -282,7 +294,7 @@ final class LiveDesk {
         LiveFlow.Market b=broker;
         if(b==null)return;
         long now=c.now();
-        if(armed&&(!validEntry()||!Rules.start(now))){
+        if(armed&&!validSession()){
             pause("Live entries paused · monitoring existing trades");
         }
         if(!b.same()){
@@ -291,6 +303,15 @@ final class LiveDesk {
         }
         boolean force=dirty,changed=false;
         dirty=false;
+        // Rotate REST snapshots when several positions lose depth at the same time.
+        String fallback=null;
+        long oldest=Long.MAX_VALUE;
+        if(now>=nextPrice)for(var f:legs.values()){
+            long seen=polled.getOrDefault(f.symbol,0L);
+            if(!f.flat()&&f.protectedNow()&&seen<oldest&&now-seen>=500){
+                fallback=f.symbol;oldest=seen;
+            }
+        }
         for(var f:new ArrayList<>(legs.values())){
             String s=f.symbol;
             try{
@@ -311,7 +332,7 @@ final class LiveDesk {
                     }
                 }
                 boolean due=now-verified.getOrDefault(s,0L)>=1800;
-                if(!f.data.optBoolean("exit")&&f.protectedNow()&&now>=nextPrice&&now-polled.getOrDefault(s,0L)>=500){
+                if(s.equals(fallback)&&f.protectedNow()&&now-polled.getOrDefault(s,0L)>=500){
                     nextPrice=now+250;polled.put(s,now);
                     try{
                         quote=b.quote(s);move|=f.mark(quote);

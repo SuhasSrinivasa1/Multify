@@ -87,7 +87,7 @@ public final class MainActivity extends AppCompatActivity {
     void toast(String msg){Toast.makeText(this,msg,Toast.LENGTH_LONG).show();}
     void draw(){
         if(isDestroyed()||isFinishing())return;
-        modeLine.setText(collector.real.armed?"REAL MONEY · LIVE":collector.real.starting?"CHECKING GROWW":
+        modeLine.setText(collector.real.armed?(Rules.start(collector.now())?"REAL MONEY · LIVE":"REAL MONEY · EXITS ONLY"):collector.real.starting?"CHECKING GROWW":
             collector.real.exposed()?"REAL POSITIONS · ENTRIES OFF":collector.following()?"SIMULATION · REAL MONEY OFF":"REAL MONEY OFF");
         int y=scroll.getScrollY();body.removeAllViews();visible=j.revision;
         if(!j.error.isEmpty())add(body,text(j.error,15,warn,true));
@@ -158,9 +158,10 @@ public final class MainActivity extends AppCompatActivity {
             note(cell,x.optString("phase")+" · "+when(x.optLong("updated")));
             note(cell,fmt("%d filled · %d open · Avg %s",x.optLong("filled"),qty,money(x.optDouble("average"))));
             if(!history){
-                note(cell,"Broker stop "+(x.optLong("covered")==qty&&qty>0?money(x.optDouble("confirmed")):"Awaiting confirmation"));
-                if(x.has("desired"))note(cell,"Desired stop "+money(x.optDouble("desired"))+" · "+x.optInt("locked")/100.0+"% locked step");
-                if(qty>0&&(x.optLong("covered")!=qty||x.optBoolean("risk")))add(cell,text("Verify protection in Groww now",14,warn,true));
+                boolean checked=x.optLong("covered")==qty&&qty>0&&!x.has("cancelS")&&!x.has("amend")&&!x.optBoolean("risk");
+                note(cell,checked?"Last confirmed broker stop "+money(x.optDouble("confirmed")):"Broker stop · verify in Groww");
+                if(x.has("desired"))note(cell,"Desired stop "+money(x.optDouble("desired"))+" · "+x.optInt("locked")/100.0+"% step");
+                if(qty>0&&!checked)add(cell,text("Verify protection in Groww now",14,warn,true));
             }else note(cell,"Gross before fees "+money(x.optDouble("gross")));
             add(body,cell);rule();
         }
@@ -191,7 +192,9 @@ public final class MainActivity extends AppCompatActivity {
             if(api.saved())primary(c,"Connect with saved login",()->connect("","","",Mode.SAVED));
             else primary(c,"Connect Groww",this::login);
         }else if(!listening)primary(c,"Allow Multify notifications",this::permission);
-        if(!real.banner.isEmpty())add(c,text(real.banner,14,real.armed?fg:warn,true));
+        if(real.armed&&!Rules.start(collector.now()))note(c,"Exits only · no new positions after 15:00 IST");
+        if(!real.banner.isEmpty()&&!(real.armed&&!Rules.start(collector.now())&&real.banner.startsWith("Live on")))
+            add(c,text(real.banner,14,real.armed?fg:warn,true));
         if(real.exposed()){
             if(!real.armed&&ready)button(c,"Recheck live positions",real::recover);
             button(c,"Exit all live trades",this::confirmExit);

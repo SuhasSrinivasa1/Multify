@@ -183,8 +183,15 @@ public class AndroidChecks {
         try(var controller=Robolectric.buildActivity(MainActivity.class).setup()){
             var a=controller.get();a.draw();
             View panel=a.getWindow().getDecorView();
-            assertTrue(label(panel,"SIMULATION  ·  NO LIVE ORDERS"));
-            assertFalse(switchFor(panel,"Follow Multify alerts").isChecked());
+            assertTrue(label(panel,"REAL MONEY OFF"));
+            assertFalse(label(panel,"REAL MONEY · LIVE"));
+            var live=switchFor(panel,"Real money");
+            assertNotNull(live);assertFalse(live.isChecked());
+            assertFalse(switchFor(panel,"Simulate Multify alerts").isChecked());
+            live.performClick();
+            assertFalse(Collector.get(ctx).real.armed);
+            assertFalse(switchFor(panel,"Real money").isChecked());
+            assertTrue(label(panel,"REAL MONEY OFF"));
             assertFalse(label(panel,"Start sampling"));assertFalse(label(panel,"Replay desk"));
             var login=a.login();View l=login.getWindow().getDecorView();
             assertTrue(label(l,"TOTP token"));assertTrue(label(l,"TOTP secret"));assertTrue(label(l,"Registered static IP"));
