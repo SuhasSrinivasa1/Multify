@@ -13,6 +13,7 @@ final class LiveFlow {
     static final class NotSent extends IOException {}
     interface Port {
         String owner();long now();
+        default void checkpoint(String data){}
         long net(String symbol)throws Exception;
         JSONObject detail(String reference,String id)throws Exception;
         JSONObject post(String operation,JSONObject body,long entryDeadline)throws Exception;
@@ -90,7 +91,9 @@ final class LiveFlow {
     }
     void save()throws Exception{
         data.put("updated",port.now());
-        if(!store.edit().putString(key,data.toString()).commit())throw new IOException("Journal write");
+        String encoded=data.toString();
+        if(!store.edit().putString(key,encoded).commit())throw new IOException("Journal write");
+        try{port.checkpoint(encoded);}catch(RuntimeException ignored){}
     }
     void phase(String value)throws Exception{data.put("phase",value);save();}
     void own()throws Exception{

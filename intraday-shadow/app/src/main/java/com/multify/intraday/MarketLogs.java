@@ -1,0 +1,175 @@
+package com.multify.intraday;
+
+import android.content.Context;
+import android.os.SystemClock;
+import org.json.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
+import java.io.*;
+import static com.multify.intraday.MarketStudy.*;
+
+/** Best-effort observation. Nothing here has a route to authorize, cancel or modify an order. */
+final class MarketLogs {
+    private static Thread thread(Runnable r){
+        Thread t=new Thread(r,"multify-logs");t.setDaemon(true);t.setPriority(Thread.MIN_PRIORITY);return t;
+    }
+    final Collector c;final LogBook book;
+    StudySource source;
+    final AtomicLong dropped=new AtomicLong();
+    final AtomicBoolean exporting=new AtomicBoolean();
+    volatile String progress="";
+    private final ThreadPoolExecutor db=new ThreadPoolExecutor(1,1,25,TimeUnit.SECONDS,
+        new ArrayBlockingQueue<>(2048),MarketLogs::thread);
+    private final ScheduledThreadPoolExecutor io=new ScheduledThreadPoolExecutor(1,MarketLogs::thread);
+    private final Map<String,Long> sampled=new ConcurrentHashMap<>(),latest=new ConcurrentHashMap<>();
+    private volatile long nextWake;
+    private ScheduledFuture<?> daily;
+    MarketLogs(Context ctx,Collector c){
+        this.c=c;book=new LogBook(ctx);source=new StudySource(c);
+        db.allowCoreThreadTimeOut(true);io.setRemoveOnCancelPolicy(true);
+    }
+    interface Work{void run()throws Exception;}
+    private void submit(Work action){
+        try{db.execute(()->{try{action.run();}catch(Exception e){dropped.incrementAndGet();}});}
+        catch(Exception ex){dropped.incrementAndGet();}
+    }
+    void flush()throws Exception{db.submit(()->{}).get(10,TimeUnit.SECONDS);}
+    void close(){io.shutdownNow();db.shutdownNow();book.close();}
+    void status(String type,String message){
+        long now=c.now();
+        submit(()->book.insert(now,"SYSTEM",new JSONObject().put("category",type).put("message",message)));
+    }
+    void http(String method,int code,long latency){
+        long now=c.now();
+        submit(()->book.insert(now,"HTTP",new JSONObject().put("operation",method).put("status",code).put("duration_ms",Math.max(0,latency))));
+    }
+    void checkpoint(String serialized){
+        submit(()->{
+            var leg=LogBook.trade(new JSONObject(serialized));
+            book.insert(leg.optLong("updated",c.now()),"BROKER",leg);
+        });
+    }
+    void quote(String symbol,JSONObject q,long at,String origin){
+        if(symbol==null||q==null)return;
+        String k=origin+"|"+symbol;
+        if(at-sampled.getOrDefault(k,0L)<1000)return;
+        sampled.put(k,at);
+        if(origin.equals("REST"))latest.put(symbol,at);
+        submit(()->book.insert(at,"QUOTE",LogBook.snapshot(symbol,q,origin,"")));
+    }
+    private static String why(Exception e){
+        if(e instanceof StudySource.Unavailable u)return u.code;
+        if(e instanceof IOException)return "NETWORK";
+        return "INCOMPLETE_DATA";
+    }
+    void alert(JSONObject a,boolean fresh,String mode){
+        if(a==null)return;
+        String id=a.optString("id"),s=a.optString("symbol");
+        long at=a.optLong("at");
+        submit(()->book.insert(at,"CONTEXT",new JSONObject().put("event",id).put("mode",mode).put("fresh",fresh)));
+        if(!fresh||!LogBook.candidate(a)||!LiveFlow.inSession(at))return;
+        try{
+            // Let the trading quote arrive first. This independent read cannot hold the trade worker.
+            io.schedule(()->{
+                try{
+                    if(!source.ready()||c.now()-at>30000)return;
+                    for(String symbol:new String[]{s,INDEX[0],INDEX[1]}){
+                        if(c.now()-at>30000||!source.ready())break;
+                        long previous=latest.getOrDefault(symbol,0L);
+                        if(previous>=at||!symbol.equals(s)&&at-previous<5000)continue;
+                        try{
+                            JSONObject q=source.fetch(symbol,null,0);long received=c.now();
+                            latest.put(symbol,received);
+                            submit(()->book.insert(received,"QUOTE",LogBook.snapshot(symbol,q,"ALERT_READ",id)));
+                        }catch(Exception e){
+                            String reason=why(e);status("QUOTE",symbol+" · "+reason);
+                            if(stopRead(reason))break;
+                        }
+                    }
+                }catch(Exception e){dropped.incrementAndGet();}
+            },1200,TimeUnit.MILLISECONDS);
+            resume();
+        }catch(Exception e){dropped.incrementAndGet();}
+    }
+    static boolean stopRead(String reason){
+        return reason.matches("HTTP_(401|403|429)|DATA_BUDGET|COOLDOWN|PAUSED|LIVE_PRIORITY|OFFLINE|IP_UNVERIFIED");
+    }
+    /** Arm a local after-close task while the process exists. Opening Logs can recover a missed run. */
+    synchronized void resume(){
+        try{
+            long now=c.now();String day=Rules.day(now);
+            long closeAt=stamp(day,LENGTH+2);
+            if(now<closeAt){
+                if(daily==null||daily.isDone())daily=io.schedule(this::resume,closeAt-now+1000,TimeUnit.MILLISECONDS);
+                return;
+            }
+            if(!source.ready()||c.real.operating()||now<nextWake)return;
+            nextWake=now+300000;
+            io.execute(()->{
+                try{
+                    var alerts=LogBook.signals(c.db,day);
+                    enrich(day,alerts,false);
+                }catch(Exception ex){status("HISTORY","After-close read incomplete");}
+            });
+        }catch(Exception ignored){dropped.incrementAndGet();}
+    }
+    String enrich(String day,List<JSONObject> alerts,boolean interactive)throws Exception{
+        long now=c.now(),began=SystemClock.elapsedRealtime();
+        int to=(int)Math.min(LENGTH,Math.floorDiv(now-stamp(day,0),60000L));
+        if(to<1)return "NO_COMPLETED_MINUTES";
+        if(c.real.operating())return "LIVE_PRIORITY";
+        if(!source.ready())return "OFFLINE_CACHE";
+        if(LiveFlow.inSession(now)&&(c.watching>0||c.following()))return "MONITORING_PRIORITY";
+        List<String> work=new ArrayList<>(LogBook.universe(alerts));
+        if(work.isEmpty())return "NO_ELIGIBLE_SIGNALS";
+        int failures=0;
+        for(int i=0;i<work.size();i++){
+            if(!interactive&&exporting.get())return "EXPORT_IN_PROGRESS";
+            if(SystemClock.elapsedRealtime()-began>60000)return "TIME_BUDGET";
+            if(c.real.operating()||c.busy||!source.ready())return "PAUSED";
+            String s=work.get(i);var prev=book.cache(day,s);
+            if(interactive)progress="Checking minute data · "+(i+1)+" / "+work.size();
+            if(prev.data().count<to&&(prev.at()==0||now-prev.at()>45000||
+                  prev.at()<stamp(day,LENGTH+2)&&now>=stamp(day,LENGTH+2))){
+                try{
+                    JSONObject response=source.fetch(s,day,to);
+                    Series series=StudySource.normalize(day,to,response);
+                    for(int k=0;k<to;k++)if(series.bars[k]==null&&prev.data().bars[k]!=null)series.add(k,prev.data().bars[k]);
+                    book.put(day,s,c.now(),series.count>=to?"OK":"PARTIAL",series);
+                    failures=0;
+                }catch(Exception ex){
+                    String reason=why(ex);
+                    if(stopRead(reason))return reason;
+                    book.put(day,s,c.now(),reason,prev.data());
+                    if(reason.equals("NETWORK")&&++failures>=2)return "NETWORK";
+                }
+            }
+            for(int ix=0;ix<INDEX.length;ix++)if(INDEX[ix].equals(s)&&book.cache(day,s).data().count<to&&!work.contains(PROXY[ix]))
+                work.add(i+1,PROXY[ix]);
+        }
+        return "CHECKED";
+    }
+    interface Done {void finish(boolean success,String message);}
+    interface Sink {OutputStream open()throws Exception;}
+    void export(String day,Sink target,Done done){
+        if(!exporting.compareAndSet(false,true)){done.finish(false,"A log export is already running");return;}
+        progress="Preparing local logs…";
+        io.execute(()->{
+            boolean ok=false;String message;
+            try{
+                var alerts=LogBook.signals(c.db,day);
+                String status;
+                try{status=enrich(day,alerts,true);}catch(Exception ex){status=why(ex);}
+                progress="Writing the daily ZIP…";flush();
+                var report=new DailyZip(this,day,alerts,status);
+                try(var out=target.open()){
+                    if(out==null)throw new IOException();
+                    report.write(out);
+                }
+                ok=true;message=report.summary();
+            }catch(Exception e){message="Could not finish the ZIP. The original logs are still on this phone.";}
+            progress=message;exporting.set(false);done.finish(ok,message);
+        });
+    }
+}

@@ -17,7 +17,7 @@ final class Collector {
     final Map<String,String> newest=new ConcurrentHashMap<>();
     final QuoteQueue queue=new QuoteQueue();
     private ScheduledFuture<?> timer;
-    final LiveDesk real;
+    final LiveDesk real;final MarketLogs logs;
     final Notices notice;final GrowwFeed feed;final BrokerMonitor broker;
     final ExecutorService reads=Executors.newSingleThreadExecutor();
     final Map<String,Long> streamed=new HashMap<>(),applied=new HashMap<>();
@@ -46,6 +46,7 @@ final class Collector {
     Collector(Context c,ReadOnly reads,java.util.function.LongSupplier time){
         clock=time;notice=new Notices(c);broker=new BrokerMonitor(this);
         db=Journal.get(c);api=reads;history=new History(this);desk=new BrokerDesk(this);feed=new GrowwFeed(this);real=new LiveDesk(this,c);lane.setRemoveOnCancelPolicy(true);
+        logs=new MarketLogs(c,this);api.logs=logs;notice.logs=logs;
     }
     boolean enabled(){return db.prefs.getBoolean("sample",false)&&api.valid();}
     boolean allow(){return !db.prefs.getBoolean("pause",false);}
@@ -55,7 +56,7 @@ final class Collector {
         var edit=db.prefs.edit().putBoolean("pause",!active);
         if(active)edit.putBoolean("sample",true).putLong("followFrom",now());
         if(!edit.commit())return false;
-        db.revision++;resume();return true;
+        logs.status("SIMULATION",active?"ON":"OFF");db.revision++;resume();return true;
     }
     interface Task {void run()throws Exception;}
     synchronized void run(Task task){
@@ -98,6 +99,7 @@ final class Collector {
         });
     }
     void resume(){
+        logs.resume();
         lane.execute(()->{
             if(!db.init()){notice.warn("Cannot recover the trade journal");return;}
             long now=now();
@@ -166,7 +168,10 @@ final class Collector {
     }
     void onSignal(JSONObject e){onSignal(e,false);}
     void onSignal(JSONObject e,boolean fresh){
-        if(real.route(e,fresh))return;
+        String mode=real.armed?"LIVE":real.operating()?"SUPERVISION":following()?"SIMULATION":"OFF";
+        boolean routed=real.route(e,fresh);
+        try{logs.alert(e,fresh,mode);}catch(RuntimeException ignored){logs.dropped.incrementAndGet();}
+        if(routed)return;
         if(e.optBoolean("paused")||"SAFETY_PAUSE".equals(e.optString("type")))desk.cancel("Safety pause");
         long now=now();
         if(!eligible(e,now)){

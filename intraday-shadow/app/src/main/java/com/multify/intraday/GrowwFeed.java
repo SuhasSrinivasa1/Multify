@@ -40,7 +40,7 @@ final class GrowwFeed {
     }
     private void failed(Session s){
         if(s!=null&&s!=live)return;
-        close();state="Stream offline · polling prices";
+        close();state="Stream offline · polling prices";owner.logs.status("FEED","POLLING");
         retryAt=SystemClock.elapsedRealtime()+Math.min(60000,2000L<<Math.min(5,failures++));
     }
     private void maintain(){
@@ -113,7 +113,7 @@ final class GrowwFeed {
                 if(key!=null)throw new IOException();
                 lastPong=SystemClock.elapsedRealtime();
                 if(!ready){
-                    ready=true;failures=0;state="Stream connected";retryAt=0;
+                    ready=true;failures=0;state="Stream connected";retryAt=0;owner.logs.status("FEED","CONNECTED");
                     send("SUB "+orders+" 1\r\n");
                     subscribe();if(owner.real.operating())owner.real.orderUpdate();else owner.broker.refresh();
                 }
@@ -133,7 +133,10 @@ final class GrowwFeed {
             long received=arrived;String symbol=subscription.symbol;
             var quote=d.quote();
             if(owner.real.operating()){
-                if(live==this&&api.epoch==epoch&&api.sameNetwork())owner.real.price(symbol,quote,received);
+                if(live==this&&api.epoch==epoch&&api.sameNetwork()){
+                    owner.real.price(symbol,quote,received);
+                    owner.logs.quote(symbol,quote,received,"STREAM");
+                }
                 return;
             }
             if(backlog.incrementAndGet()>128){backlog.decrementAndGet();throw new IOException();}

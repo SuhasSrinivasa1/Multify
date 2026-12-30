@@ -63,6 +63,7 @@ final class LiveDesk {
     }
     void pause(String why){
         synchronized(session){session.incrementAndGet();armed=false;starting=false;}
+        if(!why.equals(banner))c.logs.status("REAL_OFF",why);
         banner=why;changed();
         lane.execute(()->{
             reversals.clear();
@@ -108,7 +109,7 @@ final class LiveDesk {
                     need(session.get()==key&&starting,"Activation cancelled");
                     armed=true;starting=false;
                 }
-                banner="Live on · waiting for a fresh Multify alert";publish();schedule();
+                banner="Live on · waiting for a fresh Multify alert";publish();schedule();c.logs.status("REAL_ON","Verified session");
             }catch(Exception ex){
                 if(session.get()==key){armed=false;starting=false;warning("Live off · "+display(ex));}
                 stopService();

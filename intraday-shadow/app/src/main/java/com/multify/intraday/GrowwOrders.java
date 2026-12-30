@@ -25,6 +25,7 @@ final class GrowwOrders implements LiveFlow.Market {
     }
     public long now(){return System.currentTimeMillis();}
     public String owner(){return account;}
+    public void checkpoint(String encoded){if(api.logs!=null)api.logs.checkpoint(encoded);}
     public boolean same(){
         return api.epoch==epoch&&api.sameNetwork()&&account.equals(api.accountKey)&&network.equals(api.network());
     }
@@ -114,6 +115,7 @@ final class GrowwOrders implements LiveFlow.Market {
         if(now()<api.until)throw new ReadOnly.Fault("Broker rate limit · check orders in Groww");
         String bearer=api.token();
         byte[] raw=body.toString().getBytes(StandardCharsets.UTF_8);
+        long began=SystemClock.elapsedRealtime();int httpStatus=-1;
         var c=(HttpsURLConnection)network.openConnection(new URL("https://api.groww.in/v1/"+path));
         try{
             c.setInstanceFollowRedirects(false);c.setUseCaches(false);
@@ -131,12 +133,16 @@ final class GrowwOrders implements LiveFlow.Market {
                     throw new LiveFlow.NotSent();
                 out.write(raw);
             }
-            int code=c.getResponseCode();
+            int code=c.getResponseCode();httpStatus=code;
             if(code==429)api.backoff(c.getHeaderField("Retry-After"));
             if(code<200||code>=300)throw new ReadOnly.Fault(ReadOnly.status(code));
             var response=new JSONObject(ReadOnly.read(c.getInputStream(),131072));
             if(!"SUCCESS".equalsIgnoreCase(response.optString("status")))throw new ReadOnly.Fault("Broker response requires verification");
             return response.getJSONObject("payload");
-        }finally{c.disconnect();}
+        }finally{
+            c.disconnect();
+            if(api.logs!=null)try{api.logs.http("ORDER_"+operation,httpStatus,SystemClock.elapsedRealtime()-began);}
+                catch(RuntimeException ignored){}
+        }
     }
 }

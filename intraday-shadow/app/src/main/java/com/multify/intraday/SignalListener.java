@@ -11,13 +11,13 @@ public final class SignalListener extends NotificationListenerService {
     static long lastRebind=-60000;
     @Override public void onListenerConnected(){
         super.onListenerConnected();connected=true;
-        Collector.get(this).resume();
+        Collector.get(this).resume();Collector.get(this).logs.status("LISTENER","CONNECTED");
         try{StatusBarNotification[] all=getActiveNotifications();if(all!=null)for(var n:all)capture(n,false);}
         catch(Exception ignored){Journal.get(this).note("","Active notification recovery unavailable");}
     }
     @Override public void onListenerDisconnected(){
         connected=false;
-        var c=Collector.get(this);
+        var c=Collector.get(this);c.logs.status("LISTENER","DISCONNECTED");
         if(c.real.armed){
             c.real.pause("Multify alerts disconnected");
             c.notice.warn("New orders off. Check notification access and broker stops.");

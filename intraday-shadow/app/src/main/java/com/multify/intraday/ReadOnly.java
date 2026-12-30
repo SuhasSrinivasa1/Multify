@@ -31,6 +31,7 @@ class ReadOnly {
     record Instrument(double tick,int lot,boolean intraday,long limit,String exchangeToken){
         Instrument(double tick,int lot,boolean intraday,long limit){this(tick,lot,intraday,limit,"");}
     }
+    volatile MarketLogs logs;
     final SharedPreferences store;
     volatile Map<String,Instrument> symbols=Collections.emptyMap();
     static final String ALIAS="multify.shadow.session.v2";
@@ -144,6 +145,11 @@ class ReadOnly {
         try{checkAddress(expected);}
         catch(Exception e){invalidateAddress();throw e;}
     }
+    boolean researchAddress(Network n)throws Exception{
+        String expected=expectedAddress;
+        return !expected.isEmpty()&&sameNetwork()&&n.equals(network())&&
+            GrowwLogin.sameIp(expected,currentAddress())&&n.equals(network())&&sameNetwork();
+    }
     String currentAddress()throws Exception{
         HttpsURLConnection c=connect("https://api.ipify.org/?format=json");
         try{return new JSONObject(read(c.getInputStream(),256)).getString("ip");}
@@ -231,6 +237,7 @@ class ReadOnly {
             url+=URLEncoder.encode(args[0],"UTF-8")+"&start_time="+day+"%2009:15:00&end_time="+day+"%2015:30:00&candle_interval=1minute";
         }
         HttpsURLConnection c=connect(url);
+        int httpStatus=-1;
         try{
             c.setRequestProperty("Accept","application/json");c.setRequestProperty("Authorization","Bearer "+bearer);
             c.setRequestProperty("X-API-VERSION","1.0");
@@ -258,7 +265,7 @@ class ReadOnly {
                 byte[] b=body.getBytes(StandardCharsets.UTF_8);c.setFixedLengthStreamingMode(b.length);
                 try(OutputStream out=c.getOutputStream()){out.write(b);}
             }
-            int code=c.getResponseCode();
+            int code=c.getResponseCode();httpStatus=code;
             if(code>=300||code<200){
                 if(code==401&&path!=Route.STREAM)clear();
                 if(code==429)backoff(c.getHeaderField("Retry-After"));
@@ -270,9 +277,18 @@ class ReadOnly {
             if(path==Route.STREAM&&!"FAILURE".equalsIgnoreCase(r.optString("status")))
                 return r.has("payload")?r.getJSONObject("payload"):r;
             if(!"SUCCESS".equalsIgnoreCase(r.optString("status")))throw new Fault("Broker rejected read");
-            synchronized(this){if(System.currentTimeMillis()>=until)streak=0;}return r.getJSONObject("payload");
+            synchronized(this){if(System.currentTimeMillis()>=until)streak=0;}
+            JSONObject payload=r.getJSONObject("payload");
+            if(path==Route.QUOTE&&logs!=null)try{logs.quote(symbol,payload,System.currentTimeMillis(),"REST");}
+                catch(RuntimeException ignored){}
+            return payload;
         }catch(IOException ex){if(path!=Route.STREAM)backoff(null);throw new Fault("Transport interrupted");}
-        finally{c.disconnect();}
+        finally{
+            c.disconnect();
+            if(logs!=null&&(httpStatus!=200||path!=Route.QUOTE))try{
+                logs.http(path.name(),httpStatus,System.currentTimeMillis()-now);
+            }catch(RuntimeException ignored){}
+        }
     }
     synchronized void backoff(String after){
         until=Math.max(until,System.currentTimeMillis()+Rules.retry(after,streak++));

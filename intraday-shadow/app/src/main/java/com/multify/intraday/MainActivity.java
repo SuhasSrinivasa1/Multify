@@ -29,6 +29,8 @@ public final class MainActivity extends AppCompatActivity {
     private LinearLayout body;private ScrollView scroll;BottomNavigationView nav;
     private int tab,ink,muted,fg,wash,line,warn;
     private String feedback="";private long visible=-1;
+    static final int LOG_EXPORT=310;
+    private String exportDay="";
     private final Runnable refresh=new Runnable(){public void run(){
         if(j.revision!=visible||tab==0)draw();
         ui.postDelayed(this,tab==0&&collector.enabled()?1000:2300);
@@ -62,13 +64,17 @@ public final class MainActivity extends AppCompatActivity {
     @Override public void onCreate(Bundle state){
         super.onCreate(state);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         ink=getColor(R.color.ink);fg=getColor(R.color.text);muted=getColor(R.color.dim);wash=getColor(R.color.wash);line=getColor(R.color.line);warn=getColor(R.color.warn);
-        if(state!=null)tab=Math.min(2,state.getInt("tab"));
+        if(state!=null){tab=Math.min(2,state.getInt("tab"));exportDay=state.getString("exportDay","");}
         j=Journal.get(this);collector=Collector.get(this);api=collector.api;
         var root=layout(false);root.setBackgroundColor(getColor(R.color.paper));setContentView(root);
         if(Build.VERSION.SDK_INT>=35)root.setOnApplyWindowInsetsListener((v,i)->{
             var b=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(b.left,b.top,b.right,b.bottom);return i;});
         LinearLayout top=layout(true),title=layout(false);top.setPadding(dp(18),dp(7),dp(9),dp(7));
-        add(title,text("Multify 3",23,fg,true));modeLine=text("REAL MONEY OFF",11,warn,true);add(title,modeLine);weight(top,title,1);
+        add(title,text("Multify 3.1",23,fg,true));modeLine=text("REAL MONEY OFF",11,warn,true);add(title,modeLine);weight(top,title,1);
+        var logs=new MaterialButton(this,null,com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        logs.setText("Logs");logs.setTextColor(ink);logs.setTextSize(14);logs.setAllCaps(false);logs.setMinWidth(0);
+        logs.setPadding(dp(8),0,dp(8),0);logs.setOnClickListener(v->logs());
+        top.addView(logs,new LinearLayout.LayoutParams(dp(64),dp(48)));
         icon(top,R.drawable.budget,"Budget",this::budget);icon(top,R.drawable.settings,"Trade rules",this::actions);add(root,top);
         scroll=new ScrollView(this);body=layout(false);body.setPadding(dp(18),0,dp(18),dp(24));scroll.addView(body);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         nav=new BottomNavigationView(this);nav.setLabelVisibilityMode(1);
@@ -78,8 +84,8 @@ public final class MainActivity extends AppCompatActivity {
         add(root,nav);note(body,"Opening trades…");
         files.execute(()->{j.init();collector.resume();if(collector.real.exposed()&&!collector.real.armed)collector.real.recover();runOnUiThread(this::draw);});
     }
-    @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putInt("tab",tab);}
-    @Override public void onResume(){super.onResume();if(j!=null)draw();ui.postDelayed(refresh,1000);}
+    @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putInt("tab",tab);b.putString("exportDay",exportDay);}
+    @Override public void onResume(){super.onResume();if(j!=null){draw();collector.logs.resume();}ui.postDelayed(refresh,1000);}
     @Override public void onPause(){ui.removeCallbacks(refresh);super.onPause();}
     static String fmt(String f,Object... args){return String.format(Locale.ROOT,f,args);}
     static String money(double n){return Double.isFinite(n)?fmt("₹%,.2f",n):"Unavailable";}
@@ -114,6 +120,46 @@ public final class MainActivity extends AppCompatActivity {
     boolean connected(){return api.valid()&&api.profile.equals("NSE cash enabled")&&api.sameNetwork();}
 
     private TextView modeLine;
+    AlertDialog logs(){
+        var data=collector.logs;
+        var box=layout(false);String today=Rules.day(collector.now());
+        final java.time.LocalDate[] day={java.time.LocalDate.parse(today)};
+        add(box,text("Daily trading log",18,fg,true));
+        note(box,"Multify alerts, order changes, stops, errors and 50 stock and market measurements are recorded on this phone when available.");
+        var date=text(today+" · IST",17,ink,true);add(box,date);
+        button(box,"Choose day",()->{
+            var t=day[0];
+            var picker=new android.app.DatePickerDialog(this,(p,y,m,d)->{
+                day[0]=java.time.LocalDate.of(y,m+1,d);date.setText(day[0]+" · IST");
+            },t.getYear(),t.getMonthValue()-1,t.getDayOfMonth());
+            picker.getDatePicker().setMaxDate(java.time.LocalDate.parse(today).atTime(23,59,59)
+                .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli());
+            picker.show();
+        });
+        note(box,"For full-day prices, connect Groww after 3:32 pm IST. You can save available logs offline.");
+        note(box,"The ZIP includes quantities and trade results. Login details, broker IDs and your IP are excluded. Nothing is uploaded automatically.");
+        if(!data.progress.isEmpty())add(box,text(data.progress,14,ink,true));
+        return dialog("Logs",box,data.exporting.get()?null:"Save ZIP",()->{
+            exportDay=day[0].toString();
+            Intent save=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("application/zip").putExtra(Intent.EXTRA_TITLE,"Multify-Logs-"+exportDay+".zip");
+            startActivityForResult(save,LOG_EXPORT);
+        });
+    }
+    @Override protected void onActivityResult(int code,int result,Intent response){
+        super.onActivityResult(code,result,response);
+        if(code!=LOG_EXPORT||result!=RESULT_OK||response==null||response.getData()==null||exportDay.isEmpty())return;
+        var uri=response.getData();
+        if(!"content".equals(uri.getScheme())){toast("Select a document folder");return;}
+        String day=exportDay;exportDay="";
+        var resolver=getApplicationContext().getContentResolver();
+        collector.logs.export(day,()->resolver.openOutputStream(uri,"wt"),(ok,msg)->runOnUiThread(()->{
+            if(!isDestroyed()&&!isFinishing()){
+                feedback=msg;Toast.makeText(this,msg,Toast.LENGTH_LONG).show();draw();
+            }
+        }));
+        toast("Preparing logs…");draw();
+    }
     void confirmLive(){
         if(!connected()){login();return;}
         if(!SignalListener.connected){permission();return;}
@@ -205,6 +251,7 @@ public final class MainActivity extends AppCompatActivity {
                  api.last.contains("429")||api.last.contains("interrupted")||api.last.contains("mismatch")))
             add(body,text(api.last,14,warn,true));
         if(active||collector.watching>0||real.operating())note(c,collector.feed.state);
+        if(collector.logs.exporting.get())note(c,collector.logs.progress);
         if(!collector.notice.message.isEmpty()&&!collector.notice.message.equals(real.banner))
             add(body,text("Last warning · "+collector.notice.message,14,warn,true));
         LinearLayout status=layout(true);status.setPadding(0,dp(7),0,dp(7));
