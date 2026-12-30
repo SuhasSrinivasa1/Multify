@@ -229,6 +229,7 @@ final class Collector {
             if(in==null||!Rules.day(t).equals(api.tradingDay))return;
             long stamp=q.getLong("last_trade_time");
             if(stamp>t||t-stamp>3000||stamp<previous.getOrDefault(s,0L))return;
+            if(pending(e)&&stamp/1000<e.optLong("at")/1000)return;
             // Streaming depth timestamps can have only second resolution. Never use a pre-alert receipt.
             process(s,e,in,q,received,t);
             streamed.put(s,t);
@@ -262,7 +263,7 @@ final class Collector {
                     long t=now();
                     if(watch.get(s)!=e||api.epoch!=epoch||!enabled()||!session(s,e,t))return;
                     if(in==null){finish(e,t,"Symbol absent from today's NSE EQ list");drop(s);return;}
-                    if(streamed.getOrDefault(s,0L)>=start)return;
+                    if(streamed.getOrDefault(s,0L)>=start){fast=true;return;}
                     lastSample=t;lastReadMs=t-start;
                     fast=process(s,e,in,q,start,t);
                     if(!db.engine(true).open(s)&&!pending(e))drop(s);
@@ -325,6 +326,7 @@ final class Collector {
             boolean skip=false;
             String parent="";
             long ttl=signal.optLong("post",signal.optLong("at"))+30000;
+            if(!done&&q.optBoolean("stream")&&trade/1000<signal.optLong("at")/1000)reason="Pre-alert depth";
             if(!done&&(!fresh||retry&&receipt>old.optLong("retryUntil")||
                     receipt>delays.getOrDefault(link,Long.MAX_VALUE))){
                 finish(signal,receipt,"Price window expired");done=true;retry=false;

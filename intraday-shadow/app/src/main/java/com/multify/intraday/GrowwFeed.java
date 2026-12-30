@@ -81,7 +81,7 @@ final class GrowwFeed {
         final Map<Integer,Topic> topics=new HashMap<>();
         final FeedWire.Decoder decoder=new FeedWire.Decoder();
         int seq=1;long lastPong=SystemClock.elapsedRealtime(),pingAt=lastPong;
-        boolean ready;WebSocket ws;
+        boolean ready;long arrived;WebSocket ws;
         Session(long epoch,FeedWire key,String jwt,String sub){
             this.epoch=epoch;this.key=key;this.jwt=jwt;orders=FeedWire.ORDERS+sub;
         }
@@ -128,7 +128,7 @@ final class GrowwFeed {
             Topic subscription=topics.get(sid);
             if(subscription==null||!subscription.address.equals(topic))return;
             FeedWire.Depth d=FeedWire.depth(body);if(d==null)return;
-            long received=owner.now();String symbol=subscription.symbol;
+            long received=arrived;String symbol=subscription.symbol;
             var quote=d.quote();
             if(backlog.incrementAndGet()>128){backlog.decrementAndGet();throw new IOException();}
             owner.lane.execute(()->{
@@ -139,8 +139,10 @@ final class GrowwFeed {
             });
         }
         @Override public void onMessage(WebSocket web,ByteString data){
+            long received=owner.now();
             io.execute(()->{
                 if(live!=this)return;
+                arrived=received;
                 try{decoder.accept(data,this);}catch(Exception e){failed(this);}
             });
         }

@@ -97,6 +97,14 @@ public class ExecutionChecks {
         assertEquals(1,BrokerMonitor.review(pos,orders).partial());
         assertTrue(BrokerMonitor.review(new JSONArray(),orders).alert());
     }
+    @Test public void streamFromBeforeTheSignalIsNeverAnEntry()throws Exception{
+        JSONObject e=helper.capture(db,BULL,t);
+        c.process("ABC",e,CASH,quote(t-1000,100,100).put("stream",true),t+10,t+11);
+        assertNull(db.action(e.getString("id")));
+        c.process("ABC",e,CASH,quote(t,100,100).put("stream",true),t+20,t+21);
+        assertEquals(1,db.engine(true).positions().size());
+        process(e,55,100,1000);assertEquals(1,db.engine(true).positions().size());
+    }
     @Test public void sdkDepthFixtureAndTransport()throws Exception{
         byte[] fixture=Base64.getDecoder().decode("KmkJAAAADg8F2kESFggCEhIJMzMzMzPzWEARAAAAAAAAPkASFggBEhIJmpmZmZn5WEARAAAAAADAWEAaFggCEhIJzczMzMwMWUARAAAAAAAAOUAaFggBEhIJAAAAAAAAWUARAAAAAAAAaUA=");
         var decoded=FeedWire.depth(fixture);

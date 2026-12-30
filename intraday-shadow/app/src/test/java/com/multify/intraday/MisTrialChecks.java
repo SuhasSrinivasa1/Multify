@@ -120,6 +120,29 @@ public class MisTrialChecks {
         assertEquals("FLAT",trial(false).book(101));
         assertEquals(7,mock.by("X").getInt("quantity"));assertEquals(3,mock.creates);assertEquals(0,mock.net);
     }
+    @Test public void protectedLadderOnBothSidesSurvivesLostResponse()throws Exception{
+        for(boolean selling:new boolean[]{false,true}){
+            assertTrue(store.edit().clear().commit());mock=new TrialWire();
+            var plan=new Ticket("ABC",selling,10,100,selling?102:98,1000);
+            var broker=new MisTrial(mock,store,plan,"Campaign009");
+            broker.enter(400);mock.fill("E",4,false);
+            var fills=new StepStop.Fills();fills.add(4,100);
+            var first=new StepStop(fills.average(),!selling,.05,StepStop.HARD);
+            int sign=selling?-1:1;
+            assertEquals(4,broker.protect(first.stop(),first.stop()-sign*.05).qty());
+            mock.fill("E",10,true);fills.add(6,100);
+            var ladder=new StepStop(fills.average(),!selling,.05,StepStop.HARD);
+            assertEquals(10,broker.protect(ladder.stop(),ladder.stop()-sign*.05).qty());
+            assertFalse(ladder.update(100+sign*.50));assertTrue(ladder.armed());
+            assertEquals(100+sign*.50,broker.protect(ladder.stop(),ladder.stop()-sign*.05).trigger(),1e-7);
+            assertFalse(ladder.update(100+sign*.81));mock.loseChange=true;
+            blocked(()->broker.protect(ladder.stop(),ladder.stop()-sign*.05));
+            var recovered=new MisTrial(mock,store,plan,"Campaign009");
+            assertEquals(100+sign*.80,recovered.protect(ladder.stop(),ladder.stop()-sign*.05).trigger(),1e-7);
+            assertEquals(2,mock.creates);assertEquals(3,mock.mods);
+            mock.fill("S",10,true);assertEquals("FLAT",recovered.book(100));assertNull(mock.by("X"));
+        }
+    }
     @Test public void shortUsesBuyStopAndCover()throws Exception{
         var t=trial(true);t.enter(400);mock.fill("E",10,true);
         assertEquals(-10,mock.net);t.protect(101,101.1);t.protect(100.5,100.6);

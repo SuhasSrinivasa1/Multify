@@ -31,7 +31,13 @@ jobs:
         run: bash checks/run.sh
       - name: Android tests and single non-debuggable build
         run: |
-          gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease
+          set -eo pipefail
+          if ! gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease; then
+            # Retry only a failed Robolectric SDK download. Never ignore test or compiler failures.
+            grep -q 'Failed to fetch maven artifact org.robolectric:android-all-instrumented:' app/build/test-results/testDebugUnitTest/TEST-*.xml || exit 1
+            sleep 5
+            gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease
+          fi
           python3 - <<'PY'
           import glob, xml.etree.ElementTree as ET
           suites=[ET.parse(p).getroot() for p in glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml")]
