@@ -56,7 +56,7 @@ public class RiskChecks {
         x.reconcileExit(3,0,true,true);check(x.phase==Safety.Phase.FLAT,"confirmed flat");
         b.disarmed=false;check(b.reserve("A","x",-1,3,1,100,90,60)==null,"idempotent");
         var y=b.reserve("A","y",-1,3,1,100,90,60);y.fill(3,true,101);y.requestProtection();y.verified(null,3,101);
-        check(!y.safe()&&!y.requestProtection(),"unknown ID no retry");
+        check(!y.safe()&&!y.requestProtection(),"unknown ID no retry");check(y.alert().contains("UNPROTECTED POSITION"),"alert");
         check(b.reserve("A","z",1,1,1,100,20,10)==null,"no reversal");
         var z=new Safety.Exposure("z",-1,2,200);z.fill(2,true,101);z.requestProtection();z.verified("a",2,101);
         z.tighten(99);z.tighten(102);check(z.desired==99,"short tighten");z.requestProtection();z.fail();check(!z.safe()&&!z.requestProtection(),"failed modification");

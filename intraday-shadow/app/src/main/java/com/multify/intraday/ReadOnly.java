@@ -18,7 +18,7 @@ final class ReadOnly {
     enum Route {
         TOKEN("token/api/access"), PROFILE("user/detail"), MARGIN("margins/detail/user"),
         COST("margins/detail/orders?segment=CASH"), QUOTE("live-data/quote?exchange=NSE&segment=CASH&trading_symbol="),
-        POSITIONS("positions/user?segment=CASH");
+        POSITIONS("positions/user?segment=CASH"), HISTORY("historical/candles?exchange=NSE&segment=CASH&groww_symbol=NSE-");
         final String path;Route(String p){path=p;}
     }
     static class Fault extends Exception {
@@ -30,7 +30,7 @@ final class ReadOnly {
     static final String ALIAS="multify.shadow.session.v2";
     volatile String profile="Not checked",ip="Not checked",data="Not checked",cost="No margin estimate",exposure="Not checked",last="Offline";
     volatile long until,checked;volatile double funds=Double.NaN;
-    volatile int requests;int streak;long next,lastAuth;
+    volatile String positions="";volatile int requests;int streak;long next,lastAuth;
     String tradingDay="";
     ReadOnly(Context c){store=c.getSharedPreferences("read_only_v2",0);}
     private static SecretKey key()throws Exception{
@@ -59,7 +59,7 @@ final class ReadOnly {
     }
     synchronized void clear(){
         store.edit().clear().commit();profile="Signed out";ip=data=exposure="Not checked";
-        last="Offline";funds=Double.NaN;cost="No estimate";checked=0;
+        positions="";last="Offline";funds=Double.NaN;cost="No estimate";checked=0;
     }
     static HttpsURLConnection connect(String url)throws Exception{
         HttpsURLConnection c=(HttpsURLConnection)new URL(url).openConnection();
@@ -84,6 +84,12 @@ final class ReadOnly {
         if(path==Route.QUOTE&&!SignalParser.valid(symbol))throw new Fault("Invalid symbol");
         if(bearer==null||bearer.isEmpty()||bearer.contains("\n")||bearer.contains("\r"))throw new Fault("Invalid credentials");
         String url="https://api.groww.in/v1/"+path.path+(path==Route.QUOTE?URLEncoder.encode(symbol,"UTF-8"):"");
+        if(path==Route.HISTORY){
+            String[] args=symbol.split("@",-1);
+            if(args.length!=2||!SignalParser.valid(args[0]))throw new Fault("Invalid candle request");
+            String day=java.time.LocalDate.parse(args[1]).toString();
+            url+=URLEncoder.encode(args[0],"UTF-8")+"&start_time="+day+"%2009:15:00&end_time="+day+"%2015:30:00&candle_interval=1minute";
+        }
         HttpsURLConnection c=connect(url);
         try{
             c.setRequestProperty("Accept","application/json");c.setRequestProperty("Authorization","Bearer "+bearer);
@@ -125,15 +131,19 @@ final class ReadOnly {
         clear();remember(key,expiry);
     }
     void verify(String expected)throws Exception{
-        profile="Checking";funds=Double.NaN;exposure="Not checked";ip="Unverified";checked=0;
+        profile="Checking";funds=Double.NaN;positions="";exposure="Not checked";ip="Unverified";checked=0;
         String t=token();
         JSONObject p=request(Route.PROFILE,t,null,null);boolean cash=false;
         JSONArray a=p.getJSONArray("active_segments");for(int i=0;i<a.length();i++)cash|="CASH".equalsIgnoreCase(a.optString(i));
         if(!p.optBoolean("nse_enabled")||!cash){profile="CASH unavailable";throw new Fault(profile);}
         profile="NSE cash enabled";margin(t);
-        JSONArray positions=request(Route.POSITIONS,t,null,null).getJSONArray("positions");int open=0;
+        JSONArray positions=request(Route.POSITIONS,t,null,null).getJSONArray("positions");int open=0;StringBuilder detail=new StringBuilder();
         for(int i=0;i<positions.length();i++){JSONObject x=positions.getJSONObject(i);
-            if(x.optString("product").equals("MIS")&&x.getInt("quantity")!=0)open++;}
+            if(x.getString("product").equals("MIS")&&x.getInt("quantity")!=0){
+                open++;int n=x.getInt("quantity");String sym=x.getString("trading_symbol");
+                detail.append(SignalParser.valid(sym)?sym:"Equity").append(n>0?"  LONG  ":"  SHORT  ").append(Math.abs(n)).append("\n");
+            }}
+        this.positions=detail.toString().trim();
         exposure=open+" open MIS • account snapshot";checked=System.currentTimeMillis();
         if(!expected.isEmpty()){
             if(!android.util.Patterns.IP_ADDRESS.matcher(expected).matches())throw new Fault("Invalid IP");
@@ -176,7 +186,7 @@ final class ReadOnly {
         data="Quote read";return q;
     }
     void estimate(String sym,boolean sell,double budget,double hard)throws Exception{
-        cost="Checking margin";master();Instrument i=symbols.get(sym);
+        cost="Checking margin";if(!Rules.start(System.currentTimeMillis()))throw new Fault("Check during normal entry hours");master();Instrument i=symbols.get(sym);
         if(i==null||!i.intraday)throw new Fault("MIS unavailable for symbol");
         String t=token();margin(t);JSONObject q=quote(sym);
         double b=q.getDouble("bid_price"),a=q.getDouble("offer_price");

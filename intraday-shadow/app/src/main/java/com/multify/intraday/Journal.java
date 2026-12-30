@@ -37,7 +37,7 @@ final class Journal extends SQLiteOpenHelper {
     }
     static void insert(SQLiteDatabase db,JSONObject e)throws Exception{
         String id=e.getString("id"),kind=e.getString("kind"),s=e.optString("symbol");
-        if(id.isEmpty()||id.length()>180||s.length()>40||e.getLong("at")<1||!kind.matches("SIGNAL|OBS|MANUAL|SAMPLE|RESEARCH|LEGACY|FAULT"))throw new IOException();
+        if(id.isEmpty()||id.length()>180||s.length()>40||e.getLong("at")<1||!kind.matches("SIGNAL|OBS|MANUAL|SAMPLE|RESEARCH|LEGACY|FAULT|HISTORY"))throw new IOException();
         db.execSQL("INSERT INTO journal(id,at,kind,sym,body) VALUES(?,?,?,?,?)",new Object[]{id,e.getLong("at"),kind,s,e.toString()});
     }
     private void migrate()throws Exception{
@@ -65,6 +65,18 @@ final class Journal extends SQLiteOpenHelper {
             while(c.moveToNext())rows.add(new JSONObject(c.getString(0)));
         }catch(Exception e){error="Cannot read evidence";}
         return rows;
+    }
+    List<String> compare()throws Exception{
+        List<AfterMarket.Observation> events=new ArrayList<>();
+        long end=android.database.DatabaseUtils.longForQuery(getReadableDatabase(),"SELECT coalesce(max(rowid),0) FROM journal",null);
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT body FROM journal WHERE kind='SAMPLE' AND rowid<=? ORDER BY rowid",new String[]{""+end})){
+            while(c.moveToNext()){
+                JSONObject x=new JSONObject(c.getString(0));
+                events.add(new AfterMarket.Observation(x.getString("symbol"),x.getString("op"),x.getString("id"),x.getLong("at"),x.optDouble("bid"),x.optDouble("ask"),x.optDouble("budget"),x.optDouble("tick"),x.optBoolean("allow")));
+            }
+        }
+        if(events.isEmpty())return Collections.singletonList("No eligible sampled experiments yet.");
+        return AfterMarket.evaluate(events);
     }
     synchronized boolean has(String id){return android.database.DatabaseUtils.longForQuery(getReadableDatabase(),"SELECT count(*) FROM journal WHERE id=?",new String[]{id})>0;}
     synchronized void save(JSONObject e)throws Exception{

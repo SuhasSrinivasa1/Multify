@@ -12,6 +12,10 @@ final class Safety {
         Exposure(String id,int dir,int count,double funds){reference=id;sign=dir;requested=count;margin=funds;}
         int remaining(){return filled-exited;}
         boolean safe(){return phase==Phase.FLAT||((phase==Phase.PROTECTED||phase==Phase.MODIFYING)&&covered==remaining()&&covered>0&&!stopId.isEmpty());}
+        String alert(){
+            if(!safe()&&remaining()>0)return "UNPROTECTED POSITION • reconcile before new exposure";
+            return phase==Phase.UNKNOWN?"UNKNOWN ORDER • check reference":"";
+        }
         void fail(){phase=Phase.UNKNOWN;flight=false;}
         void fill(int cumulative,boolean done,double trigger){
             if(phase==Phase.FLAT||phase==Phase.EXIT_PENDING||entryDone&&cumulative!=filled||cumulative<filled||cumulative>requested||!Double.isFinite(trigger)||trigger<=0){fail();return;}

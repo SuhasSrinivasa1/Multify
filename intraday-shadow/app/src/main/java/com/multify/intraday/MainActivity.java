@@ -108,7 +108,7 @@ public final class MainActivity extends AppCompatActivity {
         pair("Last read",api.last);
         if(collector.lastSample>0)pair("Quote received",when(collector.lastSample));
         if(collector.busy)note(body,"Checking Groww…");
-        if(api.valid()){pair("Profile",api.profile);pair("Market data",api.data);pair("IP check",api.ip);pair("MIS available",money(api.funds));pair("Positions",api.exposure);pair("Checked",when(api.checked));}
+        if(api.valid()){pair("Profile",api.profile);pair("Market data",api.data);pair("IP check",api.ip);pair("MIS available",money(api.funds));pair("Positions",api.exposure);if(!api.positions.isEmpty())add(body,text(api.positions+"\nAccount snapshot only. Manage these positions in Groww.",14,warn,true));pair("Checked",when(api.checked));}
         button(body,collector.allow()?"Pause new shadow entries":"Resume shadow entries",()->{j.prefs.edit().putBoolean("pause",collector.allow()).commit();draw();});
         heading("Open experiments");sources();showLegs(false);
         heading("Replay desk");note(body,"Use bid and ask from one stock in chronological order. Each direction is a separate study.");
@@ -145,7 +145,7 @@ public final class MainActivity extends AppCompatActivity {
         for(var e:j.latest("SIGNAL",75)){
             String s=e.optString("symbol"),id=e.optString("id"),type=e.optString("type");
             add(body,text(s+"  "+type.replace('_',' '),16,fg,true));
-            note(body,when(e.optLong("post"))+" IST  ·  "+e.optLong("lag")+" ms to phone\n"+e.optString("state")+"  ·  "+(e.optLong("processed")-e.optLong("at"))+" ms to decision");
+            note(body,when(e.optLong("post"))+" IST  ·  "+Math.max(0,(System.currentTimeMillis()-e.optLong("at"))/1000)+"s ago  ·  "+e.optLong("lag")+" ms to phone\n"+e.optString("state")+"  ·  "+(e.optLong("processed")-e.optLong("at"))+" ms to decision");
             JSONObject q=quotes.get(id);
             if(q!=null)note(body,"Bid "+money(q.optDouble("bid"))+" / Ask "+money(q.optDouble("ask"))+" · "+q.optString("op")+" "+q.optString("reason")+"\n"+when(q.optLong("at"))+"  ·  "+q.optLong("networkMs")+" ms read");
             add(body,text(e.optString("raw"),13,muted,false));
@@ -167,11 +167,27 @@ public final class MainActivity extends AppCompatActivity {
             }
         }
         note(body,"Observed quotes can miss stops between samples. These estimates assume fills at the displayed bid or ask.");
+        button(body,"Compare sampled stops",()->files.execute(()->{
+            try{List<String> values=j.compare();runOnUiThread(()->{
+                if(isDestroyed()||isFinishing())return;
+                var panel=layout(false);note(panel,"Activation / distance / hard stop. Three frozen shadow variants use identical sampled quotes.");
+                for(String x:values)add(panel,text(x,14,fg,false));dialog("After-market comparison",panel,null,null);
+            });}catch(Exception e){runOnUiThread(()->toast("Cannot replay samples"));}
+        }));
         heading("Historical research");
         button(body,"Import private research JSON",()->pick(9));
         List<JSONObject> rows=j.latest("RESEARCH",1);
         if(rows.isEmpty()){note(body,"Choose the research JSON supplied with this build. The workbook stays private.");return;}
         JSONObject r=rows.get(0);note(body,r.optString("summary"));
+        History h=collector.history;
+        note(body,h.message+"  /  "+j.total("HISTORY")+" Groww sessions saved");
+        button(body,h.running?"Pause backfill":"Fetch missing minutes",()->{
+            if(h.running){h.running=false;draw();return;}
+            var panel=layout(false);note(panel,"Use your Groww history entitlement for the missing stock dates. Runs outside 09:00–16:00 IST on weekdays with sampling off. Fetches remain separate from this report.");
+            dialog("Read historical candles",panel,"Start",()->h.start(r));
+        });
+        Map<String,JSONObject> fills=new HashMap<>();
+        for(var f:j.latest("HISTORY",250))fills.put(f.optString("id"),f);
         JSONArray metrics=r.optJSONArray("metrics");
         if(metrics!=null)for(int i=0;i<metrics.length();i++)pair(metrics.optJSONObject(i).optString("name"),metrics.optJSONObject(i).optString("value"));
         button(body,filter.isEmpty()?"Find a symbol":"Filter • "+filter,()->{
@@ -182,7 +198,9 @@ public final class MainActivity extends AppCompatActivity {
         if(data!=null)for(int i=0;i<data.length()&&shown<40;i++){JSONObject x=data.optJSONObject(i);
             if(filter.isEmpty()||x.optString("symbol").contains(filter)){
                 add(body,text(x.optString("symbol")+"  /  "+x.optString("date"),15,fg,true));
-                note(body,x.optString("detail"));rule();shown++;
+                note(body,x.optString("detail"));JSONObject fill=fills.get(History.id(x.optString("symbol"),x.optString("date")));
+                if(fill!=null)note(body,"Groww • "+fill.optInt("inside")+" interior trading minutes • high "+money(fill.optDouble("hi"))+" / low "+money(fill.optDouble("lo")));
+                rule();shown++;
             }
         }
         note(body,"Showing "+shown+" calls. Search to narrow the results.");
@@ -239,7 +257,7 @@ public final class MainActivity extends AppCompatActivity {
         button(c,"Disarm and forget session",()->{j.prefs.edit().putBoolean("pause",true).commit();collector.stop();toast("Disarmed");draw();});
         button(c,"Shadow parameters",this::strategy);
         button(c,"Encrypted backup",()->pick(7));button(c,"Restore into empty journal",()->pick(8));
-        note(c,"Journal • "+j.count()+" rows   /   "+j.total("OBS")+" observations\nLegacy archive • "+j.total("LEGACY")+" rows\nGroww calls this process • "+api.requests);
+        note(c,"Sampling records top-of-book quotes about every five seconds per watched symbol while connected. Stop it to end collection.\nJournal • "+j.count()+" rows   /   "+j.total("OBS")+" observations\nLegacy archive • "+j.total("LEGACY")+" rows\nGroww calls this process • "+api.requests);
         for(var q:j.latest("FAULT",4))note(c,when(q.optLong("at"))+"  "+q.optString("reason"));
         dialog("Settings",c,null,null);
     }

@@ -8,13 +8,13 @@ import org.json.*;
 final class Collector {
     private static Collector instance;
     static synchronized Collector get(Context c){if(instance==null)instance=new Collector(c.getApplicationContext());return instance;}
-    final Journal db;final ReadOnly api;
+    final Journal db;final ReadOnly api;final History history;
     final ScheduledThreadPoolExecutor lane=new ScheduledThreadPoolExecutor(1);
     final Map<String,JSONObject> watch=new LinkedHashMap<>();
     final Map<String,Long> previous=new HashMap<>();
     volatile int watching;volatile long lastSample;
     volatile boolean busy;boolean scheduled;
-    private Collector(Context c){db=Journal.get(c);api=new ReadOnly(c);lane.setRemoveOnCancelPolicy(true);}
+    private Collector(Context c){db=Journal.get(c);api=new ReadOnly(c);history=new History(this);lane.setRemoveOnCancelPolicy(true);}
     boolean enabled(){return db.prefs.getBoolean("sample",false)&&api.valid();}
     boolean allow(){return !db.prefs.getBoolean("pause",false);}
     interface Task {void run()throws Exception;}
@@ -27,20 +27,21 @@ final class Collector {
         if(api.last.startsWith("403")||api.last.startsWith("401"))db.prefs.edit().putBoolean("sample",false).apply();
         db.note(s,api.last);
     }
+    void expireOld(long now)throws Exception{
+        synchronized(db){
+            for(String s:db.engine(true).symbols()){
+                String id=db.engine(true).campaign(s);
+                for(var p:db.engine(true).positions())if(id.equals(p.campaign)&&!Rules.day(p.enteredAt).equals(Rules.day(now))){
+                    db.step(true,"GAP",s,UUID.randomUUID().toString(),now,0,0,0,false);break;
+                }
+            }
+        }
+    }
     void resume(){
         lane.execute(()->{
             if(!db.init())return;
             long now=System.currentTimeMillis();
-            synchronized(db){
-                for(String sym:db.engine(true).symbols()){
-                    for(var pos:db.engine(true).positions()){
-                        if(pos.symbol.equals(sym)&&!pos.closed()&&!Rules.day(pos.enteredAt).equals(Rules.day(now))){
-                            try{db.step(true,"GAP",sym,UUID.randomUUID().toString(),now,0,0,0,false);}catch(Exception e){fault(sym,e);}
-                            break;
-                        }
-                    }
-                }
-            }
+            try{expireOld(now);}catch(Exception e){fault("",e);return;}
             if(!enabled())return;
             List<JSONObject> latest=db.latest("SIGNAL",500);Collections.reverse(latest);
             for(JSONObject row:latest)track(row,now);schedule(0);
@@ -67,11 +68,11 @@ final class Collector {
         }
         watch.put(s,signal);long delay=Math.max(400,5000/watch.size());
         try{
-            api.master();ReadOnly.Instrument in=api.symbols.get(s);
+            expireOld(now);api.master();ReadOnly.Instrument in=api.symbols.get(s);
             if(in==null){watch.remove(s);db.note(s,"Symbol absent from today's NSE EQ list");return;}
             long start=System.currentTimeMillis();JSONObject q=api.quote(s);
             long receipt=System.currentTimeMillis();lastSample=receipt;
-            if(!enabled())return;
+            if(!enabled()||!Rules.day(start).equals(Rules.day(receipt)))return;
             double b=q.optDouble("bid_price",0),a=q.optDouble("offer_price",0);
             long buy=q.optLong("bid_quantity"),sell=q.optLong("offer_quantity"),trade=q.optLong("last_trade_time");
             String reason=Rules.reject(trade,receipt,previous.getOrDefault(s,0L),b,a,buy,sell);
@@ -88,13 +89,15 @@ final class Collector {
                     else if(active&&kind.equals("BOOK_PROFIT")&&!db.has("event-"+link)){
                         if(age<=30000)op="BOOK";else op="GAP";
                     }else if(active)op="TICK";
-                    else if(kind.equals("RELEASE")&&!db.has("event-"+link)){
+                    else if(kind.equals("RELEASE")&&!db.has("event-"+link)&&!db.has("skip-"+link)){
                         if(!startOk)reason="Paused, cutoff or MIS unavailable";
                         else if(age>30000||age<0)reason="Entry expired";
                         else if(a>hi*1.005||a<lo*.995)reason="Price drift";
                         else if(db.budget()<a||sell<Math.floor(db.budget()/a)||buy<Math.floor(db.budget()/b))reason="Budget or depth";
                         else op="BUY";
                     }
+                    if(op.equals("OBSERVE")&&!active&&kind.equals("RELEASE")&&!reason.isEmpty()&&!db.has("skip-"+link))
+                        db.save(new JSONObject().put("kind","FAULT").put("symbol",s).put("at",receipt).put("id","skip-"+link).put("reason",reason));
                     if(!op.equals("OBSERVE")){
                         String event=op.equals("BUY")||op.equals("BOOK")?"event-"+link:id;
                         if(!db.step(true,op,s,event,receipt,b,a,in.tick(),startOk))reason="Duplicate or missing campaign";
@@ -109,5 +112,5 @@ final class Collector {
         }catch(Exception e){fault(s,e);delay=Math.max(3000,delay);}
         finally{watching=watch.size();schedule(delay);}
     }
-    void stop(){db.prefs.edit().putBoolean("sample",false).commit();lane.execute(()->{watch.clear();watching=0;previous.clear();api.clear();db.revision++;});}
+    void stop(){history.running=false;db.prefs.edit().putBoolean("sample",false).commit();lane.execute(()->{watch.clear();watching=0;previous.clear();api.clear();db.revision++;});}
 }
