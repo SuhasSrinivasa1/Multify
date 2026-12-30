@@ -2,7 +2,7 @@ name: Intraday Shadow APK
 on:
   push:
     branches: [multify-intraday-v1-shadow-build]
-    paths: ['intraday-shadow/**']
+    paths: ['intraday-shadow/**', '.github/workflows/intraday-shadow-apk.yml']
 permissions:
   contents: read
 jobs:
@@ -20,13 +20,19 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Android SDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
       - run: bash checks/run.sh
       - run: gradle --no-daemon :app:assembleDebug
-      - run: |
+      - name: Verify APK identity and signature
+        run: |
           APK=app/build/outputs/apk/debug/app-debug.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | head -8
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" > apk-badging.txt
+          grep -F "package: name='com.multify.intraday.shadow'" apk-badging.txt
+          head -8 apk-badging.txt
           cp "$APK" Multify-Intraday-v1.0-Shadow.apk
           sha256sum Multify-Intraday-v1.0-Shadow.apk
       - uses: actions/upload-artifact@v4
