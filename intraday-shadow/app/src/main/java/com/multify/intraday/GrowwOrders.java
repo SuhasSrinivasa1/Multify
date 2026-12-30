@@ -40,7 +40,7 @@ final class GrowwOrders implements LiveFlow.Market {
     public boolean concurrent(){return true;}
     public long now(){return System.currentTimeMillis();}
     public long version(){return generation.get();}
-    public void invalidate(){generation.incrementAndGet();cached=null;nextWarm=0;}
+    public void invalidate(){generation.incrementAndGet();cached=null;}
     public String owner(){return account;}
     public void checkpoint(String encoded){if(api.logs!=null)api.logs.checkpoint(encoded);}
     public void verified(LiveFlow.Timing t){if(api.logs!=null)api.logs.timing(t,"CONFIRMED",now(),0);}
@@ -87,7 +87,7 @@ final class GrowwOrders implements LiveFlow.Market {
         if(sym!=null)need(net(sym)==0,"Existing MIS shares in Groww");
     }
     public LiveFlow.Inspection review(String reference,String id,String symbol)throws Exception{
-        return BrokerReads.inspectStop(()->regular(ReadOnly.Route.DETAIL,id),
+        return BrokerReads.inspectOn(BrokerReads.REVIEW,()->regular(ReadOnly.Route.DETAIL,id),
             ()->BrokerReads.net(regular(ReadOnly.Route.POSITIONS,null).getJSONArray("positions"),symbol),now());
     }
     public LiveFlow.Price poll(String symbol)throws Exception{

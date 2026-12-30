@@ -288,6 +288,16 @@ final class LiveFlow {
         need(s.id.equals(id(reply)),"Stop change acknowledgement unclear");
     }
 
+    /** A trigger may fill before a modification response is visible. Match the exact
+     * known order ID and one of the two journalled sets of terms before cancelling. */
+    boolean recognizedDuringChange(Order s)throws Exception{
+        JSONObject request=data.getJSONObject("amend");
+        if(!s.id.equals(request.getString("groww_order_id")))return false;
+        return s.qty==data.getLong("qtyS")&&Math.abs(s.trigger-data.getDouble("target"))<1e-6&&
+                Math.abs(s.price-data.getDouble("priceS"))<1e-6||
+            s.qty==request.getLong("quantity")&&Math.abs(s.trigger-request.getDouble("trigger_price"))<1e-6&&
+                Math.abs(s.price-request.getDouble("price"))<1e-6;
+    }
     Timing applied(double trigger){
         int bps=data.optInt("amendStep");
         return new Timing(symbol,data.optString("event"),bps>0?"TRAIL":"RESIZE",
@@ -370,7 +380,6 @@ final class LiveFlow {
                 }
             }
         }
-        boolean cancelPendingChange=false;
         if(s!=null&&s.pendingStop()){
             Timing verifiedChange=null;
             if(data.has("amend")){
@@ -383,7 +392,6 @@ final class LiveFlow {
                         need(port.now()-data.getLong("amendAt")<3500,"Stop change unresolved · check Groww");
                         return;
                     }
-                    cancelPendingChange=true;
                 }else{
                     verifiedChange=applied(s.trigger);
                     data.put("target",s.trigger).put("priceS",s.price).put("qtyS",s.qty);data.remove("amend");save();
@@ -404,7 +412,12 @@ final class LiveFlow {
             if(s!=null&&!s.terminal()&&!s.pendingStop()&&!s.status.equals("OPEN")&&s.filled==0){
                 phase("Waiting for stop status");return;
             }
-            if(s!=null&&data.has("amend")&&!s.terminal()&&!cancelPendingChange){phase("Waiting for amendment status");return;}
+            if(s!=null&&data.has("amend")&&!s.terminal()){
+                need(recognizedDuringChange(s),"Unexpected stop terms. Verify the change in Groww.");
+                if(!s.pendingStop()&&!"OPEN".equals(s.status)){
+                    phase("Waiting for amendment status");return;
+                }
+            }
             Price executable=exitPrice(q);
             if(executable==null)executable=port.quote(symbol);
             need(executable.usable(port.now()),"No fresh exit quote. Review Groww.");

@@ -362,7 +362,7 @@ final class LiveDesk {
             dispatchSession=e.key;dispatchVersion=version;dispatchSymbol=sym;dispatchEvent=event;
             if(!mayDispatch()){f.data.put("flat",true);f.phase("Entry cancelled before dispatch");}
             else f.enter();
-            verified.put(sym,c.now());dirty.set(true);
+            verified.put(sym,c.now());if(!f.flat()&&!f.protectedNow())dirty.set(true);
             result(event,sym,(e.sell?"SHORT":"BUY")+" · "+f.data.optString("phase"));publish();
             if(f.data.optBoolean("risk")){
                 pause("Broker risk alert · new entries off");
@@ -423,7 +423,6 @@ final class LiveDesk {
             if(exposed())warning("Groww disconnected. Check live positions and stops now.");
             return;
         }
-        if(armed)b.warm();
         boolean force=dirty.getAndSet(false),changed=false;
         String hotId=hot.getAndSet("");
         String fallback=null;
@@ -504,6 +503,7 @@ final class LiveDesk {
                 warning(s+" · Check short status · "+display(e));
             }
         }
+        if(armed&&!dirty.get()&&exits.isEmpty()&&!wake.get())b.warm();
         if(!armed&&!exposed())stopService();
     }
 }

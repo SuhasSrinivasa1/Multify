@@ -306,6 +306,27 @@ public class LiveFlowChecks {
         f.reconcile(g.quote("ABC"));assertEquals(1,g.changes);
         assertEquals(1,g.cancels);assertEquals(1,g.closes);assertTrue(f.flat());assertEquals(0,g.net);
     }
+    @Test public void partialStopDuringChangeClosesOnlyRemainingShares()throws Exception{
+        for(boolean shortSide:new boolean[]{false,true}){
+            prefs.edit().clear().commit();g=new Fake();int sign=shortSide?-1:1;
+            var f=prepare(shortSide);f.enter();g.stall=true;g.value=100+sign*.50;
+            f.reconcile(g.quote("ABC"));assertTrue(f.data.has("amend"));
+            g.stall=false;g.value=100+sign*.45;
+            g.fill(g.s,4,g.value);assertEquals(sign*6,g.net);
+            f=LiveFlow.recover(g,prefs,f.key);f.reconcile(null);
+            assertEquals(1,g.cancels);assertEquals(1,g.closes);assertEquals(1,g.changes);
+            assertTrue(f.flat());assertEquals(0,g.net);assertEquals(4,f.data.getLong("fillS"));
+            assertEquals(6,f.data.getLong("fillX"));assertEquals(10,f.data.getLong("closed"));
+            f.reconcile(null);assertEquals(1,g.closes);
+        }
+    }
+    @Test public void unrecognizedStopDuringChangeCannotCauseExit()throws Exception{
+        var f=prepare(false);f.enter();g.stall=true;g.value=100.50;f.reconcile(g.quote("ABC"));
+        g.byId.get(g.s).put("trigger_price",99.25);
+        g.fill(g.s,4,99.25);
+        blocked(()->f.reconcile(null));
+        assertEquals(6,g.net);assertEquals(0,g.cancels);assertEquals(0,g.closes);
+    }
     @Test public void parallelChecksCannotCommitAfterPause()throws Exception{
         startDesk();g.parallel=true;g.began=new CountDownLatch(1);g.release=new CountDownLatch(1);
         notifyTrade(AndroidChecks.BULL);
