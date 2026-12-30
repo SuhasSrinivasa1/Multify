@@ -94,24 +94,29 @@ class ReadOnly {
     void recheckAddress()throws Exception{
         String expected=expectedAddress;
         if(!sameNetwork()||expected.isEmpty())throw new Fault("Recheck fixed network in Groww setup");
-        checkAddress(expected);
+        // Keep the matched network visible during a refresh. A UI redraw must not
+        // look like a disconnect while the same IP is being verified again.
+        try{checkAddress(expected);}
+        catch(Exception e){invalidateAddress();throw e;}
+    }
+    String currentAddress()throws Exception{
+        HttpsURLConnection c=connect("https://api.ipify.org/?format=json");
+        try{return new JSONObject(read(c.getInputStream(),256)).getString("ip");}
+        finally{c.disconnect();}
     }
     void checkAddress(String expected)throws Exception{
-        invalidateAddress();
-        if(expected.isEmpty())return;
+        if(expected.isEmpty()){invalidateAddress();return;}
         if(!android.util.Patterns.IP_ADDRESS.matcher(expected).matches())throw new Fault("Invalid static IP");
         Network n=network();if(n==null)throw new Fault("No active phone network");
-        HttpsURLConnection c=connect("https://api.ipify.org/?format=json");
-        try{
-            String actual=new JSONObject(read(c.getInputStream(),256)).getString("ip");
-            if(!n.equals(network())||!GrowwLogin.sameIp(expected,actual)){
-                ip="Address differs";throw new Fault("Static IP mismatch • check phone network");
-            }
-            expectedAddress=expected;matchedAt=android.os.SystemClock.elapsedRealtime();
-            matched=n;ip="Phone address matched";
-        }finally{c.disconnect();}
+        long checkEpoch=epoch;
+        String actual=currentAddress();
+        if(checkEpoch!=epoch||!n.equals(network())||!GrowwLogin.sameIp(expected,actual)){
+            invalidateAddress();ip="Address differs";throw new Fault("Static IP mismatch • check phone network");
+        }
+        expectedAddress=expected;matchedAt=android.os.SystemClock.elapsedRealtime();
+        matched=n;ip="Phone address matched";
     }
-    private static SecretKey key()throws Exception{
+    SecretKey key()throws Exception{
         KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);
         if(ks.containsAlias(ALIAS))return (SecretKey)ks.getKey(ALIAS,null);
         KeyGenerator g=KeyGenerator.getInstance("AES","AndroidKeyStore");
@@ -210,7 +215,7 @@ class ReadOnly {
         if(!otp.isEmpty()){
             if(!otp.matches("[0-9]{6}"))throw new Fault("Use a fresh six-digit code");
             JSONObject a=request(Route.TOKEN,key,null,new JSONObject().put("key_type","totp").put("totp",otp).toString());
-            if(!a.optBoolean("isActive",true))throw new Fault("Token inactive");
+            if("FAILURE".equalsIgnoreCase(a.optString("status"))||!a.optBoolean("isActive",true)||a.isNull("token"))throw new Fault("Token inactive • check daily approval");
             key=a.getString("token");
             try{expiry=GrowwLogin.expiry(a.optString("expiry",""),now);}
             catch(Exception e){throw new Fault("Check Groww session expiry");}
@@ -228,7 +233,7 @@ class ReadOnly {
         boolean changed=!input.isEmpty();
         if(changed)clear();
         else if(address.isEmpty())address=expectedAddress;
-        checkAddress(address);
+        invalidateAddress();checkAddress(address);
         try{
             if(changed){
                 String otp=second;
@@ -256,7 +261,10 @@ class ReadOnly {
         profile="NSE cash enabled";margin(t);
         JSONArray positions=request(Route.POSITIONS,t,null,null).getJSONArray("positions");int open=0;StringBuilder detail=new StringBuilder();
         for(int i=0;i<positions.length();i++){JSONObject x=positions.getJSONObject(i);
-            if(x.getString("product").equals("MIS")&&x.getInt("quantity")!=0){
+            if(x.isNull("product")||x.getString("product").isEmpty()||x.isNull("quantity")
+                    ||!Double.isFinite(x.getDouble("quantity"))||x.getDouble("quantity")!=x.getInt("quantity"))
+                throw new Fault("Position details unresolved");
+            if(x.getString("product").equalsIgnoreCase("MIS")&&x.getInt("quantity")!=0){
                 open++;int n=x.getInt("quantity");String sym=x.getString("trading_symbol");
                 detail.append(SignalParser.valid(sym)?sym:"Equity").append(n>0?"  LONG  ":"  SHORT  ").append(Math.abs(n)).append("\n");
             }}

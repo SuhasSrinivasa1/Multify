@@ -35,10 +35,12 @@ final class BrokerDesk {
     private void need(boolean value,String error)throws ReadOnly.Fault{if(!value)throw new ReadOnly.Fault(error);}
     private BrokerBook audit()throws Exception{
         api.orders="Checking today's orders";
-        String t=api.token();
-        JSONArray orders=api.request(ReadOnly.Route.ORDERS,t,null,null).getJSONArray("order_list");
-        JSONArray oco=api.request(ReadOnly.Route.ACTIVE_OCO,t,null,null).getJSONArray("orders");
-        BrokerBook book=BrokerBook.read(orders,oco);api.orders=book.summary();return book;
+        try{
+            String t=api.token();
+            JSONArray orders=api.request(ReadOnly.Route.ORDERS,t,null,null).getJSONArray("order_list");
+            JSONArray oco=api.request(ReadOnly.Route.ACTIVE_OCO,t,null,null).getJSONArray("orders");
+            BrokerBook book=BrokerBook.read(orders,oco);api.orders=book.summary();return book;
+        }catch(Exception e){api.orders="Check incomplete";throw e;}
     }
     private void checkInventory()throws Exception{
         need(api.sameNetwork(),"Recheck registered IP under Groww setup");
@@ -101,11 +103,11 @@ final class BrokerDesk {
         collector.account.execute(()->{
             if(!available(w))return;
             try{
-                if(!gate(w,e,true).isEmpty())return;
+                checkSignal(w,e);
                 show(symbol+" • Checking account and quote");
                 checkInventory();
                 if(w!=current)return;
-                whyCurrent(w,e);
+                checkFresh(w,e);
                 ReadOnly.Instrument in=api.symbols.get(symbol);
                 need(in!=null&&in.intraday()&&in.lot()>0,"MIS symbol unavailable");
                 JSONObject q=api.quote(symbol);
@@ -118,13 +120,13 @@ final class BrokerDesk {
                         BrokerBook.integer(q,"offer_quantity"),trade,now(),
                         q.getDouble("lower_circuit_limit"),q.getDouble("upper_circuit_limit"),in.tick(),in.lot(),in.limit());
                 }catch(IllegalArgumentException ex){throw new ReadOnly.Fault(ex.getMessage());}
-                whyCurrent(w,e);
+                checkFresh(w,e);
                 double required=api.required(api.token(),symbol,draft.limit(),draft.qty(),draft.shortSide());
                 long now=now();
                 need(draft.sufficient(required),"Required margin exceeds ceiling");
                 need(now>=trade&&now-trade<=3000&&SystemClock.elapsedRealtime()-queued<=Ticket.ALERT_AGE,"Quote expired");
                 need(budget==db.budget(symbol)&&hard==db.pref("hard",1)/100,"Settings changed");
-                whyCurrent(w,e);
+                checkFresh(w,e);
                 String text=String.format(Locale.ROOT,
                     "%s  •  %s %,d × ₹%.2f\nValue ₹%,.2f   Margin ₹%,.2f\nStop ₹%.2f   Risk ₹%,.2f before gaps and costs\n%d ms from alert receipt · no order sent",
                     symbol,draft.shortSide()?"SELL":"BUY",draft.qty(),draft.limit(),draft.limit()*draft.qty(),required,
@@ -141,8 +143,11 @@ final class BrokerDesk {
             }
         });
     }
-    private void whyCurrent(Window w,JSONObject e)throws Exception{
+    private void checkSignal(Window w,JSONObject e)throws Exception{
         String why=gate(w,e,true);need(why.isEmpty(),why);
+    }
+    private void checkFresh(Window w,JSONObject e)throws Exception{
+        checkSignal(w,e);
         need(api.currentIp(),"IP check expired");
     }
 }
