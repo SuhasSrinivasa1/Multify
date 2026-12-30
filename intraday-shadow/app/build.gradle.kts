@@ -6,8 +6,8 @@ android {
         applicationId = "com.multify.intraday.simple"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "2.3.0-simple"
+        versionCode = 6
+        versionName = "2.3.1-simple"
         resValue("string", "app_name", "Multify Simple")
     }
     buildTypes {

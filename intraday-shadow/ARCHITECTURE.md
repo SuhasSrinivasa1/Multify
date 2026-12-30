@@ -1,6 +1,6 @@
-# Multify Simple 2.3.0
+# Multify Simple 2.3.1
 
-The only screens are Home, Alerts and Trades. The wallet controls per-stock capital. Trade rules provide three switches. Research, sampling controls, replay, comparisons and advanced diagnostics are absent from the UI. There is no learning or automatic adaptation. Legacy event code remains for deterministic history and regression tests.
+The only screens are Home, Alerts and Trades. The wallet controls per-stock capital. Trade rules provide two switches. Research, sampling controls, replay, comparisons and advanced diagnostics are absent from the UI. There is no learning or automatic adaptation. Legacy event code remains for deterministic history and regression tests.
 
 ## Notification processing
 
@@ -10,7 +10,7 @@ Each new entry requires the active time window, a fresh complete quote, eligible
 
 ## Stop and SELL ordering
 
-StepStop uses a quantity-weighted entry price. A simulated entry fills once at the bid for short or ask for long. Subsequent marks use the opposite side. Gain is measured from that basis before fees. The long and short formulas mirror each other. A hard stop triggers at the configured loss, initially 1%. At +50 basis points the first protected level is +50. The floor advances by 10 basis points for each completed step. Rounding is inward to a valid tick. An initial touch or a repeated quote at the new level does not immediately close a position. A fall back to the previously locked level or through it triggers an exit at the observed bid or ask.
+StepStop uses a quantity-weighted entry price. A simulated entry fills once at the bid for short or ask for long. Subsequent marks use the opposite side. Gain is measured from that basis before fees. The long and short formulas mirror each other. A hard stop triggers at 2% from the average entry on either side. At +50 basis points the first protected level is +50. The floor advances by 10 basis points for each completed step. Rounding is inward to a valid tick. An initial touch or a repeated quote at the new level does not immediately close a position. A fall back to the previously locked level or through it triggers an exit at the observed bid or ask.
 
 A matching SELL first evaluates the current quote for every open side. It closes an unarmed long. A trailing long keeps its own exit. A surviving short retains its own stop without adding quantity. A missing short can start on this same quote if the switch, budget and new-entry checks permit it. A SELL following a standalone bearish recommendation is a cover signal. Intraday closure and stale-data handling still apply.
 

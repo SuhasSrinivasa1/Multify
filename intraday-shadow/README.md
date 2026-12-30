@@ -1,11 +1,11 @@
-# Multify Simple 2.3.0
+# Multify Simple 2.3.1
 
-Install Multify-Intraday-2.3.0-simple.apk. It uses the independent Android package com.multify.intraday.simple. The build is non-debuggable and signed by the CI debug key. No previous installation needs to be removed. Credentials and Android permissions stay with their original installation. Leave any existing protection or open broker positions under their original supervision.
+Install Multify-Intraday-2.3.1-simple.apk. It uses the independent Android package com.multify.intraday.simple. The build is non-debuggable and signed by the CI debug key. No previous installation needs to be removed. Credentials and Android permissions stay with their original installation. Leave any existing protection or open broker positions under their original supervision.
 
 ## Using the app
 
 1. In Home, select Connect Groww. Enter the TOTP token, TOTP secret and registered static IP on the phone. Save & connect encrypts them locally and checks the connection. You can use a daily token instead.
-2. Allow notification access for Multify Simple alerts. Set the budget with the wallet icon. The sliders icon controls the optional short on BUY, short on SELL and 2% initial stop.
+2. Allow notification access for Multify Simple alerts. Set the budget with the wallet icon. The sliders icon controls whether to open a short on BUY and whether to start a short on SELL. Only the latter is enabled by default.
 3. Turn on Follow Multify alerts. Only fresh eligible alerts can start simulated trades. Pausing blocks new entries and keeps monitoring open trades while quotes remain available. Check Alerts for each decision and Trades for closed positions.
 
 The saved Groww screen shows a masked Saved label for each stored item. Edit only the fields you need to change. Blank edits keep the earlier values. Sign-in status is separate. An IP comparison with api.ipify.org is performed without sending Groww credentials to that service.
@@ -14,7 +14,7 @@ The saved Groww screen shows a masked Saved label for each stored item. Edit onl
 
 BUY starts a simulated long. The optional short opens on the same quote. When a short can overlap the long, half the stock budget is reserved for each side. SELL means a matching Multify Book Profit alert. It closes an unarmed long, keeps a trailing long under its own stop and opens a short by default if one is absent. After the long is closed a new short may use the full stock budget. An existing short is never doubled. A separate bearish release starts a short and a matching Book Profit can cover it. Alerts before the switch, duplicates, unknown sources and stale quotes cannot start trades.
 
-A 1% initial stop applies by default, with a 2% option. The reference is the quantity-weighted average entry of each side. A profit of 0.50% sets the first floor. Every completed 0.10 percentage point adds one step. A gap is recorded at the next eligible executable quote. The displayed floor is a trigger level before fees, never a guarantee.
+Both directions start with a fixed 2% stop. The reference is the quantity-weighted average entry of each side. A profit of 0.50% sets the first floor. Every completed 0.10 percentage point adds one step. A gap is recorded at the next eligible executable quote. The displayed floor is a trigger level before fees, never a guarantee.
 
 ## Release status
 

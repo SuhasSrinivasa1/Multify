@@ -170,7 +170,7 @@ public class AndroidChecks {
             var a=controller.get();var d=a.actions();View panel=d.getWindow().getDecorView();
             var counter=switchFor(panel,"Also open a short on BUY");assertFalse(counter.isChecked());counter.performClick();
             var post=switchFor(panel,"Open a short on SELL");assertTrue(post.isChecked());post.performClick();
-            var stop=switchFor(panel,"Use 2% stop instead of 1%");assertFalse(stop.isChecked());stop.performClick();
+            assertTrue(label(panel,"2% stop from average entry"));
             assertNull(switchFor(panel,"Fast quote checks"));
             d.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick();
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
@@ -199,6 +199,22 @@ public class AndroidChecks {
             assertTrue(label(panel,"TOTP token"));assertTrue(label(panel,"Sign-in required"));
             assertFalse(label(panel,"sealed"));assertTrue(label(panel,"Connect with saved login"));
         }
+    }
+    @Test public void defaultLongThenSellShortWithTwoPercentStops()throws Exception{
+        var c=Collector.get(ctx);long t=when();var db=c.db;
+        assertFalse(db.actions().both());assertTrue(db.actions().on(Actions.POST));
+        c.process("ABC",capture(db,BULL,t),CASH,quote(t,100,100),t+1,t+65);
+        var ps=db.engine(true).positions();assertEquals(1,ps.size());
+        assertEquals(ShadowEngine.Side.LONG,ps.get(0).side);assertEquals(98,ps.get(0).stop(),1e-6);
+        var close=capture(db,SELL,t+110);
+        c.process("ABC",close,CASH,quote(t+170,100,100),t+120,t+260);
+        assertEquals(2,ps.size());assertEquals(ShadowEngine.Exit.BOOK_PROFIT,ps.get(0).reason());
+        assertEquals(ShadowEngine.Side.SHORT,ps.get(1).side);assertEquals(102,ps.get(1).stop(),1e-6);
+        assertEquals(ps.get(0).exitedAt(),ps.get(1).enteredAt);
+        c.process("ABC",close,CASH,quote(t+290,101.9,101.95),t+270,t+310);
+        assertFalse(ps.get(1).closed());
+        c.process("ABC",close,CASH,quote(t+380,101.95,102),t+330,t+410);
+        assertEquals(ShadowEngine.Exit.HARD_STOP,ps.get(1).reason());
     }
     @Test public void stepSellAndRestore()throws Exception{
         var c=Collector.get(ctx);long t=when();var db=c.db;

@@ -129,6 +129,7 @@ public final class MainActivity extends AppCompatActivity {
         }else if(!listening)primary(c,"Allow Multify notifications",this::permission);
         else note(c,active?"Trading on fresh alerts with simulated money.":"Switch on to follow new BUY and SELL alerts.");
         if(!feedback.isEmpty()&&!collector.busy)add(body,text(feedback,14,ink,true));
+        if(api.saved()&&!ready&&!collector.busy)note(body,"TOTP token, secret and IP saved · sign in to connect.");
         if(!api.last.isEmpty()&&(api.last.contains("failed")||api.last.contains("401")||api.last.contains("403")||
                  api.last.contains("429")||api.last.contains("interrupted")||api.last.contains("mismatch")))
             add(body,text(api.last,14,warn,true));
@@ -138,7 +139,7 @@ public final class MainActivity extends AppCompatActivity {
         button(status,listening?"Alerts · Connected":"Allow alerts",this::permission);add(body,status);
         Actions a=j.actions();
         note(body,(a.both()?"BUY → Long + short":"BUY → Long")+(a.on(Actions.POST)?"      SELL → Short":"      SELL → Exit only"));
-        note(body,fmt("Stop %.0f%%   ·   Trail at +0.50%% in 0.10%% steps",j.pref("hard",1)));
+        note(body,"Stop 2%   ·   Trail at +0.50% in 0.10% steps");
         heading("Open positions");positions(false);
         if(!collector.lastAction.isEmpty())note(body,collector.lastAction+"  ·  "+collector.lastActionMs+" ms");
     }
@@ -251,11 +252,11 @@ public final class MainActivity extends AppCompatActivity {
         var post=toggle(c,"Open a short on SELL",a.on(Actions.POST));
         note(c,"SELL closes a long below +0.50%. Once trailing starts, only the stop or market close exits it. An open short keeps its own stop.");
         note(c,"Opposite positions are simulated independently. Groww nets them in one account.");
-        var two=toggle(c,"Use 2% stop instead of 1%",j.pref("hard",1)==2);
-        note(c,"The stop starts at the average entry price adjusted by the loss limit. Profit protection starts at +0.50%, then +0.60%, +0.70% and so on.");
+        add(c,text("2% stop from average entry",16,ink,true));
+        note(c,"For each side, the stop moves to +0.50%, then +0.60%, +0.70% and so on.");
         note(c,"Changes apply to new entries. A price gap can move past a stop.");
         return dialog("Trade rules",c,"Save",()->{
-            try{j.simpleSettings(both.isChecked(),post.isChecked(),two.isChecked());}
+            try{j.simpleSettings(both.isChecked(),post.isChecked());}
             catch(Exception e){throw new IllegalArgumentException();}
             feedback="Rules saved";draw();
         });

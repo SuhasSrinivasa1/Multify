@@ -117,9 +117,9 @@ final class Journal extends SQLiteOpenHelper {
         return budget();
     }
     Actions actions(){return Actions.parse(prefs.getString("actions",""+Actions.SIMPLE));}
-    synchronized void simpleSettings(boolean dual,boolean shortOnSell,boolean twoPercent)throws Exception{
+    synchronized void simpleSettings(boolean dual,boolean shortOnSell)throws Exception{
         int bits=(Actions.SIMPLE&~Actions.POST)|(dual?Actions.COUNTER:0)|(shortOnSell?Actions.POST:0);
-        if(!prefs.edit().putString("actions",""+bits).putString("hard",twoPercent?"2":"1")
+        if(!prefs.edit().putString("actions",""+bits).putString("hard","2")
              .putString("arm","0.50").putString("trail","0.10").putString("fast","1").commit())throw new IOException();
         revision++;
     }
@@ -173,7 +173,7 @@ final class Journal extends SQLiteOpenHelper {
         JSONObject row=new JSONObject().put("kind",forward?"SAMPLE":"MANUAL").put("at",at).put("id",id)
             .put("symbol",symbol).put("op",op).put("bid",bid).put("ask",ask).put("tick",tick).put("budget",budget(symbol)).put("actions",act.bits())
             .put("arm",act.simple()?.005:pref("arm",.5)/100).put("trail",act.simple()?.001:pref("trail",.11)/100)
-            .put("hard",act.simple()?(pref("hard",1)==2?.02:.01):pref("hard",1)/100).put("allow",allow);
+            .put("hard",act.simple()?StepStop.HARD:pref("hard",1)/100).put("allow",allow);
         if(!apply(row))return false;
         try{
             if(op.equals("BUY")||op.equals("SHORT")||op.equals("BOOK"))

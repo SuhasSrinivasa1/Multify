@@ -4,7 +4,7 @@ import static com.multify.intraday.Actions.*;
 import static com.multify.intraday.ShadowEngine.*;
 
 public final class StepChecks {
-    static final Plan plan=new Plan(.05,.005,.001,.01);
+    static final Plan plan=new Plan(.05,.005,.001,StepStop.HARD);
     static final Actions cfg=new Actions(SIMPLE);
     static ShadowEngine open(Actions flags){
         var e=new ShadowEngine();
@@ -37,7 +37,7 @@ public final class StepChecks {
             }
             check(complete.update(100+dir*1.59),"crossed highest step");
         }
-        for(double price:new double[]{99,99.5,100.02,100.25,100.49,100.5,100.8,101,101.09}){
+        for(double price:new double[]{98,98.5,99,99.5,100.02,100.25,100.49,100.5,100.8,101,101.09}){
             var e=open(cfg);var l=e.positions().get(0);check(l.qty==100,"reserve half");
             sell(e,2,price,true,cfg);check(l.closed()==(price<100.5),"sell outcome "+price);
             if(price>=100.5){check(l.armed(),"armed on sell");eq(l.stop(),Math.floor(price*10+.0001)/10.0,"peak floor");}
@@ -59,9 +59,9 @@ public final class StepChecks {
         check(two.open("ABC")&&two.positions().size()==2,"no stacked short");
         check(!two.positions().get(0).closed()&&!two.positions().get(1).closed(),"both active");
         eq(two.positions().get(1).entry,100,"existing basis");
-        var gap=open(dual);sell(gap,2,101,true,dual);
+        var gap=open(dual);sell(gap,2,102,true,dual);
         check(gap.positions().get(1).reason()==Exit.HARD_STOP,"initial short stopped");
-        check(gap.positions().size()==3&&gap.positions().get(2).entry==101,"one fresh SELL after hard stop");
+        check(gap.positions().size()==3&&gap.positions().get(2).entry==102,"one fresh SELL after hard stop");
         var early=open(dual);sell(early,2,99.25,true,dual);
         check(early.positions().get(0).closed()&&early.positions().get(1).armed(),"long exit keeps short stop");
         check(early.positions().size()==2,"no extra entry");

@@ -6,6 +6,7 @@ import java.math.RoundingMode;
 /** Fixed thresholds in basis points, applied to the quantity-weighted entry. */
 final class StepStop {
     static final int ARM=50, STEP=10;
+    static final double HARD=.02;
     static final class Fills {
         private BigDecimal amount=BigDecimal.ZERO;
         private long units;

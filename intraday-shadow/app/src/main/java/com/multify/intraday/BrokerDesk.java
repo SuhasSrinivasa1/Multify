@@ -98,7 +98,7 @@ final class BrokerDesk {
         if(!why.isEmpty()){show(symbol+" • "+why);return;}
         String fp=e.optString("fingerprint");
         synchronized(this){if(fp.isEmpty()||!seen.add(fp)){show(symbol+" • Repeat release held");return;}}
-        final double budget=db.budget(symbol),hard=db.pref("hard",1)/100;
+        final double budget=db.budget(symbol),hard=(db.actions().simple()?StepStop.HARD:db.pref("hard",1)/100);
         long queued=SystemClock.elapsedRealtime();
         collector.account.execute(()->{
             if(!available(w))return;
@@ -125,7 +125,7 @@ final class BrokerDesk {
                 long now=now();
                 need(draft.sufficient(required),"Required margin exceeds ceiling");
                 need(now>=trade&&now-trade<=3000&&SystemClock.elapsedRealtime()-queued<=Ticket.ALERT_AGE,"Quote expired");
-                need(budget==db.budget(symbol)&&hard==db.pref("hard",1)/100,"Settings changed");
+                need(budget==db.budget(symbol)&&hard==(db.actions().simple()?StepStop.HARD:db.pref("hard",1)/100),"Settings changed");
                 checkFresh(w,e);
                 String text=String.format(Locale.ROOT,
                     "%s  •  %s %,d × ₹%.2f\nValue ₹%,.2f   Margin ₹%,.2f\nStop ₹%.2f   Risk ₹%,.2f before gaps and costs\n%d ms from alert receipt · no order sent",
