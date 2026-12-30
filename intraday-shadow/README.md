@@ -1,0 +1,2 @@
+# Multify Intraday v1.0 Shadow
+Independent offline manual replay application. No internet permission, Groww authentication, streaming prices or broker orders. Separate virtual long, initial short and Book Profit short; do not aggregate as a live hedged position. Requires Android SDK 35, Gradle 8.9, JDK 17. Run bash checks/run.sh then gradle :app:assembleDebug. Debug signing only. Physical device validation pending. Existing Phayra app and main branch unchanged.
