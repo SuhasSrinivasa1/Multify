@@ -31,7 +31,7 @@ record Actions(int bits) {
         if((wantLong&&(ask>high*1.005||ask<low*.995))||(wantShort&&(bid>high*1.005||bid<low*.995)))return "Price drift";
         double limit=allocation(budget,bearish);
         long longs=(long)Math.floor(limit/ask),shorts=(long)Math.floor(limit/bid);
-        if(wantLong&&(longs<=0||longs>sellSize)||wantShort&&(shorts<=0||shorts>buySize))return "Budget or depth";
+        if(wantLong&&(longs<=0||longs>sellSize)||wantShort&&(shorts<=0||shorts>buySize))return wantLong&&longs<=0||wantShort&&shorts<=0?"Budget too small":"Insufficient depth";
         return "";
     }
 }

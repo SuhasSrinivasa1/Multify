@@ -83,9 +83,31 @@ final class Journal extends SQLiteOpenHelper {
         return AfterMarket.evaluate(events);
     }
     synchronized JSONObject action(String event){
-        try(Cursor c=getReadableDatabase().rawQuery("SELECT body FROM journal WHERE id=? OR id=? LIMIT 1",new String[]{"event-"+event,"skip-"+event})){
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT body FROM journal WHERE id IN (?,?,?,?) ORDER BY rowid DESC LIMIT 1",new String[]{"event-"+event,"skip-"+event,"post-"+event,"pass-"+event})){
             if(c.moveToNext())return new JSONObject(c.getString(0));
         }catch(Exception ignored){}
+        return null;
+    }
+    synchronized List<JSONObject> unfinished(long before)throws Exception{
+        List<JSONObject> todo=new ArrayList<>();
+        String sql="SELECT s.body FROM journal s LEFT JOIN journal a ON a.id='event-'||s.id "+
+            "WHERE s.kind='SIGNAL' AND s.at<=? AND NOT EXISTS(SELECT 1 FROM journal b WHERE b.id='skip-'||s.id) "+
+            "AND (a.id IS NULL OR (a.body LIKE '%\"retryUntil\"%' AND NOT EXISTS(SELECT 1 FROM journal c WHERE c.id IN ('pass-'||s.id,'post-'||s.id))))";
+        try(Cursor c=getReadableDatabase().rawQuery(sql,new String[]{""+before})){
+            while(c.moveToNext()){
+                JSONObject e=new JSONObject(c.getString(0));
+                if("Observed".equals(e.optString("state")))todo.add(e);
+            }
+        }
+        return todo;
+    }
+    synchronized JSONObject monitor(String symbol)throws Exception{
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT body FROM journal WHERE kind='SIGNAL' AND sym=? ORDER BY rowid DESC",new String[]{symbol})){
+            while(c.moveToNext()){
+                JSONObject e=new JSONObject(c.getString(0));
+                if(has("event-"+e.getString("id")))return e;
+            }
+        }
         return null;
     }
     synchronized boolean has(String id){return android.database.DatabaseUtils.longForQuery(getReadableDatabase(),"SELECT count(*) FROM journal WHERE id=?",new String[]{id})>0;}
@@ -160,6 +182,7 @@ final class Journal extends SQLiteOpenHelper {
         switch(op){
             case "BUY":case "SHORT":return allow&&e.release(id,s,q,j.getDouble("budget"),new ShadowEngine.Plan(j.getDouble("tick"),j.getDouble("arm"),j.getDouble("trail"),j.getDouble("hard")),actions,op.equals("SHORT"));
             case "BOOK":return e.book(id,s,q,allow,actions,j.getDouble("budget"),new ShadowEngine.Plan(j.getDouble("tick"),j.getDouble("arm"),j.getDouble("trail"),j.getDouble("hard")));
+            case "POST":return allow&&e.retryShort(id,s,j.getString("parent"),q,j.getDouble("budget"),new ShadowEngine.Plan(j.getDouble("tick"),.005,.001,StepStop.HARD));
             case "TICK":e.tick(s,q,allow);return true;
             case "END":e.end(s,q);return true;
             default:return false;
@@ -169,15 +192,29 @@ final class Journal extends SQLiteOpenHelper {
         return step(forward,op,symbol,id,at,bid,ask,tick,allow,actions());
     }
     synchronized boolean step(boolean forward,String op,String symbol,String id,long at,double bid,double ask,double tick,boolean allow,Actions act)throws Exception{
+        return step(forward,op,symbol,id,at,bid,ask,tick,allow,act,"",0,"");
+    }
+    synchronized boolean step(boolean forward,String op,String symbol,String id,long at,double bid,double ask,double tick,boolean allow,Actions act,String why,long retryUntil,String parent)throws Exception{
         if(!init()||!error.isEmpty()||has(id))return false;
         JSONObject row=new JSONObject().put("kind",forward?"SAMPLE":"MANUAL").put("at",at).put("id",id)
             .put("symbol",symbol).put("op",op).put("bid",bid).put("ask",ask).put("tick",tick).put("budget",budget(symbol)).put("actions",act.bits())
             .put("arm",act.simple()?.005:pref("arm",.5)/100).put("trail",act.simple()?.001:pref("trail",.11)/100)
             .put("hard",act.simple()?StepStop.HARD:pref("hard",1)/100).put("allow",allow);
-        if(!apply(row))return false;
+        if(!parent.isEmpty())row.put("parent",parent);
+        if(!apply(row)){ready=false;init();return false;}
         try{
-            if(op.equals("BUY")||op.equals("SHORT")||op.equals("BOOK"))
-                row.put("result",engine(forward).result(symbol,op,at));
+            if(op.equals("BUY")||op.equals("SHORT")||op.equals("BOOK")||op.equals("POST")){
+                ShadowEngine e=engine(forward);
+                String summary=e.result(symbol,op,at);
+                if(op.equals("BOOK")&&act.simple()&&act.on(Actions.POST)&&!e.direct(symbol)&&!e.hasSide(symbol,ShadowEngine.Side.SHORT)){
+                    if(retryUntil>at){
+                        row.put("retryUntil",retryUntil);
+                        summary+=" · Short waiting for price";
+                    }else summary+=" · Short skipped · "+(why.isEmpty()?"Budget limit":why);
+                }
+                if(op.equals("POST"))summary="SELL processed · Short opened on next eligible quote";
+                row.put("result",summary);
+            }
             save(row);return true;
         }catch(Exception ex){ready=false;init();throw ex;}
     }

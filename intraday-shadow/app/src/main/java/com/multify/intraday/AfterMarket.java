@@ -18,6 +18,7 @@ final class AfterMarket {
                         sim.release(e.id,e.symbol,q,e.budget,new ShadowEngine.Plan(e.tick,preset[0]/100,preset[1]/100,preset[2]/100),new Actions(e.flags),"SHORT".equals(e.operation));
                     }
                     case "BOOK" -> sim.book(e.id,e.symbol,q,e.allow,new Actions(e.flags),e.budget,new ShadowEngine.Plan(e.tick,preset[0]/100,preset[1]/100,preset[2]/100));
+                    case "POST" -> sim.retryShort(e.id,e.symbol,sim.campaign(e.symbol),q,e.budget,new ShadowEngine.Plan(e.tick,preset[0]/100,preset[1]/100,preset[2]/100));
                     case "TICK" -> sim.tick(e.symbol,q,e.allow);
                     case "END" -> sim.end(e.symbol,q);
                 }

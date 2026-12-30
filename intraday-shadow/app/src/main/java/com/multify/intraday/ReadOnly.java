@@ -18,9 +18,9 @@ import javax.crypto.spec.*;
 /** Fixed endpoint allowlist. No order placement, modification or cancellation routes. */
 class ReadOnly {
     enum Route {
-        TOKEN("token/api/access"), PROFILE("user/detail"), MARGIN("margins/detail/user"),
+        TOKEN("token/api/access"), STREAM("api/apex/v1/socket/token/create/"), PROFILE("user/detail"), MARGIN("margins/detail/user"),
         COST("margins/detail/orders?segment=CASH"), QUOTE("live-data/quote?exchange=NSE&segment=CASH&trading_symbol="),
-        ORDERS("order/list?segment=CASH&page=0&page_size=100"),
+        REFERENCE("order/status/reference/"), ORDERS("order/list?segment=CASH&page=0&page_size=100"),
         ACTIVE_OCO("order-advance/list?segment=CASH&smart_order_type=OCO&status=ACTIVE&page=0&page_size=50"),
         POSITIONS("positions/user?segment=CASH"), HISTORY("historical/candles?exchange=NSE&segment=CASH&groww_symbol=NSE-");
         final String path;Route(String p){path=p;}
@@ -28,7 +28,9 @@ class ReadOnly {
     static class Fault extends Exception {
         final String label;Fault(String text){label=text;}
     }
-    record Instrument(double tick,int lot,boolean intraday,long limit){}
+    record Instrument(double tick,int lot,boolean intraday,long limit,String exchangeToken){
+        Instrument(double tick,int lot,boolean intraday,long limit){this(tick,lot,intraday,limit,"");}
+    }
     final SharedPreferences store;
     volatile Map<String,Instrument> symbols=Collections.emptyMap();
     static final String ALIAS="multify.shadow.session.v2";
@@ -209,10 +211,14 @@ class ReadOnly {
             if(path==Route.TOKEN&&now-lastAuth<30000)throw new Fault("Wait for a new code");
             if(path==Route.TOKEN)lastAuth=now;
         }
-        if((path==Route.TOKEN||path==Route.COST)!=(body!=null))throw new IOException();
+        if((path==Route.TOKEN||path==Route.STREAM||path==Route.COST)!=(body!=null))throw new IOException();
         if(path==Route.QUOTE&&!SignalParser.valid(symbol))throw new Fault("Invalid symbol");
         if(bearer==null||bearer.isEmpty()||bearer.contains("\n")||bearer.contains("\r"))throw new Fault("Invalid credentials");
         String url="https://api.groww.in/v1/"+path.path+(path==Route.QUOTE?URLEncoder.encode(symbol,"UTF-8"):"");
+        if(path==Route.REFERENCE){
+            if(symbol==null||!symbol.matches("[A-Za-z0-9-]{8,20}"))throw new Fault("Invalid order reference");
+            url+=symbol+"?segment=CASH";
+        }
         if(path==Route.HISTORY){
             String[] args=symbol.split("@",-1);
             if(args.length!=2||!SignalParser.valid(args[0]))throw new Fault("Invalid candle request");
@@ -223,6 +229,10 @@ class ReadOnly {
         try{
             c.setRequestProperty("Accept","application/json");c.setRequestProperty("Authorization","Bearer "+bearer);
             c.setRequestProperty("X-API-VERSION","1.0");
+            if(path==Route.STREAM){
+                c.setRequestProperty("x-request-id",UUID.randomUUID().toString());
+                c.setRequestProperty("x-client-id","growwapi");
+            }
             // Share a pacing gate, never the whole transport, across account reads and quote requests.
             synchronized(this){
                 long wait=next-android.os.SystemClock.elapsedRealtime();if(wait>0)Thread.sleep(wait);
@@ -236,16 +246,18 @@ class ReadOnly {
             }
             int code=c.getResponseCode();
             if(code>=300||code<200){
-                if(code==401)clear();
+                if(code==401&&path!=Route.STREAM)clear();
                 if(code==429)backoff(c.getHeaderField("Retry-After"));
                 if(code==403&&path==Route.QUOTE)data="Denied";
                 throw new Fault(status(code));
             }
             JSONObject r=new JSONObject(read(c.getInputStream(),2048000));
             if(path==Route.TOKEN)return r;
+            if(path==Route.STREAM&&!"FAILURE".equalsIgnoreCase(r.optString("status")))
+                return r.has("payload")?r.getJSONObject("payload"):r;
             if(!"SUCCESS".equalsIgnoreCase(r.optString("status")))throw new Fault("Broker rejected read");
             synchronized(this){if(System.currentTimeMillis()>=until)streak=0;}return r.getJSONObject("payload");
-        }catch(IOException ex){backoff(null);throw new Fault("Transport interrupted");}
+        }catch(IOException ex){if(path!=Route.STREAM)backoff(null);throw new Fault("Transport interrupted");}
         finally{c.disconnect();}
     }
     private synchronized void backoff(String after){
@@ -326,7 +338,7 @@ class ReadOnly {
         double tick=Double.parseDouble(x[n-7]);int lot=Integer.parseInt(x[n-8]);
         long freeze=x[n-6].isEmpty()?0:Long.parseLong(x[n-6]);
         if(tick<=0||!Double.isFinite(tick)||lot<=0)return null;
-        return new Instrument(tick,lot,"1".equals(x[n-1])&&"1".equals(x[n-4])&&"1".equals(x[n-3]),freeze);
+        return new Instrument(tick,lot,"1".equals(x[n-1])&&"1".equals(x[n-4])&&"1".equals(x[n-3]),freeze,x[1]);
     }
     synchronized void master()throws Exception{
         String today=Rules.day(System.currentTimeMillis());if(today.equals(tradingDay))return;

@@ -16,7 +16,10 @@ public final class SignalListener extends NotificationListenerService {
         catch(Exception ignored){Journal.get(this).note("","Active notification recovery unavailable");}
     }
     @Override public void onListenerDisconnected(){
-        connected=false;Collector.get(this).desk.cancel("Listener disconnected");super.onListenerDisconnected();
+        connected=false;
+        var c=Collector.get(this);
+        if(c.following())c.notice.warn("Multify notifications disconnected. Check access.");
+        c.desk.cancel("Listener disconnected");super.onListenerDisconnected();
         long t=android.os.SystemClock.elapsedRealtime();
         if(t-lastRebind>=30000){lastRebind=t;try{requestRebind(new ComponentName(this,SignalListener.class));}
             catch(Exception ignored){Journal.get(this).note("","Re-enable notification access");}}
@@ -36,7 +39,8 @@ public final class SignalListener extends NotificationListenerService {
         ingest.execute(()->{
             Journal j=Journal.get(context);
             try{synchronized(j){var row=j.capture(SignalParser.SOURCE,key,msg,post,now,fresh);if(row!=null)Collector.get(context).onSignal(row,fresh);}}
-            catch(Exception ignored){j.note("","Capture failed. Check storage and listener access.");}
+            catch(Exception ignored){j.note("","Capture failed. Check storage and listener access.");
+                Collector.get(context).notice.warn("Alert capture failed. Check storage and notification access.");}
         });
     }
     private static String value(Bundle b,String key){CharSequence v=b.getCharSequence(key);return v==null?"":v.toString();}

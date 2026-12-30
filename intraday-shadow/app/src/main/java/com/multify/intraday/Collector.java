@@ -17,13 +17,23 @@ final class Collector {
     final Map<String,String> newest=new ConcurrentHashMap<>();
     final QuoteQueue queue=new QuoteQueue();
     private ScheduledFuture<?> timer;
+    final Notices notice;final GrowwFeed feed;final BrokerMonitor broker;
+    final ExecutorService reads=Executors.newSingleThreadExecutor();
+    final Map<String,Long> streamed=new HashMap<>(),applied=new HashMap<>();
+    final Map<String,Long> delays=new HashMap<>();
+    private boolean inFlight,bootstrapped;
+    private final long born=System.currentTimeMillis();
+    private boolean heartbeat;
+    private long brokerAt;
+    private volatile boolean loading;
+    static final long RETRY=3000;
     volatile int watching;volatile long lastSample,lastReadMs,lastActionMs;
     volatile String lastAction="";
     volatile boolean busy;private volatile long generation;
     private Collector(Context c){
         this(c,new ReadOnly(c));
         api.monitorNetwork(()->{
-            desk.cancel("Network changed");
+            desk.cancel("Network changed");notice.warn("Network changed. Reconnect Groww and check open trades.");
             db.prefs.edit().putBoolean("pause",true).apply();db.revision++;
         });
         if(db.prefs.getBoolean("sample",false))db.prefs.edit().putBoolean("pause",true).apply();
@@ -32,8 +42,8 @@ final class Collector {
     long now(){return clock.getAsLong();}
     Collector(Context c,ReadOnly reads){this(c,reads,System::currentTimeMillis);}
     Collector(Context c,ReadOnly reads,java.util.function.LongSupplier time){
-        clock=time;
-        db=Journal.get(c);api=reads;history=new History(this);desk=new BrokerDesk(this);lane.setRemoveOnCancelPolicy(true);
+        clock=time;notice=new Notices(c);broker=new BrokerMonitor(this);
+        db=Journal.get(c);api=reads;history=new History(this);desk=new BrokerDesk(this);feed=new GrowwFeed(this);lane.setRemoveOnCancelPolicy(true);
     }
     boolean enabled(){return db.prefs.getBoolean("sample",false)&&api.valid();}
     boolean allow(){return !db.prefs.getBoolean("pause",false);}
@@ -54,7 +64,7 @@ final class Collector {
     void fault(String s,Exception e){
         api.last=e instanceof ReadOnly.Fault?((ReadOnly.Fault)e).label:"Read failed • check network and schema";
         if(api.last.startsWith("403")||api.last.startsWith("401"))db.prefs.edit().putBoolean("sample",false).apply();
-        db.note(s,api.last);
+        db.note(s,api.last);if(enabled()||db.prefs.getBoolean("sample",false)||api.last.startsWith("401")||api.last.startsWith("403"))notice.warn(api.last);
     }
     void expireOld(long now)throws Exception{
         synchronized(db){
@@ -63,45 +73,125 @@ final class Collector {
                 db.step(true,"GAP",s,UUID.randomUUID().toString(),now,0,0,0,false);
         }
     }
+
+    private void subscriptions(){
+        Map<String,String> symbols=new HashMap<>();
+        for(String s:watch.keySet()){
+            ReadOnly.Instrument info=api.symbols.get(s);
+            if(info!=null&&!info.exchangeToken().isEmpty())symbols.put(s,info.exchangeToken());
+        }
+        feed.sync(enabled()&&(allow()||!watch.isEmpty()),symbols);
+    }
+    private void warm(){
+        if(loading||!enabled()||Rules.day(now()).equals(api.tradingDay))return;
+        loading=true;
+        reads.execute(()->{
+            try{api.master();}catch(Exception e){fault("",e);}
+            finally{loading=false;lane.execute(this::subscriptions);}
+        });
+    }
     void resume(){
         lane.execute(()->{
-            if(!db.init())return;
+            if(!db.init()){notice.warn("Cannot recover the trade journal");return;}
             long now=now();
-            try{expireOld(now);}catch(Exception e){fault("",e);return;}
-            if(!enabled()){reschedule();return;}
-            // Fetch the master before an alert if this session did not already load it.
-            try{api.master();}catch(Exception e){fault("",e);}
-            Map<String,JSONObject> last=new LinkedHashMap<>();
-            for(JSONObject row:db.latest("SIGNAL",500))if(eligible(row,now)&&db.engine(true).open(row.optString("symbol")))last.putIfAbsent(row.optString("symbol"),row);
-            for(JSONObject row:last.values()){
-                String s=row.optString("symbol");newest.putIfAbsent(s,row.optString("id"));
-                if(row.optString("id").equals(newest.get(s)))track(row,now);
-            }
-            reschedule();
+            try{
+                expireOld(now);
+                if(!bootstrapped){
+                    bootstrapped=true;
+                    for(var row:db.unfinished(born-1))finish(row,now,"Interrupted · no automatic replay");
+                }
+                if(enabled()){
+                    warm();
+                    for(String s:db.engine(true).symbols()){
+                        if(!db.engine(true).open(s)||watch.containsKey(s))continue;
+                        JSONObject row=db.monitor(s);
+                        if(row==null){notice.warn(s+" · Trade monitoring needs review");continue;}
+                        newest.putIfAbsent(s,row.optString("id"));
+                        track(row,now);
+                    }
+                    if(!heartbeat){heartbeat=true;lane.schedule(this::health,5,TimeUnit.SECONDS);}
+                }
+            }catch(Exception e){fault("",e);}
+            subscriptions();reschedule();
         });
+    }
+    private void health(){
+        long t=now();
+        if(!enabled()){
+            heartbeat=false;subscriptions();
+            if(!watch.isEmpty()||allow()&&db.prefs.getBoolean("sample",false))notice.warn("Groww session ended. Check open trades.");
+            return;
+        }
+        if(following()&&t>=brokerAt){brokerAt=t+60000;broker.refresh();}
+        for(String s:new ArrayList<>(watch.keySet())){
+            var row=watch.get(s);if(row==null)continue;
+            if(t-row.optLong("at")>30000)finish(row,t,"No eligible price before expiry");
+            if(db.engine(true).open(s)&&t-applied.getOrDefault(s,row.optLong("at"))>6000)
+                notice.warn(s+" · No fresh quote. Simulated stop monitoring delayed.");
+            if(!pending(row)&&!db.engine(true).open(s))drop(s);
+        }
+        if(following()||!watch.isEmpty())warm();
+        lane.schedule(this::health,5,TimeUnit.SECONDS);
     }
     void paceChanged(){lane.execute(()->{queue.wake();reschedule();});}
     static boolean eligible(JSONObject e,long now){
         return "Observed".equals(e.optString("state"))&&Rules.day(e.optLong("at")).equals(Rules.day(now))&&SignalParser.valid(e.optString("symbol"));
     }
+    private boolean pending(JSONObject e){
+        JSONObject a=db.action(e.optString("id"));return a==null||a.has("retryUntil");
+    }
+    void finish(JSONObject e,long t,String why){
+        synchronized(db){
+            String id=e.optString("id"),s=e.optString("symbol");
+            JSONObject a=db.action(id);
+            if(a!=null&&!a.has("retryUntil"))return;
+            boolean retry=a!=null;
+            String msg=retry?a.optString("result").replace("Short waiting for price","Short skipped · "+why):why;
+            try{
+                db.save(new JSONObject().put("id",(retry?"pass-":"skip-")+id).put("kind","FAULT")
+                    .put("symbol",s).put("at",t).put("reason",msg));
+                delays.remove(id);
+                if(e.optBoolean("receivedWhileOn")&&!e.optBoolean("paused")){
+                    lastAction=s+" · "+msg;lastActionMs=Math.max(0,t-e.optLong("at"));notice.warn(lastAction);
+                }
+            }catch(Exception ex){notice.warn("Alert record failed. Check storage.");}
+        }
+    }
     void onSignal(JSONObject e){onSignal(e,false);}
     void onSignal(JSONObject e,boolean fresh){
         if(e.optBoolean("paused")||"SAFETY_PAUSE".equals(e.optString("type")))desk.cancel("Safety pause");
-        long now=now();if(!eligible(e,now))return;
+        long now=now();
+        if(!eligible(e,now)){
+            if("Observed".equals(e.optString("state")))lane.execute(()->finish(e,now,"Expired signal"));
+            else if(fresh&&following()&&("UNKNOWN".equals(e.optString("type"))||"Stale signal".equals(e.optString("state"))||
+                    "SAFETY_PAUSE".equals(e.optString("type"))))notice.warn("Multify · "+e.optString("state"));
+            return;
+        }
         newest.put(e.optString("symbol"),e.optString("id"));
         lane.execute(()->{track(e,now());reschedule();});
         desk.offer(e,fresh);
     }
     void track(JSONObject e,long now){
-        if(!enabled()||!eligible(e,now))return;
-        String s=e.optString("symbol");
-        if(!db.engine(true).open(s)&&(!allow()||!afterStart(e)))return;
-        JSONObject pending=watch.get(s);
-        if(pending!=null&&"BOOK_PROFIT".equals(pending.optString("type"))&&db.engine(true).open(s)&&
-            !db.has("event-"+pending.optString("id"))&&!"BOOK_PROFIT".equals(e.optString("type"))){
-            db.note(s,"New entry held while exit awaits a quote");return;
+        String s=e.optString("symbol"),id=e.optString("id");
+        if(!enabled()||!eligible(e,now)){finish(e,now,"Following off or session expired");return;}
+        boolean open=db.engine(true).open(s);
+        if(!open&&(!allow()||!afterStart(e))){finish(e,now,"New entries paused");return;}
+        JSONObject old=watch.get(s);
+        if(old!=null&&!old.optString("id").equals(id)&&pending(old)){
+            if("BOOK_PROFIT".equals(old.optString("type"))&&open&&!db.has("event-"+old.optString("id"))){
+                newest.replace(s,id,old.optString("id"));finish(e,now,"Earlier SELL waiting for a quote");return;
+            }
+            finish(old,now,"Superseded by newer alert");
         }
         watch.put(s,e);queue.alert(s,"BOOK_PROFIT".equals(e.optString("type")));watching=queue.size();
+        subscriptions();
+        if(pending(e)){
+            long delay=Math.max(1,Math.min(e.optLong("at"),e.optLong("post",e.optLong("at")))+30001-now);
+            lane.schedule(()->{
+                if(pending(e))finish(e,now(),"No eligible quote before expiry");
+                if(watch.get(s)==e&&!db.engine(true).open(s))drop(s);
+            },delay,TimeUnit.MILLISECONDS);
+        }
     }
     private boolean afterStart(JSONObject e){
         long t=db.prefs.getLong("followFrom",0);
@@ -109,48 +199,114 @@ final class Collector {
     }
     private void reschedule(){
         if(timer!=null)timer.cancel(false);timer=null;
-        if(!enabled()||queue.size()==0)return;
-        long delay=Math.max(queue.waitMs(SystemClock.elapsedRealtime()),api.until-System.currentTimeMillis());
+        if(inFlight||!enabled()||queue.size()==0)return;
+        long delay=Math.max(queue.waitMs(SystemClock.elapsedRealtime()),api.until-now());
         timer=lane.schedule(this::sample,Math.min(60000,delay),TimeUnit.MILLISECONDS);
     }
     private void drop(String s){
-        watch.remove(s);queue.forget(s);previous.remove(s);watching=queue.size();
+        watch.remove(s);queue.forget(s);streamed.remove(s);previous.remove(s);watching=queue.size();subscriptions();
+    }
+    private boolean session(String s,JSONObject e,long t)throws Exception{
+        String window=Rules.session(t);
+        if(!Rules.day(t).equals(Rules.day(e.optLong("at")))||window.startsWith("Closed")||
+              window.startsWith("Outside")||window.startsWith("Calendar")){
+            synchronized(db){
+                finish(e,t,window);
+                if(db.engine(true).active(s))db.step(true,"GAP",s,UUID.randomUUID().toString(),t,0,0,0,false);
+            }
+            drop(s);return false;
+        }
+        return true;
+    }
+    /** Only this decision lane can advance a position. HTTP cannot stall the stream. */
+    void push(String s,JSONObject q,long received){
+        JSONObject e=watch.get(s);
+        if(e==null||received<e.optLong("at")||!enabled())return;
+        try{
+            long t=now();
+            if(!session(s,e,t)||t-received>1000||t<received)return;
+            ReadOnly.Instrument in=api.symbols.get(s);
+            if(in==null||!Rules.day(t).equals(api.tradingDay))return;
+            long stamp=q.getLong("last_trade_time");
+            if(stamp>t||t-stamp>3000||stamp<previous.getOrDefault(s,0L))return;
+            // Streaming depth timestamps can have only second resolution. Never use a pre-alert receipt.
+            process(s,e,in,q,received,t);
+            streamed.put(s,t);
+            if(!db.engine(true).open(s)&&!pending(e))drop(s);
+        }catch(Exception ex){fault(s,ex);}
     }
     private void sample(){
         timer=null;if(!enabled()||watch.isEmpty())return;
-        long now=System.currentTimeMillis();
-        if(now<api.until){reschedule();return;}
-        long sent=SystemClock.elapsedRealtime();
-        String s=queue.next(sent);
-        if(s==null){reschedule();return;}
-        JSONObject signal=watch.get(s);boolean fast=false;
+        long t=now(),sent=SystemClock.elapsedRealtime();
+        if(t<api.until){reschedule();return;}
+        String s=queue.next(sent);if(s==null){reschedule();return;}
+        JSONObject e=watch.get(s);
         try{
-            String session=Rules.session(now);
-            if(!Rules.day(now).equals(Rules.day(signal.optLong("at")))||session.startsWith("Closed")||
-                    session.startsWith("Outside")||session.startsWith("Calendar")){
-                synchronized(db){if(db.engine(true).active(s))db.step(true,"GAP",s,UUID.randomUUID().toString(),now,0,0,0,false);}
-                drop(s);return;
+            if(e==null||!session(s,e,t)){reschedule();return;}
+            if(t-streamed.getOrDefault(s,0L)<900&&!pending(e)){
+                queue.complete(s,sent,true);reschedule();return;
             }
-            expireOld(now);api.master();ReadOnly.Instrument in=api.symbols.get(s);
-            if(in==null){drop(s);db.note(s,"Symbol absent from today's NSE EQ list");return;}
-            long start=System.currentTimeMillis();JSONObject q=api.quote(s);
-            long receipt=System.currentTimeMillis();lastSample=receipt;lastReadMs=receipt-start;
-            if(!enabled()||!Rules.day(start).equals(Rules.day(receipt)))return;
-            fast=process(s,signal,in,q,start,receipt);
-            if(!db.engine(true).open(s)&&(db.has("event-"+signal.optString("id"))||db.has("skip-"+signal.optString("id"))
-                  ||receipt-signal.optLong("at")>30000))drop(s);
-        }catch(Exception e){fault(s,e);}
-        finally{queue.complete(s,sent,fast);reschedule();}
+            inFlight=true;long epoch=api.epoch;
+            reads.execute(()->fetch(s,e,epoch,sent));
+        }catch(Exception ex){inFlight=false;fault(s,ex);queue.complete(s,sent,false);reschedule();}
     }
-    /** Deterministic decision path shared by recorded quotes and tests. */
+    private void fetch(String s,JSONObject e,long epoch,long sent){
+        try{
+            api.master();
+            ReadOnly.Instrument in=api.symbols.get(s);
+            long start=now();
+            JSONObject q=in==null?null:api.quote(s);
+            lane.execute(()->{
+                boolean fast=false;
+                try{
+                    long t=now();
+                    if(watch.get(s)!=e||api.epoch!=epoch||!enabled()||!session(s,e,t))return;
+                    if(in==null){finish(e,t,"Symbol absent from today's NSE EQ list");drop(s);return;}
+                    if(streamed.getOrDefault(s,0L)>=start)return;
+                    lastSample=t;lastReadMs=t-start;
+                    fast=process(s,e,in,q,start,t);
+                    if(!db.engine(true).open(s)&&!pending(e))drop(s);
+                }catch(Exception ex){fault(s,ex);}
+                finally{inFlight=false;queue.complete(s,sent,fast||db.engine(true).open(s));reschedule();}
+            });
+        }catch(Exception ex){
+            lane.execute(()->{
+                inFlight=false;
+                if(watch.get(s)==e){
+                    fault(s,ex);
+                    if(!enabled())finish(e,now(),api.last);
+                }
+                queue.complete(s,sent,true);reschedule();
+            });
+        }
+    }
+
+    private void expireLater(JSONObject signal,long deadline){
+        if(!signal.optBoolean("receivedWhileOn"))return;
+        lane.schedule(()->{
+            if(pending(signal))finish(signal,now(),"No eligible price in retry window");
+            String s=signal.optString("symbol");
+            if(watch.get(s)==signal&&!db.engine(true).open(s))drop(s);
+        },Math.max(1,deadline-now()+1),TimeUnit.MILLISECONDS);
+    }
+    private String shortBlock(ShadowEngine engine,String s,double price,double cash,long bids){
+        long units=engine.reversalUnits(s,price,cash);
+        if(units<1)return "Budget too small";
+        if(units>bids)return "Insufficient depth";
+        return "";
+    }
+    private static boolean transientBlock(String reason){
+        return "Wide spread".equals(reason)||"Insufficient depth".equals(reason);
+    }
+    /** Deterministic path for a new book, streamed depth or an HTTP snapshot. */
     boolean process(String s,JSONObject signal,ReadOnly.Instrument in,JSONObject q,long start,long receipt)throws Exception{
         double b=q.optDouble("bid_price",0),a=q.optDouble("offer_price",0);
-        long buy=q.optLong("bid_quantity"),sell=q.optLong("offer_quantity"),trade=q.optLong("last_trade_time");
+        long buy=q.optLong("bid_quantity"),sell=q.optLong("offer_quantity"),trade=FeedWire.millis(q.optLong("last_trade_time"));
         String reason=Rules.fresh(trade,receipt,previous.getOrDefault(s,0L),b,a,buy,sell);
-        String link=signal.getString("id"),kind=signal.optString("type"),id=UUID.randomUUID().toString(),op="OBSERVE";
+        String link=signal.getString("id"),kind=signal.optString("type"),op="OBSERVE";
         long age=receipt-signal.getLong("at"),sincePost=receipt-signal.optLong("post",signal.getLong("at"));
         boolean direct=kind.equals("SHORT_OBSERVATION"),book=kind.equals("BOOK_PROFIT");
-        boolean isFresh=age>=0&&age<=30000&&sincePost<=30000&&sincePost>=-1000;
+        boolean fresh=age>=0&&age<=30000&&sincePost<=30000&&sincePost>=-1000;
         boolean wide=b>0&&(a-b)/b>.003;
         if(receipt<start||receipt-start>3000)reason="Slow or reordered response";
         String window=Rules.session(receipt);
@@ -158,53 +314,103 @@ final class Collector {
         synchronized(db){
             ShadowEngine engine=db.engine(true);
             boolean active=engine.active(s),open=engine.open(s);
-            boolean done=db.has("event-"+link)||db.has("skip-"+link);
-            Actions current=db.actions();
-            Actions choice=new Actions(current.bits()&signal.optInt("actions",current.bits()));
-            boolean allowed=allow()&&Rules.start(receipt)&&in.intraday()&&in.lot()==1&&!wide;
-            boolean permit=allowed&&!signal.optBoolean("paused")&&afterStart(signal)&&start>=signal.optLong("at");
+            JSONObject old=db.action(link);
+            boolean retry=old!=null&&old.has("retryUntil"),done=old!=null&&!retry;
+            Actions current=db.actions(),choice=new Actions(current.bits()&signal.optInt("actions",current.bits()));
+            boolean allowed=allow()&&Rules.start(receipt)&&in.intraday()&&in.lot()==1;
+            boolean latest=link.equals(newest.getOrDefault(s,link));
+            boolean permit=allowed&&!wide&&!signal.optBoolean("paused")&&afterStart(signal)&&start>=signal.optLong("at")&&latest;
             double cash=db.budget(s);
+            long deadline=0;
             boolean skip=false;
+            String parent="";
+            long ttl=signal.optLong("post",signal.optLong("at"))+30000;
+            if(!done&&(!fresh||retry&&receipt>old.optLong("retryUntil")||
+                    receipt>delays.getOrDefault(link,Long.MAX_VALUE))){
+                finish(signal,receipt,"Price window expired");done=true;retry=false;
+            }
             if(reason.isEmpty()){
                 previous.put(s,trade);
-                if(active&&window.equals("Close studies"))op="END";
-                else if(book&&!done){
-                    if(!active||engine.booked(s)||engine.started(s)>signal.getLong("at")){reason="No matching open call";skip=true;}
-                    else{
-                        if(!isFresh||start<signal.getLong("at")){
-                            reason="Expired SELL • keep existing stops";skip=true;
-                        }else op="BOOK";
-                        if(cash<b||buy<Math.floor(cash/b)||!link.equals(newest.getOrDefault(s,link)))permit=false;
+                if(active&&window.equals("Close studies")){
+                    if(!done)finish(signal,receipt,"Session closing");
+                    op="END";
+                }else if(book&&!done){
+                    if(!active||engine.started(s)>signal.getLong("at")||engine.booked(s)&&!retry){
+                        reason="No matching open call";skip=true;
+                    }else if(start<signal.getLong("at")){
+                        reason="Waiting for post-alert price";
+                    }else{
+                        String block=!latest?"Superseded alert":!allowed||signal.optBoolean("paused")||!afterStart(signal)?
+                            "Paused, cutoff or MIS unavailable":wide?"Wide spread":shortBlock(engine,s,b,cash,buy);
+                        if(!choice.on(Actions.POST))block="Short switch off";
+                        if(!block.isEmpty())permit=false;
+                        if(retry){
+                            parent=old.optString("parent");
+                            if(!parent.equals(engine.campaign(s))||engine.hasSide(s,ShadowEngine.Side.SHORT)){
+                                reason="Position changed";skip=true;
+                            }else if(permit)op="POST";
+                            else{reason=block;skip=!transientBlock(block);}
+                        }else{
+                            // Commit the exit now. Only the independent new short may wait for another book.
+                            op="BOOK";parent=engine.campaign(s);reason=block;
+                            if(choice.simple()&&choice.on(Actions.POST)&&transientBlock(block))
+                                deadline=Math.min(ttl,receipt+RETRY);
+                        }
                     }
                 }else if(!book&&!done&&(direct||kind.equals("RELEASE"))){
-                    if(!link.equals(newest.getOrDefault(s,link)))reason="Superseded alert";
+                    if(!latest)reason="Superseded alert";
                     else if(open||active&&!engine.booked(s))reason="Call already active";
-                    else if(!isFresh)reason="Entry expired";
-                    else if(!permit)reason=wide?"Wide spread":"Paused, cutoff or MIS unavailable";
+                    else if(!permit)reason=wide&&allowed?"Wide spread":"Paused, cutoff or MIS unavailable";
                     else reason=choice.entryBlock(direct,cash,signal.optDouble("low"),signal.optDouble("high"),b,a,buy,sell);
-                    if(reason.isEmpty())op=direct?"SHORT":"BUY";else skip=true;
+                    if(reason.isEmpty())op=direct?"SHORT":"BUY";
+                    else if(transientBlock(reason)&&choice.eligible(direct)&&allowed&&!signal.optBoolean("paused")&&afterStart(signal)){
+                        if(!delays.containsKey(link)){
+                            deadline=Math.min(ttl,receipt+RETRY);
+                            delays.put(link,deadline);expireLater(signal,deadline);
+                        }
+                    }else skip=true;
                 }
-                if(skip)db.save(new JSONObject().put("kind","FAULT").put("symbol",s).put("at",receipt).put("id","skip-"+link).put("reason",reason));
+                if(skip)finish(signal,receipt,reason);
                 if(op.equals("OBSERVE")&&active&&(open||!engine.booked(s)))op="TICK";
                 if(!op.equals("OBSERVE")){
-                    boolean alert=op.equals("BUY")||op.equals("SHORT")||op.equals("BOOK");
-                    String event=alert?"event-"+link:id;
-                    if(!db.step(true,op,s,event,receipt,b,a,in.tick(),alert?permit:allowed,alert?choice:current))reason="Duplicate or missing campaign";
-                    else if(alert){
-                        lastActionMs=age;lastAction=s+" · "+engine.result(s,op,receipt);
+                    boolean alert=op.equals("BUY")||op.equals("SHORT")||op.equals("BOOK")||op.equals("POST");
+                    String event=alert?(op.equals("POST")?"post-":"event-")+link:UUID.randomUUID().toString();
+                    // Distinct events may arrive in the same clock millisecond. Preserve arrival order.
+                    long at=Math.max(receipt,applied.getOrDefault(s,0L)+1);
+                    if(!db.step(true,op,s,event,at,b,a,in.tick(),alert?permit:allowed&&!wide,
+                            alert?choice:current,reason,deadline,parent)){
+                        reason="Duplicate or missing campaign";
+                        if(alert)finish(signal,receipt,reason);
+                    }else{
+                        applied.put(s,at);
+                        if(alert){
+                            delays.remove(link);
+                            JSONObject result=db.action(link);
+                            lastActionMs=age;lastAction=s+" · "+result.optString("result",op);
+                            if(result.has("retryUntil"))expireLater(signal,deadline);
+                            if(lastAction.contains("Short skipped"))notice.warn(lastAction);
+                        }
                     }
                 }
             }
-            db.save(new JSONObject().put("id","q-"+id).put("kind","OBS").put("at",receipt).put("symbol",s)
-                .put("link",link).put("lastTrade",trade).put("networkMs",receipt-start).put("signalAge",age)
-                .put("bid",b).put("ask",a).put("bidQty",buy).put("askQty",sell).put("ltp",q.optDouble("last_price",0))
-                .put("volume",q.optLong("volume")).put("op",op).put("reason",reason));
+            // The input stream is transient. Persist every applied quote once in SAMPLE, not twice.
+            if(!q.optBoolean("stream")||!reason.isEmpty()&&!done){
+                db.save(new JSONObject().put("id","q-"+UUID.randomUUID()).put("kind","OBS").put("at",receipt).put("symbol",s)
+                    .put("link",link).put("lastTrade",trade).put("networkMs",receipt-start).put("signalAge",age)
+                    .put("bid",b).put("ask",a).put("bidQty",buy).put("askQty",sell).put("ltp",q.optDouble("last_price",0))
+                    .put("volume",q.optLong("volume")).put("op",op).put("reason",reason));
+            }
             api.last=s+" • "+(reason.isEmpty()?op:reason);
-            return db.fast()&&(engine.open(s)||(!done&&!skip&&isFresh));
+            return db.fast()&&(engine.open(s)||pending(signal)&&fresh);
         }
     }
     void stop(){
         generation++;desk.cancel("Signed out");history.running=false;db.prefs.edit().putBoolean("sample",false).commit();
-        lane.execute(()->{watch.clear();queue.clear();watching=0;previous.clear();newest.clear();api.forget();reschedule();db.revision++;});
+        feed.sync(false,Collections.emptyMap());broker.status="";
+        lane.execute(()->{
+            for(var row:watch.values())finish(row,now(),"Signed out");
+            watch.clear();queue.clear();delays.clear();streamed.clear();watching=0;previous.clear();newest.clear();
+            api.forget();reschedule();db.revision++;
+        });
     }
 }

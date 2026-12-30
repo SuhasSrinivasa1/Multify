@@ -68,7 +68,7 @@ public final class MainActivity extends AppCompatActivity {
         if(Build.VERSION.SDK_INT>=35)root.setOnApplyWindowInsetsListener((v,i)->{
             var b=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(b.left,b.top,b.right,b.bottom);return i;});
         LinearLayout top=layout(true),title=layout(false);top.setPadding(dp(18),dp(7),dp(9),dp(7));
-        add(title,text("Multify",23,fg,true));add(title,text("SIMULATION  ·  NO LIVE ORDERS",11,warn,true));weight(top,title,1);
+        add(title,text("Multify 2.4",23,fg,true));add(title,text("SIMULATION  ·  NO LIVE ORDERS",11,warn,true));weight(top,title,1);
         icon(top,R.drawable.budget,"Budget",this::budget);icon(top,R.drawable.settings,"Trade rules",this::actions);add(root,top);
         scroll=new ScrollView(this);body=layout(false);body.setPadding(dp(18),0,dp(18),dp(24));scroll.addView(body);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         nav=new BottomNavigationView(this);nav.setLabelVisibilityMode(1);
@@ -119,7 +119,12 @@ public final class MainActivity extends AppCompatActivity {
             if(on&&!ready){draw();login();return;}
             if(on&&!SignalListener.connected){draw();permission();return;}
             if(!collector.follow(on))toast("Check Groww and notification access");
-            else feedback=on?"Following new alerts":"New entries paused. Open stops stay on.";
+            else{
+                feedback=on?"Following new alerts":"New entries paused. Open trades still use available quotes.";
+                if(on&&Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                        !=android.content.pm.PackageManager.PERMISSION_GRANTED)
+                    requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},24);
+            }
             draw();
         });
         if(collector.busy)note(c,"Connecting to Groww…");
@@ -133,7 +138,11 @@ public final class MainActivity extends AppCompatActivity {
         if(!api.last.isEmpty()&&(api.last.contains("failed")||api.last.contains("401")||api.last.contains("403")||
                  api.last.contains("429")||api.last.contains("interrupted")||api.last.contains("mismatch")))
             add(body,text(api.last,14,warn,true));
-        if(!api.positions.isEmpty())add(body,text("Existing Groww positions must be managed in Groww.",14,warn,true));
+        if(active||collector.watching>0)note(c,collector.feed.state);
+        if(!collector.broker.status.isEmpty()&&active)add(body,text(collector.broker.status,14,warn,true));
+        else if(!api.positions.isEmpty())add(body,text("Manage existing Groww positions in Groww.",14,warn,true));
+        if(!collector.notice.message.isEmpty()&&!collector.notice.message.equals(collector.broker.status))
+            add(body,text("Last warning · "+collector.notice.message,14,warn,true));
         LinearLayout status=layout(true);status.setPadding(0,dp(7),0,0);
         button(status,ready?"Groww · Connected":api.saved()?"Groww · Saved":"Groww setup",this::login);
         button(status,listening?"Alerts · Connected":"Allow alerts",this::permission);add(body,status);
@@ -185,7 +194,7 @@ public final class MainActivity extends AppCompatActivity {
             String type=e.optString("type");
             String side=switch(type){
                 case "RELEASE"->"BUY";case "BOOK_PROFIT"->"SELL";case "SHORT_OBSERVATION"->"SHORT";
-                case "SAFETY_PAUSE"->"Paused";default->"";
+                case "SAFETY_PAUSE"->"Paused";case "UNKNOWN"->"Skipped";default->"";
             };
             if(side.isEmpty())continue;
             count++;
@@ -194,7 +203,7 @@ public final class MainActivity extends AppCompatActivity {
             JSONObject outcome=j.action(e.optString("id"));String state=e.optString("state");
             if(outcome!=null){
                 String result=outcome.optString("result",outcome.optString("reason",outcome.optString("op")));
-                add(body,text(result+"  ·  "+Math.max(0,outcome.optLong("at")-e.optLong("at"))+" ms",14,ink,true));
+                add(body,text(result+"  ·  "+Math.max(0,outcome.optLong("at")-e.optLong("at"))+" ms",14,outcome.has("reason")||result.contains("skipped")?warn:ink,true));
             }else if(!state.equals("Observed"))note(body,state);
             else if(!e.optBoolean("receivedWhileOn")||e.optBoolean("paused"))note(body,"New entries were off");
             else note(body,System.currentTimeMillis()-e.optLong("at")<30000?"Waiting for a price":"No eligible price");
@@ -234,7 +243,7 @@ public final class MainActivity extends AppCompatActivity {
     AlertDialog budget(){
         var c=layout(false);
         var base=field(c,"Budget per stock (₹)",Double.toString(j.budget()),true);
-        note(c,"When both directions are enabled, half is reserved for each. A short after a full exit may use the whole budget.");
+        note(c,"When a short can follow a BUY, each side gets half the stock budget, even after an exit. A standalone SELL call uses its own stock budget.");
         if(!j.overrides().isEmpty())note(c,j.overrides());
         var s=field(c,"Stock symbol (optional)","",false);
         var custom=field(c,"Amount for this stock (₹)","",true);
@@ -251,7 +260,8 @@ public final class MainActivity extends AppCompatActivity {
         var both=toggle(c,"Also open a short on BUY",a.both());
         var post=toggle(c,"Open a short on SELL",a.on(Actions.POST));
         note(c,"SELL closes a long below +0.50%. Once trailing starts, only the stop or market close exits it. An open short keeps its own stop.");
-        note(c,"Opposite positions are simulated independently. Groww nets them in one account.");
+        note(c,"Each direction keeps its own half of the budget. Only the simulator can hold both sides. Groww combines them.");
+        note(c,"If depth is low, the short can wait up to 3 seconds. An eligible long exit goes first.");
         add(c,text("2% stop from average entry",16,ink,true));
         note(c,"For each side, the stop moves to +0.50%, then +0.60%, +0.70% and so on.");
         note(c,"Changes apply to new entries. A price gap can move past a stop.");

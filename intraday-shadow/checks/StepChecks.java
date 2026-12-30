@@ -44,6 +44,9 @@ public final class StepChecks {
             check(e.positions().size()==2,"one short created");
             var s=e.positions().get(1);check(s.side==Side.SHORT&&s.enteredAt==2,"short now");
             eq(s.entry,price,"new basis");
+            check(s.qty==(long)Math.floor(10000/price),"same allocation for early, late and gap reversal");
+            check(s.entry*s.qty<=10000.0001,"never double the short");
+            check(e.reversalUnits("ABC",price,20000)==s.qty,"depth matches order size");
             check((l.closed()?0:l.qty*l.entry)+s.qty*s.entry<=20000.00001,"shared ceiling");
             check(!e.book("duplicate","ABC",q(3,price),true,cfg,20000,plan),"ignore repeat");
         }

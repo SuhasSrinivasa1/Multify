@@ -1,10 +1,14 @@
-# Multify Simple 2.3.1
+# Multify Simple 2.4.0
 
 The only screens are Home, Alerts and Trades. The wallet controls per-stock capital. Trade rules provide two switches. Research, sampling controls, replay, comparisons and advanced diagnostics are absent from the UI. There is no learning or automatic adaptation. Legacy event code remains for deterministic history and regression tests.
 
 ## Notification processing
 
-SignalListener accepts com.multyfi.invest. On reconnect it records existing alerts as recovered without creating new trades. The database stores each parsed signal and rejects repeats. Notification receipt sends the symbol to a single prioritized quote queue, with SELL first. The instrument master is preloaded when following starts. There is no per-alert history, profile or order-list request on this path. A new alert wakes the quote worker. With one open symbol the nominal interval between request starts is 350 ms, subject to shared pacing, network delay, broker backoff and Android scheduling. This is quote polling. There is no latency or execution guarantee.
+SignalListener accepts com.multyfi.invest. On reconnect it records existing alerts as recovered without creating new trades. The database stores each parsed signal and rejects repeats. Notification receipt sends the symbol to a single prioritized quote queue, with SELL first. The instrument master is preloaded when following starts. There is no per-alert history, profile or order-list request on this path. A new alert wakes the quote worker. The single decision lane serializes eligible stream and REST quotes. HTTP reads run off this lane. The app starts a Groww WebSocket on the verified network, subscribes to NSE cash depth by exchange token and reads equity order events. An update triggers reconciliation against the order list and net positions. A partial fill, dangling trigger or uncovered position warns the user. These snapshots cannot establish ownership or guarantee a fill.
+
+FeedWire follows the published Groww Python SDK 1.5.0 socket contract. The device generates a temporary Ed25519 user key using Tink. Only its public key goes into the socket session request. Binary NATS frames are reassembled and depth is decoded using the protobuf schema. Updates cannot authorize broker orders. Socket reconnects use backoff. Each new alert also requests a REST snapshot. Failed streams fall back to polling with a 350 ms nominal interval for one symbol. A newer stream sample suppresses a late HTTP response. Neither channel guarantees timing.
+
+A fresh SELL checks the depth for its actual half-budget quantity. This limit survives a full long exit. A short delayed by poor liquidity may use a subsequent eligible quote within three seconds and the original alert lifetime. The journal records the exit and any later short separately. A process restart resolves interrupted alerts without opening new positions and rebuilds monitoring from open campaigns.
 
 Each new entry requires the active time window, a fresh complete quote, eligible instrument, user budget, adequate top-of-book size, and valid spread. Entries pause on a process restart or network change. Session exits and ongoing stops take precedence over paused entries. The ledger stores the rule set with each event and rebuilds the same stop after restart.
 

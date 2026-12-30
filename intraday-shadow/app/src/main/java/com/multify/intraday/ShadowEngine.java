@@ -87,7 +87,7 @@ public final class ShadowEngine {
     }
     String result(String symbol,String op,long at){
         if(op.equals("BUY"))return hasSide(symbol,Side.SHORT)?"Long + short opened":"Long opened";
-        if(op.equals("SHORT"))return "Short opened";
+        if(op.equals("SHORT")||op.equals("POST"))return "Short opened";
         Campaign c=active.get(symbol);
         if(c==null)return "No matching position";
         StringJoiner summary=new StringJoiner(" · ");
@@ -100,6 +100,17 @@ public final class ShadowEngine {
         }
         return summary.length()==0?"Already closed":summary.toString();
     }
+    // The reservation stays fixed even after an exit. A lower current budget can only reduce it.
+    private static double shortCash(Campaign c,double budget){
+        return Math.min(c.budget,budget)/2;
+    }
+    long reversalUnits(String s,double price,double budget){
+        Campaign c=active.get(s);
+        if(c==null||c.direct||price<=0)return 0;
+        double cap=c.actions.simple()?shortCash(c,budget):budget;
+        return (long)Math.floor(cap/price);
+    }
+    boolean direct(String s){Campaign c=active.get(s);return c!=null&&c.direct;}
     boolean booked(String s){Campaign c=active.get(s);return c!=null&&c.booked;}
     long started(String s){Campaign c=active.get(s);return c==null||c.legs.isEmpty()?0:c.legs.get(0).enteredAt;}
     String campaign(String s){return active(s)?active.get(s).id:"";}
@@ -154,15 +165,7 @@ public final class ShadowEngine {
             }
             // An existing short keeps its own fill, stop and high-water mark. Never stack it.
             if(allowNew&&act.on(Actions.POST)&&!c.direct&&!hasShort){
-                double cap=Math.min(c.budget,budget);
-                if(c.open())cap/=2;
-                double used=0;
-                for(Position p:c.legs)if(!p.closed())used+=p.entry*p.qty;
-                cap=Math.min(cap,Math.min(c.budget,budget)-used);
-                if(cap>=q.bid){
-                    c.budget=cap;c.cfg=plan;
-                    open(c,s,Leg.BOOK_SHORT,Side.SHORT,q);
-                }
+                postShort(c,s,q,budget,plan);
             }
             return true;
         }
@@ -176,6 +179,25 @@ public final class ShadowEngine {
             open(c,s,Leg.BOOK_SHORT,Side.SHORT,q);
         }
         return true;
+    }
+    private boolean postShort(Campaign c,String s,Quote q,double budget,Plan plan){
+        double used=0;
+        for(Position p:c.legs)if(!p.closed())used+=p.entry*p.qty;
+        double cap=shortCash(c,budget);
+        if(cap<q.bid||used+Math.floor(cap/q.bid)*q.bid>Math.min(c.budget,budget)+1e-7)return false;
+        double old=c.budget;c.budget=cap;c.cfg=plan;
+        try{return open(c,s,Leg.BOOK_SHORT,Side.SHORT,q)!=null;}
+        finally{c.budget=old;}
+    }
+    boolean retryShort(String id,String s,String parent,Quote q,double budget,Plan plan){
+        Campaign c=active.get(s);
+        if(c==null||c.direct||!c.booked||!c.id.equals(parent)||ids.contains(id)||!c.actions.simple()||
+           !c.actions.on(Actions.POST)||hasSide(s,Side.SHORT))return false;
+        for(Position p:c.legs)if(p.leg==Leg.BOOK_SHORT)return false;
+        check(s,q);
+        for(Position p:c.legs)p.tick(q);
+        if(!postShort(c,s,q,budget,plan))return false;
+        ids.add(id);return true;
     }
     public void tick(String s,Quote q){tick(s,q,true);}
     void tick(String s,Quote q,boolean allowNew){
