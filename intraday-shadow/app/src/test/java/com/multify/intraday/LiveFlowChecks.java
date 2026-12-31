@@ -269,14 +269,14 @@ public class LiveFlowChecks {
     }
     @Test public void streamingCrossingWakesWriterWithoutTimer()throws Exception{
         startDesk();notifyTrade(AndroidChecks.BULL);
-        tick(100.45,100.60);waitLane();assertEquals(0,g.changes);
-        long began=System.nanoTime();tick(100.50,100.60);waitLane();
+        tick(100.25,100.40);waitLane();assertEquals(0,g.changes);
+        long began=System.nanoTime();tick(100.30,100.40);waitLane();
         long elapsed=System.nanoTime()-began;
         var f=c.real.legs.get("ABC");
-        assertEquals(1,g.changes);assertEquals(100.5,f.data.getDouble("confirmed"),.00001);
+        assertEquals(1,g.changes);assertEquals(100.3,f.data.getDouble("confirmed"),.00001);
         assertEquals(g.time,f.data.getLong("firstTrailAt"));assertEquals("STREAM",f.data.getString("stepSource"));
-        tick(100.50,100.60);waitLane();assertEquals(0,g.closes);
-        tick(100.45,100.60);waitLane();assertEquals(1,g.closes);assertEquals(0,g.net);
+        tick(100.30,100.40);waitLane();assertEquals(0,g.closes);
+        tick(100.25,100.40);waitLane();assertEquals(1,g.closes);assertEquals(0,g.net);
         System.out.println("Synthetic streaming stop cycle microseconds "+elapsed/1000);
     }
     @Test public void quickCrossingAndPullbackPreservedInQueue()throws Exception{
@@ -344,9 +344,9 @@ public class LiveFlowChecks {
         assertEquals(2,g.checks);assertEquals(100,g.net);
         notifyTrade(AndroidChecks.SELL);ready(2);
         assertTrue(g.drafts>=1);assertEquals(1,g.closes);assertTrue(g.net<0);
-        tick(99.40,99.55);waitLane();assertEquals(0,g.changes);
-        tick(99.45,99.50);waitLane();assertEquals(1,g.changes);
-        assertEquals(99.5,c.real.legs.get("ABC").data.getDouble("confirmed"),.00001);
+        tick(99.60,99.75);waitLane();assertEquals(0,g.changes);
+        tick(99.65,99.70);waitLane();assertEquals(1,g.changes);
+        assertEquals(99.7,c.real.legs.get("ABC").data.getDouble("confirmed"),.00001);
     }
     @Test public void parallelReversalHoldsUntilFullFill()throws Exception{
         startDesk();g.parallel=true;notifyTrade(AndroidChecks.BULL);ready(1);g.partialExit=true;

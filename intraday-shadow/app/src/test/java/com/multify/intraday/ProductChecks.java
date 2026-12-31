@@ -1,0 +1,193 @@
+package com.multify.intraday;
+
+import static org.junit.Assert.*;
+import static com.multify.intraday.AndroidChecks.*;
+import org.junit.*;
+import org.junit.runner.RunWith;
+import org.robolectric.*;
+import org.robolectric.annotation.Config;
+import org.json.*;
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+import java.io.IOException;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk=34)
+public class ProductChecks {
+    static final class Exchange implements LiveFlow.Market {
+        long time=when(),mis,delivery;
+        double price=100;int serial;
+        boolean dropGtt,partial,lossOnAdd,wrong;
+        ShortRule change=new ShortRule(.1,false);
+        JSONObject gtt;
+        Map<String,JSONObject> book=new HashMap<>();
+        List<String> operations=new ArrayList<>();
+        public long now(){return time;}
+        public String owner(){return "testOwner";}
+        public boolean products(){return true;}
+        public boolean same(){return true;}
+        public long net(String sym){return mis;}
+        public long deliveryNet(String sym,boolean carried){return delivery;}
+        public JSONObject trigger(String id){return gtt;}
+        public LiveFlow.Price quote(String s){return new LiveFlow.Price(price,price,time,5000,5000,70,130,change);}
+        public LiveFlow.Plan plan(String s,boolean sell,double cap,double lo,double hi,long until)throws Exception{
+            if(lo==0)lo=hi=price;
+            return LiveFlow.plan(s,sell,cap,lo,hi,until,.05,0,quote(s),100000,100000,(at,n)->n*at,this::now);
+        }
+        public LiveFlow.Plan routePlan(String s,boolean sell,double cap,double lo,double hi,long until,ProductBook expected)throws Exception{
+            JSONArray positions=new JSONArray(),orders=new JSONArray(),smart=new JSONArray();
+            for(String p:new String[]{"CNC","MIS"})positions.put(new JSONObject().put("trading_symbol",s)
+                .put("product",p).put("exchange","NSE").put("quantity",p.equals("CNC")?delivery:mis));
+            for(var row:book.values())orders.put(row);
+            if(gtt!=null&&"ACTIVE".equals(gtt.optString("status")))smart.put(gtt);
+            expected.verify(s,positions,new JSONArray(),orders,new JSONArray(),smart);
+            return plan(s,sell,cap,lo,hi,until);
+        }
+        public JSONObject detail(String reference,String id)throws Exception{
+            for(var row:book.values())if(reference.equals(row.optString("order_reference_id")))return row;
+            throw new IOException();
+        }
+        public JSONObject post(String op,JSONObject b,long deadline)throws Exception{
+            if(op.equals("gttCreate")||op.equals("gttModify")){
+                operations.add(op);DeliveryStop.validateBody(b,op.equals("gttCreate"));
+                if(gtt==null)gtt=new JSONObject(b.toString()).put("smart_order_id","gtt_test").put("status","ACTIVE")
+                    .put("expire_at","2027-12-29T10:30:00");
+                else for(String key:new String[]{"trigger_price","quantity","order"})gtt.put(key,b.get(key));
+                if(wrong)gtt.put("product_type","MIS");
+                if(dropGtt)throw new IOException();
+                return gtt;
+            }
+            if(op.equals("gttCancel")){operations.add(op);return gtt.put("status","CANCELLED");}
+            if(op.equals("create")){
+                String ref=b.getString("order_reference_id"),part=ref.substring(ref.length()-1);
+                boolean cnc=b.getString("product").equals("CNC");
+                String id="o"+(++serial);long n=b.getLong("quantity");
+                operations.add(b.getString("product")+part);
+                var row=new JSONObject(b.toString()).put("groww_order_id",id);
+                book.put(id,row);
+                if(part.equals("S")){
+                    assertFalse(cnc);assertEquals(-mis,n);
+                    return row.put("order_status","TRIGGER_PENDING").put("filled_quantity",0).put("remaining_quantity",n);
+                }
+                boolean some=partial&&part.equals("A");
+                long filled=some?3:n;
+                if(cnc)delivery+=part.equals("E")?filled:-filled;
+                else mis+=part.equals("X")?filled:-filled;
+                row.put("order_status",some?"OPEN":"EXECUTED").put("filled_quantity",filled)
+                    .put("remaining_quantity",n-filled).put("average_fill_price",price);
+                if(lossOnAdd&&part.equals("A"))throw new IOException();
+                return row;
+            }
+            var row=book.get(b.getString("groww_order_id"));operations.add(op);
+            if(op.equals("cancel"))return row.put("order_status","CANCELLED").put("remaining_quantity",0);
+            assertEquals("modify",op);assertEquals(-mis,b.getLong("quantity"));
+            for(String key:new String[]{"trigger_price","price","quantity"})row.put(key,b.get(key));
+            return row.put("remaining_quantity",-mis);
+        }
+    }
+    Exchange x;Collector c;AndroidChecks h;
+    void set(String name,Object val)throws Exception{
+        var field=LiveDesk.class.getDeclaredField(name);field.setAccessible(true);field.set(c.real,val);
+    }
+    @Before public void init()throws Exception{
+        h=new AndroidChecks();h.init();x=new Exchange();
+        h.ctx.getSharedPreferences("live_mis_3",0).edit().clear().commit();
+        c=new Collector(h.ctx,new ReadOnly(h.ctx),x::now);c.db.init();c.db.simpleSettings(true,true);
+        TradeService.active=true;SignalListener.connected=true;
+        set("broker",x);set("armedAt",x.time-5000);set("flags",c.db.actions().bits());c.real.armed=true;
+    }
+    @After public void close(){
+        c.real.armed=false;TradeService.active=false;SignalListener.connected=false;
+        c.real.lane.shutdownNow();c.lane.shutdownNow();c.reads.shutdownNow();c.account.shutdownNow();c.feed.io.shutdownNow();
+    }
+    void settle()throws Exception{for(int i=0;i<3;i++)c.real.lane.submit(()->{}).get(5,TimeUnit.SECONDS);}
+    void signal(String text)throws Exception{
+        x.time+=100;var event=h.capture(c.db,text,x.time);
+        assertTrue(c.real.route(event,true));settle();
+    }
+    LiveFlow shortLeg(){return c.real.legs.get("ABC");}
+    LiveFlow holding(){return c.real.legs.get("ABC/CNC");}
+    void paired()throws Exception{
+        signal(BULL);assertEquals(c.real.last,200,x.delivery);assertEquals(c.real.last,-200,x.mis);
+        assertEquals(Arrays.asList("CNCE","gttCreate","MISE","MISS"),x.operations);
+        assertTrue(holding().protectedNow());assertTrue(shortLeg().protectedNow());
+    }
+    @Test public void initialThenAdditionalFillAndWeightedTrail()throws Exception{
+        paired();x.price=101;signal(SELL);
+        assertEquals(c.real.last,-398,x.mis);assertEquals(200,x.delivery);
+        var f=shortLeg();assertTrue(f.protectedNow());assertEquals(398,f.data.getLong("covered"));
+        double basis=(200*100+198*101)/398.0;
+        assertEquals(basis,f.data.getDouble("average"),1e-8);
+        assertEquals(102,f.data.getDouble("confirmed"),1e-6);
+        x.price=100.15;x.time+=90;f.reconcile(x.quote("ABC"));
+        assertEquals(30,f.data.getInt("locked"));
+        assertTrue(f.data.getDouble("confirmed")<basis);
+        assertTrue(c.real.loss.view.risk().positions>=2);
+        var copy=LiveFlow.recover(x,c.real.ledger,f.key);
+        copy.reconcile(null);assertTrue(copy.protectedNow());assertEquals(1,Collections.frequency(x.operations,"MISA"));
+    }
+    @Test public void stoppedShortReopensWithoutSellingDelivery()throws Exception{
+        paired();var first=shortLeg();x.price=99.7;first.reconcile(x.quote("ABC"));
+        assertEquals(30,first.data.getInt("locked"));x.price=99.75;first.reconcile(x.quote("ABC"));
+        assertTrue(first.flat());assertEquals(0,x.mis);
+        signal(SELL);assertNotSame(first,shortLeg());assertTrue(shortLeg().protectedNow());
+        assertEquals(-200,x.mis);assertEquals(200,x.delivery);assertFalse(holding().data.optBoolean("exit"));
+    }
+    @Test public void partialAddProtectsConfirmedQuantityOnly()throws Exception{
+        paired();x.partial=true;x.price=101;signal(SELL);
+        assertEquals(-203,x.mis);
+        shortLeg().reconcile(null);
+        assertEquals(203,shortLeg().data.getLong("covered"));
+        assertEquals(1,Collections.frequency(x.operations,"MISA"));assertTrue(shortLeg().protectedNow());
+    }
+    @Test public void ambiguousAdditionNeverResends()throws Exception{
+        paired();x.lossOnAdd=true;x.price=101;signal(SELL);assertFalse(c.real.armed);
+        var f=LiveFlow.recover(x,c.real.ledger,shortLeg().key);f.reconcile(null);
+        assertTrue(f.protectedNow());assertEquals(1,Collections.frequency(x.operations,"MISA"));
+    }
+    @Test public void missingGttAckBlocksSecondLegAndReplay()throws Exception{
+        x.dropGtt=true;signal(BULL);assertEquals(200,x.delivery);assertEquals(0,x.mis);
+        assertFalse(c.real.armed);assertFalse(holding().protectedNow());
+        var copy=LiveFlow.recover(x,c.real.ledger,holding().key);
+        assertThrows(ReadOnly.Fault.class,()->copy.reconcile(null));assertEquals(1,Collections.frequency(x.operations,"gttCreate"));
+    }
+    @Test public void extraShortBlockedByDayChange()throws Exception{
+        paired();x.change=new ShortRule(3.1,true);signal(SELL);
+        assertEquals(-200,x.mis);assertEquals(200,x.delivery);assertTrue(shortLeg().protectedNow());
+    }
+    @Test public void cncHoldsThroughCutoffAndValidatesExistingProtection()throws Exception{
+        paired();x.price=100.3;var f=holding();f.reconcile(x.quote("ABC"));
+        assertEquals(30,f.data.getInt("locked"));assertEquals(100.30,x.gtt.getDouble("trigger_price"),.00001);
+        x.time=Rules.time(x.time).withHour(15).withMinute(12).toInstant().toEpochMilli();
+        f.reconcile(x.quote("ABC"));shortLeg().reconcile(x.quote("ABC"));
+        assertTrue(shortLeg().flat());assertEquals(200,x.delivery);assertTrue(f.protectedNow());
+        x.gtt.put("status","TRIGGERED");
+        assertThrows(ReadOnly.Fault.class,()->f.reconcile(null));assertFalse(f.protectedNow());
+        assertFalse(x.operations.contains("CNCX"));
+    }
+    @Test public void rejectsWrongGttProduct()throws Exception{
+        x.wrong=true;signal(BULL);assertEquals(0,x.mis);assertFalse(holding().protectedNow());
+    }
+    @Test public void standbyCannotTradeBeforeOpenOrOnRecoveredPosts()throws Exception{
+        long pre=Rules.time(x.time).withHour(9).withMinute(14).withSecond(50).toInstant().toEpochMilli();
+        assertTrue(Standby.preOpen(pre));assertFalse(Rules.start(pre));
+        assertTrue(Rules.start(pre+10000));assertFalse(c.real.standby.enabled());
+        var old=h.capture(c.db,BULL,x.time);assertTrue(c.real.route(old,false));settle();assertEquals(0,x.delivery);
+        c.real.armed=false;assertFalse(c.real.standby.matches());
+        assertThrows(ReadOnly.Fault.class,()->c.real.standby.activate());
+    }
+    @Test public void strictRedirectAndDepthOnlyBook()throws Exception{
+        assertTrue(ReadOnly.socketAlias("/v1/api/apex/v1/socket/token/create"));
+        assertFalse(ReadOnly.socketAlias("https://example.org/v1/api/apex/v1/socket/token/create"));
+        assertFalse(ReadOnly.socketAlias("https://api.groww.in/v1/order/create"));
+        var q=new JSONObject().put("last_trade_time",x.time-26000).put("lower_circuit_limit",80).put("upper_circuit_limit",120);
+        var buy=new JSONArray("[{\"price\":99,\"quantity\":800},{\"price\":100,\"quantity\":7}]");
+        var sell=new JSONArray("[{\"price\":101,\"quantity\":700},{\"price\":100.1,\"quantity\":12}]");
+        q.put("depth",new JSONObject().put("buy",buy).put("sell",sell));
+        var p=BrokerReads.quote(q);assertFalse(p.usable(x.time));assertEquals(7,p.bids());assertEquals(12,p.offers());
+        assertEquals(100,p.bid(),0);assertEquals(100.1,p.ask(),0);
+        assertTrue(DepthBook.combine(p,x.quote("ABC"),x.time).usable(x.time));
+        q.put("bid_price",105);assertThrows(ReadOnly.Fault.class,()->BrokerReads.quote(q));
+        q.remove("depth");q.remove("bid_price");assertThrows(ReadOnly.Fault.class,()->BrokerReads.quote(q));
+    }
+}
