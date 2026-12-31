@@ -319,11 +319,12 @@ final class LiveFlow {
     /** Each price is the executable side. Never loosen a confirmed stop after a late fill. */
     boolean mark(Price q)throws Exception{return mark(q,port.now(),"PRICE");}
     boolean mark(Price q,long arrived,String source)throws Exception{
-        if(flat()||remaining()<=0||data.optBoolean("exit")||q==null||!q.usable(port.now())||
+        if(flat()||remaining()<=0||q==null||!q.usable(port.now())||
            q.stamp<data.optLong("quoteStamp"))return false;
         double price=sign>0?q.bid:q.ask,avg=data.getDouble("average"),desired=data.getDouble("desired");
         double last=data.optDouble("last",avg);
         data.put("last",price).put("quoteStamp",q.stamp);
+        if(data.optBoolean("exit"))return false;
         if(sign*(price-desired)<-tick*1e-6||Math.abs(price-desired)<tick*1e-6&&
             (data.optInt("locked")==0||sign*(last-desired)>tick*1e-6)){
             requestExit("Stop reached");return true;

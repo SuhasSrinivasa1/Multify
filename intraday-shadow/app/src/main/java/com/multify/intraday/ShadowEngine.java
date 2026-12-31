@@ -6,7 +6,7 @@ public final class ShadowEngine {
     public static final double ARM=.005, TRAIL=.0011, HARD=.01;
     public enum Side { LONG, SHORT }
     public enum Leg { RELEASE_LONG, RELEASE_SHORT, DIRECT_SHORT, BOOK_SHORT, CONFIRMED, RECOVERY_LONG }
-    public enum Exit { HARD_STOP, TRAIL_STOP, BOOK_PROFIT, SESSION_END, UNRESOLVED }
+    public enum Exit { HARD_STOP, TRAIL_STOP, BOOK_PROFIT, SESSION_END, DAILY_LIMIT, UNRESOLVED }
     public record Quote(long at,double bid,double ask) {
         public Quote {if(at<=0||!Double.isFinite(bid+ask)||bid<=0||ask<bid)throw new IllegalArgumentException("Invalid quote");}
         double entry(Side s){return s==Side.LONG?ask:bid;}
@@ -218,6 +218,10 @@ public final class ShadowEngine {
     }
     public void end(String s,Quote q){
         check(s,q);Campaign c=active.remove(s);if(c!=null)for(Position p:c.legs)p.close(q,Exit.SESSION_END);
+    }
+    void dailyExit(String s,Quote q){
+        check(s,q);Campaign c=active.remove(s);
+        if(c!=null)for(Position p:c.legs)p.close(q,Exit.DAILY_LIMIT);
     }
     void expire(String s){
         Campaign c=active.remove(s);if(c!=null)for(Position p:c.legs)if(!p.closed()){p.reason=Exit.UNRESOLVED;p.mark=p.exitPrice=Double.NaN;}

@@ -21,6 +21,7 @@ final class AfterMarket {
                     case "POST" -> sim.retryShort(e.id,e.symbol,sim.campaign(e.symbol),q,e.budget,new ShadowEngine.Plan(e.tick,preset[0]/100,preset[1]/100,preset[2]/100));
                     case "TICK" -> sim.tick(e.symbol,q,e.allow);
                     case "END" -> sim.end(e.symbol,q);
+                    case "LOSS" -> sim.dailyExit(e.symbol,q);
                 }
             }
             lines.add(String.format(Locale.ROOT,"%.2f / %.2f / %.2f %%",preset[0],preset[1],preset[2]));

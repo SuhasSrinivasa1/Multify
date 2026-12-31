@@ -1,14 +1,24 @@
-# Multify Intraday 3.3.0
+# Multify Intraday 3.4.0
 
-Multify 3.3 can send real NSE cash intraday orders to Groww. The Real money switch starts off. Installing the APK, signing in, granting notification access and switching on simulation never authorize real entries.
+Multify 3.4 can send real NSE cash intraday orders to Groww. The Real money switch starts off. Installing the APK, signing in, granting notification access and switching on simulation never authorize real entries.
 
 ## Set up
 
-1. Install Multify-Intraday-3.3.0.apk. Android treats com.multify.intraday.guard33 as a separate app. The workflow uses a temporary personal signing key for this build. Future builds signed with different keys cannot replace it in place. Preserve any active order supervision before changing installations.
+1. Install Multify-Intraday-3.4.0.apk. Android treats com.multify.intraday.risk34 as a separate app. The workflow uses a temporary personal signing key for this build. Future builds signed with different keys cannot replace it in place. Preserve any active order supervision before changing installations.
 2. Use Connect Groww on the phone. Enter the TOTP token, Base32 secret and registered fixed IP, or use the daily token option. Saved values are masked. Reconnect on the same network as needed. The IP comparison uses api.ipify.org without sending the Groww login there.
-3. Allow Android notification access for Multify 3.3 alerts and allow trade warnings. Set the budget using the wallet. Review stock overrides and the Open a short on SELL option. Disable simultaneous simulated entries for live use.
+3. Allow Android notification access for Multify 3.4 alerts and allow trade warnings. Set the budget using the wallet. Review stock overrides and the Open a short on SELL option. Disable simultaneous simulated entries for live use.
 4. Keep real trading off until a broker-approved test verifies the complete entry, partial fill, stop placement and amendment, cancellation and restart path. The automated suite uses a test broker. It cannot validate your actual account. The on-device verification switch records your confirmation for this activation. It cannot inspect external test results.
 5. Once verified, use Real money and Enable real orders today on the registered network during normal entry hours, 09:15 to before 15:00 IST. Check the mode line and account alerts. Existing notifications and previously missed orders are never replayed into live trading.
+
+## One daily loss limit
+
+Each stock has independent fills, stops and trailing steps. There is no fixed stock count. The app uses the full configured allocation for each direction, rounded down to whole shares. If that quantity exceeds available depth, funds, broker limits or the remaining daily risk allowance, the app skips the entry. A skipped reversal still allows the original exit. There is no automatic order resizing to fit the loss limit.
+
+The daily trigger is a net loss of ₹2,000 from the start of the IST day. The app counts realized fills, the marked value of open shares and estimated costs, including closing costs. Each new order must fit alongside the downside of existing positions at their stop limits. An unrealized profit cannot fund a new entry. A missing fill or stale quote can prevent new entries. The app continues to supervise exits.
+
+At the trigger the app locks new real entries for the rest of the day, requests cancellation of its outstanding entry quantities and requests exits for its managed shares. Check open positions and pending orders in Groww immediately. The lock persists after a restart. The next day still requires manual activation. Simulation has a separate limit and closes on fresh quotes.
+
+This is a phone-side control. Price gaps, late data, offline periods, order rejections, partial fills and charges can push actual losses past ₹2,000. Only this installation's app trades for the connected account enter the estimate. Manual trades, other apps and earlier installs are excluded. Export your history before switching versions and use the new app from a fresh trading day. Clearing storage or uninstalling erases the journal.
 
 ## Daily connection
 
@@ -32,7 +42,7 @@ In timings.csv compare elapsed_ms for TRAIL rows at step_bps 50. BODY_WRITTEN ma
 
 ## Daily Logs
 
-Multify 3.3 uses a separate installation and storage area. Sign in again and give Multify 3.3 notification access. Check open orders in the original app first. Once the original account is flat with no pending orders, keep earlier trading automation off. Never run two order senders together.
+Multify 3.4 uses a separate installation and storage area. Sign in again and give Multify 3.4 notification access. Check open orders in the original app first. Once the original account is flat with no pending orders, keep earlier trading automation off. Never run two order senders together.
 
 The **Logs** button is beside the budget icon. Alert capture starts when the notification listener is connected. You can log with both trading switches off. No data is shared automatically. Alerts are stored on this phone. To add price history, connect Groww on the verified network. With the app running, a background task tries to fetch completed minute data from 15:32 IST. Android can suspend the process. The next export can retrieve missing history.
 

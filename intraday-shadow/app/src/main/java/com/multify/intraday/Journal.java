@@ -185,6 +185,7 @@ final class Journal extends SQLiteOpenHelper {
             case "POST":return allow&&e.retryShort(id,s,j.getString("parent"),q,j.getDouble("budget"),new ShadowEngine.Plan(j.getDouble("tick"),.005,.001,StepStop.HARD));
             case "TICK":e.tick(s,q,allow);return true;
             case "END":e.end(s,q);return true;
+            case "LOSS":e.dailyExit(s,q);return true;
             default:return false;
         }
     }

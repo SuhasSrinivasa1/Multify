@@ -229,7 +229,7 @@ final class DailyZip {
             zip=z;zip.setLevel(3);
             audit();signals();positions();bars();observations();
             start("manifest.json");
-            line(new JSONObject().put("format","multify-log-3.3.0").put("date_ist",day).put("timezone","Asia/Kolkata")
+            line(new JSONObject().put("format","multify-log-3.4.0").put("date_ist",day).put("timezone","Asia/Kolkata")
                 .put("export_started",ist(asof)).put("history_check",status).put("alert_count",alerts.size())
                 .put("studied_alerts",count).put("alerts_with_prior_close",usable).put("alerts_with_full_session",complete)
                 .put("sample_rows",points.size()).put("features",new JSONArray(Arrays.asList(NAMES)))
@@ -238,12 +238,15 @@ final class DailyZip {
                 .put("activity_rows",sys).put("live_legs",live).put("broker_checkpoints",changes)
                 .put("simulated_legs",sim).put("quote_rows",quotes).put("decision_rows",samples)
                 .put("diagnostic_drops_since_launch",logs.dropped.get())
+                .put("daily_loss_limit_inr",2000).put("daily_full_size_only",true)
+                .put("real_daily_lock",c.real.loss.locked(day)).put("paper_daily_lock",c.db.prefs.contains("paperLoss."+day))
+                .put("real_lock_net_paise",c.real.ledger.contains(LiveRisk.key(day))?c.real.ledger.getLong(LiveRisk.key(day),0):JSONObject.NULL)
                 .put("max_short_day_gain_pct",3).put("stop_pct",2).put("trail_activation_pct",0.50).put("step_pct",0.10).toString(2));
             end();start("README.txt");line(GUIDE);end();
         }
     }
     static final String GUIDE="""
-        Multify 3.3 daily research log
+        Multify 3.4 daily research log
         Times are IST or Unix milliseconds. Use date_ist and sample_key to join and deduplicate repeated exports.
         These files contain prices, quantities and trade results. Share only where appropriate.
 

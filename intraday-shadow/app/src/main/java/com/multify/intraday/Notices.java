@@ -41,7 +41,7 @@ final class Notices {
             var launch=PendingIntent.getActivity(context,41,new Intent(context,MainActivity.class),
                 PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
             var n=new Notification.Builder(context,CHANNEL).setSmallIcon(R.drawable.signals)
-                .setContentTitle("Multify 3.3 · Check alerts").setContentText(label)
+                .setContentTitle("Multify 3.4 · Check alerts").setContentText(label)
                 .setStyle(new Notification.BigTextStyle().bigText(label)).setAutoCancel(true)
                 .setContentIntent(launch).setVisibility(Notification.VISIBILITY_PRIVATE).build();
             manager.notify(24,n);

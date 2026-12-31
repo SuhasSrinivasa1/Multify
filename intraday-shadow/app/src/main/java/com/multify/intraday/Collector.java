@@ -51,10 +51,22 @@ final class Collector {
         daily=new DailySession(this,c);
     }
     boolean enabled(){return db.prefs.getBoolean("sample",false)&&api.valid();}
-    boolean allow(){return !db.prefs.getBoolean("pause",false);}
+    volatile DayRisk paperRisk;
+    volatile String paperDay="";
+    boolean paperLocked(long at){return db.prefs.contains("paperLoss."+Rules.day(at));}
+    boolean allow(){return !db.prefs.getBoolean("pause",false)&&!paperLocked(now());}
+    private boolean updatePaper(DayRisk r,long at){
+        paperDay=Rules.day(at);paperRisk=r;
+        if(!paperLocked(at)&&r.hit()){
+            db.prefs.edit().putLong("paperLoss."+paperDay,Math.round(r.net()*100)).putBoolean("pause",true).commit();
+            logs.status("DAILY_LOCK","Simulation net paise "+Math.round(r.net()*100));
+            notice.warn("Simulation · "+DayRisk.LOCK);db.revision++;
+        }
+        return paperLocked(at);
+    }
     boolean following(){return enabled()&&allow();}
     synchronized boolean follow(boolean active){
-        if(active&&(!api.valid()||!SignalListener.connected||!db.error.isEmpty()))return false;
+        if(active&&(paperLocked(now())||!api.valid()||!SignalListener.connected||!db.error.isEmpty()))return false;
         var edit=db.prefs.edit().putBoolean("pause",!active);
         if(active)edit.putBoolean("sample",true).putLong("followFrom",now());
         if(!edit.commit())return false;
@@ -350,7 +362,12 @@ final class Collector {
                 ShortRule move=!done&&(book||direct||choice.on(Actions.COUNTER))?ShortRule.from(q):ShortRule.UNKNOWN;
                 String veto=!move.known()&&q.optBoolean("stream")?ShortRule.WAIT:move.reason();
                 previous.put(s,trade);
-                if(active&&window.equals("Close studies")){
+                DayRisk risk=DayRisk.paper(engine,receipt,s,b,a);
+                if(updatePaper(risk,receipt)){
+                    if(!done)finish(signal,receipt,DayRisk.LOCK);
+                    reason=DayRisk.LOCK;permit=false;
+                    if(active)op="LOSS";
+                }else if(active&&window.equals("Close studies")){
                     if(!done)finish(signal,receipt,"Session closing");
                     op="END";
                 }else if(book&&!done){
@@ -364,6 +381,11 @@ final class Collector {
                         if(!choice.on(Actions.POST))block="Short switch off";
                         else if(!engine.direct(s)&&!veto.isEmpty()&&
                                 (block.isEmpty()||transientBlock(block)))block=veto;
+                        if(block.isEmpty()&&!engine.direct(s)&&!engine.hasSide(s,ShadowEngine.Side.SHORT)){
+                            long next=engine.reversalUnits(s,b,cash);
+                            if(!risk.permits(DayRisk.required(next,b,in.tick(),true)))
+                                block=risk.stale||risk.incomplete?DayRisk.WAIT:DayRisk.SKIP;
+                        }
                         if(!block.isEmpty())permit=false;
                         if(retry){
                             parent=old.optString("parent");
@@ -386,6 +408,13 @@ final class Collector {
                     else reason=choice.entryBlock(direct,cash,signal.optDouble("low"),signal.optDouble("high"),b,a,buy,sell,
                         !direct&&choice.both()&&!veto.isEmpty());
                     if(reason.isEmpty()){
+                        double cap=choice.allocation(cash,direct);
+                        long buyRisk=!direct&&choice.on(Actions.BUY)?DayRisk.required((long)Math.floor(cap/a),a,in.tick(),false):0;
+                        long sellRisk=direct||choice.on(Actions.COUNTER)&&(!choice.both()||veto.isEmpty())?
+                            DayRisk.required((long)Math.floor(cap/b),b,in.tick(),true):0;
+                        if(!risk.permits(buyRisk+sellRisk))reason=risk.stale||risk.incomplete?DayRisk.WAIT:DayRisk.SKIP;
+                    }
+                    if(reason.isEmpty()){
                         op=direct?"SHORT":"BUY";
                         if(!direct&&choice.both()&&!veto.isEmpty())reason=move.reason();
                     }
@@ -403,13 +432,16 @@ final class Collector {
                     String event=alert?(op.equals("POST")?"post-":"event-")+link:UUID.randomUUID().toString();
                     // Distinct events may arrive in the same clock millisecond. Preserve arrival order.
                     long at=Math.max(receipt,applied.getOrDefault(s,0L)+1);
-                    if(!db.step(true,op,s,event,at,b,a,in.tick(),alert?permit:allowed&&!wide&&
-                            (!current.on(Actions.EXTRA)||ShortRule.from(q).allowed()),
+                    if(!db.step(true,op,s,event,at,b,a,in.tick(),alert?permit:allowed&&!wide&&!current.on(Actions.EXTRA),
                             alert?choice:current,reason,deadline,parent)){
                         reason="Duplicate or missing campaign";
                         if(alert)finish(signal,receipt,reason);
                     }else{
                         applied.put(s,at);
+                        if(updatePaper(DayRisk.paper(engine,at,s,b,a),at)&&engine.open(s)){
+                            if(db.step(true,"LOSS",s,UUID.randomUUID().toString(),at+1,b,a,in.tick(),false))
+                                applied.put(s,at+1);
+                        }
                         if(alert){
                             delays.remove(link);
                             JSONObject result=db.action(link);

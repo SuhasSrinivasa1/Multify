@@ -1,4 +1,4 @@
-# Multify 3.3 execution and recovery
+# Multify 3.4 execution and recovery
 
 ## Entry authorization
 
@@ -26,9 +26,15 @@ The preflight checks current positions, pending orders, active OCO orders, sessi
 
 ## Latency and ordering
 
-The account worker pool runs positions, margin, order book, OCO and bid/ask reads concurrently. The broker margin calculation follows sizing. Live events invalidate account hints. Only an unexpired plan from the current account generation can reach the writer. Newer alerts, exit priority, paused sessions and account changes invalidate entry permission. A changed generation can restart read checks up to twice before submission. No write can be replayed this way.
+The account worker pool runs positions, margin, order book, OCO and bid/ask reads concurrently. The broker margin calculation follows sizing. Live events invalidate account hints. Only an unexpired plan from the current account generation can reach the writer. Newer alerts, exit priority, paused sessions and account changes invalidate entry permission. A changed generation or a pending stop can defer read checks within the original alert deadline. No write can be replayed this way.
 
-The price stream feeds an ordered per-symbol queue. Urgent checks use separate workers to read stop status and net shares together. Routine position reviews have a separate, lower priority worker pool. They and rotating REST book requests run outside the single writer and discard superseded results. Any unresolved status requires reconciliation. Bounded rolling request windows leave headroom for protection, subject to the broker's own limits. Feed order IDs select a position for prompt review. Only broker queries establish execution.
+The price stream feeds bounded per-symbol queues that drain in cross-symbol arrival order. Urgent checks use separate workers to read stop status and net shares together. Routine position reviews have a separate, lower priority worker pool. They and rotating REST book requests run outside the single writer and discard superseded results. Any unresolved status requires reconciliation. Bounded rolling request windows leave headroom for protection, subject to the broker's own limits. Feed order IDs select a position for prompt review. Only broker queries establish execution.
+
+## Daily portfolio risk
+
+LiveRisk reads each reference for the current Groww identity and IST day once, then overlays the writer's mutable legs by reference. This retains a flat long when a short takes the same symbol. DayRisk combines confirmed trades, including split stop and residual exits. Open shares use bid for long, ask for short, or the average fill until a first quote. Prices more than three seconds old block entries. Anticipated charges include an exit and separate brokerage for split exits. The risk check uses the more adverse of the current mark, stop-limit and break-even for each open share. Preflight uses the 2% stop with a 0.30% limit cushion rounded out to an exchange tick. The full planned quantity must fit in the remaining paise. Partial exchange executions are managed at their actual quantity.
+
+The writer drains fresh depth before dispatch and totals the ledger after marks and fills. Entry callbacks recheck the session, aggregate allowance and current protection. Unconfirmed orders prevent admitting another entry. The daily lock is written before requesting exits and expires by IST date. It invalidates pending plans and reversals. Restore uses the existing cancellation, position verification and exit machinery even when entries are locked. The simulation journal records a separate LOSS operation. Exported logs include lock state, trigger net and entry risk in paise.
 
 ## Confirmed fills and stops
 

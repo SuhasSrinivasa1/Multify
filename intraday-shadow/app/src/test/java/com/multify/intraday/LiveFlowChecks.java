@@ -420,4 +420,123 @@ public class LiveFlowChecks {
         assertTrue(c.real.last,c.real.last.contains("above +3%"));
         assertEquals(0,g.net);assertEquals(1,g.entries);assertEquals(1,g.closes);
     }
+
+    /** Independent mock broker books sharing a clock and account, one writer for all symbols. */
+    final class Books implements LiveFlow.Market {
+        final Map<String,Fake> map=new LinkedHashMap<>();
+        boolean async;
+        Fake book(String sym){
+            Fake f=map.computeIfAbsent(sym,k->{var x=new Fake();x.count=100*(1+map.size());return x;});
+            f.time=g.time;return f;
+        }
+        public boolean same(){return true;}
+        public boolean concurrent(){return async;}
+        public String owner(){return g.owner();}
+        public long now(){return g.time;}
+        public long net(String s){return book(s).net;}
+        public LiveFlow.Price quote(String s){return book(s).quote(s);}
+        public LiveFlow.Plan plan(String s,boolean sell,double cap,double lo,double hi,long until)throws Exception{
+            return book(s).plan(s,sell,cap,lo,hi,until);
+        }
+        public JSONObject detail(String ref,String id)throws Exception{
+            for(var f:map.values())if(f.byId.containsKey(id))return f.detail(ref,id);
+            throw new IOException("Unknown reference");
+        }
+        public JSONObject post(String op,JSONObject b,long deadline)throws Exception{
+            if(op.equals("create"))return book(b.getString("trading_symbol")).post(op,b,deadline);
+            for(var f:map.values())if(f.byId.containsKey(b.getString("groww_order_id")))return f.post(op,b,deadline);
+            throw new IOException("Unknown order");
+        }
+    }
+    private Books multi()throws Exception{
+        startDesk();var b=new Books();set("broker",b);c.db.limits(60000,"",0);return b;
+    }
+    private void print(String sym,double price)throws Exception{
+        long t=++g.time;c.real.price(sym,AndroidChecks.quote(t,price,price),t);
+    }
+    @Test public void concurrentStocksKeepSizeAndHaveIndependentTrails()throws Exception{
+        var b=multi();
+        notifyTrade(AndroidChecks.BULL);notifyTrade(AndroidChecks.BULL.replace("ABC","DEF"));
+        assertEquals(2,c.real.open.size());
+        for(String sym:new String[]{"ABC","DEF"}){
+            assertEquals(300,b.net(sym));assertTrue(c.real.legs.get(sym).protectedNow());
+        }
+        notifyTrade(AndroidChecks.BULL.replace("ABC","GHI"));
+        assertEquals(0,b.book("GHI").entries);assertTrue(c.real.last,c.real.last.contains(DayRisk.SKIP));
+        assertEquals(300,b.net("ABC"));assertEquals(300,b.net("DEF"));
+        print("DEF",100.51);waitLane();
+        assertEquals(1,b.book("DEF").changes);assertEquals(0,b.book("ABC").changes);
+        assertEquals(100.50,c.real.legs.get("DEF").data.getDouble("confirmed"),.0001);
+        assertEquals(98,c.real.legs.get("ABC").data.getDouble("confirmed"),.0001);
+        assertTrue(c.real.armed);assertFalse(c.real.locked());
+    }
+    @Test public void combinedDipInOneBatchLocksDayEvenAfterRebound()throws Exception{
+        var b=multi();notifyTrade(AndroidChecks.BULL);notifyTrade(AndroidChecks.BULL.replace("ABC","DEF"));
+        c.real.lane.submit(()->{print("DEF",96);print("ABC",97);print("DEF",100);return null;}).get(5,TimeUnit.SECONDS);
+        waitLane();waitLane();
+        assertTrue(c.real.locked());assertFalse(c.real.armed);
+        for(String sym:new String[]{"ABC","DEF"}){
+            assertEquals(0,b.net(sym));assertEquals(1,b.book(sym).closes);assertEquals(1,b.book(sym).cancels);
+        }
+        assertTrue(c.real.open.isEmpty());
+        assertTrue(prefs.getLong(LiveRisk.key(Rules.day(g.time)),0)<=-200000);
+        var recovered=new LiveRisk(prefs);
+        assertTrue(recovered.locked(Rules.day(g.time)));
+        assertFalse(recovered.locked(Rules.day(g.time+86400000L)));
+        c.real.arm();assertFalse(c.real.starting);assertFalse(c.real.armed);
+    }
+    @Test public void lossCancelsUnfilledEntryWhileProtectingOtherShares()throws Exception{
+        var b=multi();notifyTrade(AndroidChecks.BULL);
+        b.book("DEF").delayedEntry=true;notifyTrade(AndroidChecks.BULL.replace("ABC","DEF"));
+        assertEquals(1,b.book("DEF").entries);assertEquals(0,b.book("DEF").net);
+        print("ABC",93);waitLane();waitLane();
+        assertTrue(c.real.locked());assertEquals(1,b.book("DEF").cancels);assertEquals(0,b.book("DEF").closes);
+        assertEquals(0,b.net("ABC"));assertEquals(0,b.net("DEF"));assertEquals(0,c.real.open.size());
+    }
+    @Test public void lossOnExitCannotReverseOrRearm()throws Exception{
+        startDesk();c.db.limits(60000,"",0);notifyTrade(AndroidChecks.BULL);
+        g.value=93;notifyTrade(AndroidChecks.SELL);waitLane();
+        assertEquals(1,g.entries);assertEquals(1,g.closes);assertEquals(0,g.net);
+        assertTrue(c.real.locked());assertFalse(c.real.armed);
+        var again=new LiveRisk(prefs);DayRisk restored=again.total(g.owner(),Rules.day(g.time),g.time,List.of());
+        assertTrue(restored.hit());assertEquals(-2100,restored.realized,.0001);
+    }
+    @Test public void closedLongSurvivesReversalAndReloadWithoutDoubleCounting()throws Exception{
+        startDesk();notifyTrade(AndroidChecks.BULL);g.value=99;notifyTrade(AndroidChecks.SELL);
+        assertEquals(2,g.entries);assertTrue(g.net<0);
+        var now=c.real.loss.view.risk();
+        DayRisk reload=new LiveRisk(prefs).total(g.owner(),Rules.day(g.time),g.time,c.real.legs.values());
+        assertEquals(-100,now.realized,.00001);assertEquals(1,now.positions);
+        assertEquals(now.net(),reload.net(),.00001);
+        assertEquals(0,new LiveRisk(prefs).total("accountB",Rules.day(g.time),g.time,List.of()).net(),.00001);
+        assertEquals(0,new LiveRisk(prefs).total(g.owner(),Rules.day(g.time+86400000L),g.time+86400000L,List.of()).net(),.00001);
+    }
+    @Test public void riskVetoOnlyAppliesToNewShortAfterClosingLong()throws Exception{
+        startDesk();c.db.limits(60000,"",0);notifyTrade(AndroidChecks.BULL);
+        g.value=95;notifyTrade(AndroidChecks.SELL);
+        assertTrue(c.real.armed);assertFalse(c.real.locked());
+        assertEquals(1,g.entries);assertEquals(1,g.closes);assertEquals(0,g.net);
+        assertTrue(c.real.last,c.real.last.contains(DayRisk.SKIP));
+    }
+    @Test public void staleOtherStockPreventsEntryButStillAllowsExits()throws Exception{
+        var b=multi();notifyTrade(AndroidChecks.BULL);
+        g.time+=3500;notifyTrade(AndroidChecks.BULL.replace("ABC","DEF"));
+        assertEquals(0,b.book("DEF").entries);
+        c.real.exitAll();waitLane();assertEquals(0,b.net("ABC"));
+    }
+    @Test public void simulationSharesItsOwnBudgetAndReplaysDailyExits()throws Exception{
+        long t=g.time;var db=c.db;db.limits(60000,"",0);
+        var a=helper.capture(db,AndroidChecks.BULL,t);
+        var d=helper.capture(db,AndroidChecks.BULL.replace("ABC","DEF"),t+50);
+        var e=helper.capture(db,AndroidChecks.BULL.replace("ABC","GHI"),t+100);
+        c.process("ABC",a,AndroidChecks.CASH,AndroidChecks.quote(t,100,100),t,t+10);
+        c.process("DEF",d,AndroidChecks.CASH,AndroidChecks.quote(t+50,100,100),t+50,t+60);
+        c.process("GHI",e,AndroidChecks.CASH,AndroidChecks.quote(t+100,100,100),t+100,t+110);
+        assertEquals(2,db.engine(true).positions().size());
+        c.process("ABC",a,AndroidChecks.CASH,AndroidChecks.quote(t+140,93,93),t+140,t+150);
+        assertTrue(c.paperLocked(t));assertFalse(c.real.locked());
+        c.process("DEF",d,AndroidChecks.CASH,AndroidChecks.quote(t+160,100,100),t+160,t+170);
+        assertFalse(c.paperLocked(t+86400000L));assertFalse(db.engine(true).open("DEF"));
+        for(var p:db.engine(true).positions())assertEquals(ShadowEngine.Exit.DAILY_LIMIT,p.reason());
+    }
 }

@@ -70,7 +70,7 @@ public final class MainActivity extends AppCompatActivity {
         if(Build.VERSION.SDK_INT>=35)root.setOnApplyWindowInsetsListener((v,i)->{
             var b=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(b.left,b.top,b.right,b.bottom);return i;});
         LinearLayout top=layout(true),title=layout(false);top.setPadding(dp(18),dp(7),dp(9),dp(7));
-        add(title,text("Multify 3.3",23,fg,true));modeLine=text("REAL MONEY OFF",11,warn,true);add(title,modeLine);weight(top,title,1);
+        add(title,text("Multify 3.4",23,fg,true));modeLine=text("REAL MONEY OFF",11,warn,true);add(title,modeLine);weight(top,title,1);
         var logs=new MaterialButton(this,null,com.google.android.material.R.attr.materialButtonOutlinedStyle);
         logs.setText("Logs");logs.setTextColor(ink);logs.setTextSize(14);logs.setAllCaps(false);logs.setMinWidth(0);
         logs.setPadding(dp(8),0,dp(8),0);logs.setOnClickListener(v->logs());
@@ -180,6 +180,7 @@ public final class MainActivity extends AppCompatActivity {
         if(!j.overrides().isEmpty())note(box,j.overrides());
         note(box,flip?"Half per direction. A SELL closes the long even while trailing. After Groww confirms zero shares, a fresh SELL can start a short.":"A SELL closes the long even while trailing. No automatic reversal.");
         note(box,"Direct short calls may use the full stock budget. Multiple stocks can trade at once.");
+        note(box,"Across app trades, skip orders that exceed the ₹2,000 daily allowance. At an estimated ₹2,000 net loss, request exits and lock new entries for the day. Fills and final losses can be worse.");
         note(box,"No new shorts above +3% today or without a verified daily change. Exits stay available.");
         note(box,"The 2% stop uses a broker stop-limit. Orders may stay unfilled. A disconnected phone cannot advance the trail or guarantee an exit.");
         note(box,"Use only your approved account and fixed network. Avoid other order apps. This session ends today. Check positions directly in Groww.");
@@ -219,13 +220,23 @@ public final class MainActivity extends AppCompatActivity {
         LiveDesk real=collector.real;
         LinearLayout c=panel();
         add(c,text("BUDGET PER STOCK",12,ink,true));add(c,text(money(j.budget()),29,fg,true));
+        long now=collector.now();String today=Rules.day(now);
+        var liveView=real.loss.view;
+        DayRisk risk=active&&today.equals(collector.paperDay)?collector.paperRisk:
+            !active&&liveView!=null&&liveView.day().equals(today)&&liveView.account().equals(api.accountKey)?liveView.risk():null;
+        note(c,"Daily loss limit  ₹2,000"+(risk==null?"":risk.incomplete?"   ·   Check fills":
+            "   ·   "+(active?"Sim":"Live")+" est. net  "+money(risk.net())+(risk.stale?"  (stale)":"")));
+        if(real.locked())add(c,text("Real entries locked today · check exits in Groww",14,warn,true));
         MaterialSwitch money=toggle(c,"Real money",real.armed||real.starting);money.setTextSize(18);
+        money.setEnabled(!real.locked()||real.armed||real.starting);
         money.setOnCheckedChangeListener((v,on)->{
             if(on){draw();confirmLive();}
             else{real.pause("New live entries off · monitor open orders");draw();}
         });
         if(!real.operating()){
-            MaterialSwitch follow=toggle(c,"Simulate Multify alerts",active);
+            boolean simLock=collector.paperLocked(now);
+            MaterialSwitch follow=toggle(c,simLock?"Simulation locked today":"Simulate Multify alerts",active);
+            follow.setEnabled(!simLock);
             follow.setOnCheckedChangeListener((v,on)->{
                 if(on&&!ready){draw();login();return;}
                 if(on&&!listening){draw();permission();return;}
@@ -272,7 +283,7 @@ public final class MainActivity extends AppCompatActivity {
     String exitName(ShadowEngine.Exit reason){
         return switch(reason){
             case HARD_STOP->"Stop loss";case TRAIL_STOP->"Trailing stop";case BOOK_PROFIT->"Multify exit";
-            case SESSION_END->"Market close";case UNRESOLVED->"Exit price unavailable";
+            case DAILY_LIMIT->"Daily loss limit";case SESSION_END->"Market close";case UNRESOLVED->"Exit price unavailable";
         };
     }
     void positions(boolean closed){

@@ -11,6 +11,8 @@ import static com.multify.intraday.LiveFlow.need;
 /** One session per process. Persist positions and write intents, never permission to start new trades. */
 final class LiveDesk {
     final Collector c;final ReadOnly api;final Context context;final SharedPreferences ledger;
+    final LiveRisk loss;
+    private long dispatchRisk;
     final ScheduledThreadPoolExecutor lane=new ScheduledThreadPoolExecutor(1);
     final Map<String,LiveFlow> legs=new LinkedHashMap<>();
     private final Map<String,String> latest=new ConcurrentHashMap<>();
@@ -22,14 +24,20 @@ final class LiveDesk {
     private final Map<String,CompletableFuture<LiveFlow.Draft>> stages=new HashMap<>();
     private volatile long dispatchVersion;
     private String historyOwner="";
-    final Map<String,ArrayDeque<Tick>> books=new ConcurrentHashMap<>();
+    private final Map<String,ArrayDeque<QuoteEvent>> books=new ConcurrentHashMap<>();
     private final Map<String,Long> polled=new HashMap<>(),verified=new HashMap<>();
     private final AtomicBoolean wake=new AtomicBoolean();
     private final AtomicLong session=new AtomicLong();
     private volatile long armedAt,dispatchSession;
     private volatile String dispatchSymbol="",dispatchEvent="";
     private boolean mayDispatch(){
-        return exits.isEmpty()&&validEntry()&&dispatchVersion==broker.version()&&dispatchSession==session.get()&&!dispatchEvent.isEmpty()&&dispatchEvent.equals(latest.get(dispatchSymbol));
+        if(!exits.isEmpty()||!validEntry()||dispatchVersion!=broker.version()||dispatchSession!=session.get()||
+            dispatchEvent.isEmpty()||!dispatchEvent.equals(latest.get(dispatchSymbol)))return false;
+        try{
+            drainAll(null);
+        }catch(Exception e){return false;}
+        return portfolio().permits(dispatchRisk)&&!locked()&&readyForRisk()&&validEntry()&&exits.isEmpty()
+            &&dispatchSession==session.get()&&dispatchVersion==broker.version()&&dispatchEvent.equals(latest.get(dispatchSymbol));
     }
     private volatile int flags;
     volatile boolean starting,armed,needsRecovery;
@@ -44,7 +52,7 @@ final class LiveDesk {
 
     LiveDesk(Collector owner,Context ctx){
         c=owner;api=c.api;context=ctx.getApplicationContext();
-        ledger=context.getSharedPreferences("live_mis_3",0);lane.setRemoveOnCancelPolicy(true);
+        ledger=context.getSharedPreferences("live_mis_3",0);loss=new LiveRisk(ledger);lane.setRemoveOnCancelPolicy(true);
         try{
             for(var item:ledger.getAll().entrySet())if(item.getKey().startsWith("leg.")){
                 var e=new JSONObject((String)item.getValue());
@@ -55,12 +63,36 @@ final class LiveDesk {
     }
     boolean operating(){return armed||starting||needsRecovery||!open.isEmpty();}
     boolean exposed(){return needsRecovery||!open.isEmpty();}
-    private boolean validEntry(){return validSession()&&Rules.start(c.now());}
+    private boolean validEntry(){return validSession()&&Rules.start(c.now())&&!locked();}
     private boolean validSession(){
         LiveFlow.Market b=broker;
         return armed&&TradeService.active&&SignalListener.connected&&b!=null&&b.same()&&
             c.db.actions().bits()==flags&&c.db.error.isEmpty()&&Rules.day(c.now()).equals(Rules.day(armedAt))&&
             (Rules.start(c.now())||Rules.session(c.now()).equals("Exits only")&&exposed());
+    }
+    boolean locked(){return loss.locked(Rules.day(c.now()));}
+    // Called only on the writer. Latch first, then use the normal cancel, reconcile and exit path.
+    private DayRisk portfolio(){
+        long now=c.now();String day=Rules.day(now);
+        DayRisk r=loss.total(broker.owner(),day,now,legs.values());
+        if(!loss.locked(day)&&r.hit()){
+            boolean durable=loss.trip(day,r.net());
+            c.logs.status("DAILY_LOCK","Real net paise "+Math.round(r.net()*100));
+            warning(durable?"Daily loss limit reached · verify exits in Groww":"Daily lock storage failed · verify Groww immediately");
+        }
+        if(loss.locked(day)){
+            reversals.clear();reverseBy.clear();stages.clear();
+            if(armed||starting)pause(DayRisk.LOCK);
+            boolean requested=false;
+            for(LiveFlow f:legs.values())if(f.day.equals(day)&&!f.flat()&&!f.data.optBoolean("exit")){
+                try{
+                    f.data.put("cancelRemainder",true);
+                    f.requestExit("Daily loss limit");requested=true;
+                }catch(Exception e){warning("Daily exit not recorded · check Groww immediately");}
+            }
+            if(requested){dirty.set(true);wakeSoon();}
+        }
+        return r;
     }
     private void changed(){c.db.revision++;}
     private String display(Exception e){
@@ -92,6 +124,7 @@ final class LiveDesk {
     }
     void arm(){
         if(operating())return;
+        if(locked()){warning(DayRisk.LOCK);return;}
         long key=session.incrementAndGet();starting=true;banner="Checking Groww account, funds and orders…";
         c.follow(false);changed();
         lane.execute(()->{
@@ -110,6 +143,8 @@ final class LiveDesk {
                 need(api.store.getLong("expiry",0)>Rules.time(c.now()).withHour(15).withMinute(30).withSecond(0).toInstant().toEpochMilli(),
                     "Groww session must cover intraday close");
                 restore(b);need(!needsRecovery,"Resolve previous live trades first");
+                need(!locked(),DayRisk.LOCK);
+                need(!loss.view.risk().incomplete,DayRisk.WAIT);
                 need(TradeService.active&&SignalListener.connected&&c.db.actions().bits()==a.bits()&&Rules.start(c.now()),"Session changed");
                 need(c.db.prefs.edit().putBoolean("sample",true).putBoolean("pause",true).commit(),"Unable to store session");
                 broker=b;flags=a.bits();armedAt=c.now();latest.clear();
@@ -143,7 +178,7 @@ final class LiveDesk {
                 need(recovered.put(f.symbol,f)==null,"Overlapping orders require review");
             }
         }
-        legs.clear();books.clear();verified.clear();polled.clear();historyOwner="";legs.putAll(recovered);broker=b;publish();
+        legs.clear();books.clear();verified.clear();polled.clear();historyOwner="";legs.putAll(recovered);broker=b;loss.reset();publish();
     }
     void recover(){
         if(!exposed()||armed||starting)return;
@@ -205,34 +240,41 @@ final class LiveDesk {
         if(!p.usable(c.now())||c.now()-received>1000||received>c.now())return;
         enqueue(symbol,new Tick(p,received,"STREAM"));
     }
+    private record QuoteEvent(String symbol,Tick tick,long order){}
+    private long quoteOrder;
     private void enqueue(String symbol,Tick tick){
-        var list=books.computeIfAbsent(symbol,k->new ArrayDeque<>());
         boolean overflow;
-        synchronized(list){
+        synchronized(books){
+            var list=books.computeIfAbsent(symbol,k->new ArrayDeque<>());
             overflow=list.size()>=512;
             if(overflow)list.removeFirst();
-            list.addLast(tick);
+            list.addLast(new QuoteEvent(symbol,tick,++quoteOrder));
         }
-        if(overflow){dirty.set(true);warning(symbol+" · Price delay. Review the stop.");}
+        if(overflow){dirty.set(true);pause("Price queue overflow");warning(symbol+" · Price delay. Review the stop.");}
         wakeSoon();
     }
-    /** Each side is consumed in arrival order, even while a broker read is pending. */
-    private LiveFlow.Price drain(LiveFlow f)throws Exception{
-        var list=books.get(f.symbol);
-        if(list==null||f.remaining()<=0)return null;
-        LiveFlow.Price lastPrice=null;
-        for(int i=0;i<512;i++){
-            Tick t;
-            synchronized(list){t=list.pollFirst();}
-            if(t==null)break;
-            if(t.received()<f.data.optLong("fillAt")||!t.price().usable(c.now())||
-                    t.price().stamp()<f.data.optLong("quoteStamp"))continue;
-            lastPrice=t.price();polled.put(f.symbol,t.received());
-            f.mark(t.price(),t.received(),t.source());
+    private void drain(LiveFlow f)throws Exception{drainAll(null);}
+    // Preserve cross-stock arrival order. A dip and recovery within one batch still trips the latch.
+    private void drainAll(Map<String,LiveFlow.Price> latestPrices)throws Exception{
+        List<QuoteEvent> batch=new ArrayList<>();
+        synchronized(books){
+            for(var list:books.values())while(!list.isEmpty())batch.add(list.removeFirst());
         }
-        return lastPrice;
+        if(batch.isEmpty())return;
+        batch.sort(Comparator.comparingLong(QuoteEvent::order));
+        for(var event:batch){
+            LiveFlow f=legs.get(event.symbol());Tick t=event.tick();
+            if(f==null||f.flat()||f.remaining()<=0||!f.day.equals(Rules.day(c.now()))||
+               t.received()<f.data.optLong("fillAt")||!t.price().usable(c.now())||
+               t.price().stamp()<f.data.optLong("quoteStamp"))continue;
+            if(latestPrices!=null)latestPrices.put(f.symbol,t.price());
+            polled.put(f.symbol,t.received());
+            f.mark(t.price(),t.received(),t.source());
+            portfolio();
+        }
     }
     private void publish()throws Exception{
+        if(broker!=null)portfolio();
         List<JSONObject> copy=new ArrayList<>(),history=new ArrayList<>();
         Set<String> active=new TreeSet<>();
         for(var f:legs.values())if(!f.flat()){copy.add(new JSONObject(f.data.toString()));active.add(f.symbol);}
@@ -321,16 +363,36 @@ final class LiveDesk {
     private boolean tightening(LiveFlow f){
         return Math.abs(f.data.optDouble("desired",0)-f.data.optDouble("confirmed",0))>f.tick*.5;
     }
-    private void guard(Entry e)throws Exception{
+    private void current(Entry e)throws Exception{
         need(validEntry()&&e.key==session.get()&&c.now()<e.deadline&&e.event.equals(latest.get(e.sym)),
              "Alert expired or session changed");
         need(legs.get(e.sym)==e.previous&&(e.previous==null||e.previous.flat()),"Check existing position");
-        for(var item:legs.values())if(!item.flat())need(item.protectedNow()&&!tightening(item)&&
-            !item.data.optBoolean("risk")&&c.now()>=verified.getOrDefault(item.symbol,0L)&&
-            c.now()-verified.getOrDefault(item.symbol,0L)<6000,"Verify other live stops before new risk");
+    }
+    private boolean readyForRisk(){
+        long now=c.now();
+        for(var item:legs.values())if(!item.flat()&&!item.symbol.equals(dispatchSymbol)){
+            long checked=verified.getOrDefault(item.symbol,0L);
+            if(!item.protectedNow()||tightening(item)||item.data.optBoolean("risk")||
+                now<checked||now-checked>=6000)return false;
+        }
+        return true;
+    }
+    // A previous order can still be settling. Defer only reads, always within the original alert window.
+    private void defer(Entry e,int attempt){
+        lane.schedule(()->{
+            try{drainExits();start(e,attempt+1);}
+            catch(Exception ex){
+                if(ex instanceof ShortRule.Held hold)blocked(e.event,e.sym,hold);
+                else result(e.event,e.sym,display(ex));
+            }
+        },80,TimeUnit.MILLISECONDS);
     }
     private void start(Entry e,int attempt)throws Exception{
-        guard(e);
+        current(e);
+        if(!readyForRisk()){
+            need(broker.concurrent()&&c.now()+100<e.deadline,"Verify other live stops before new risk");
+            defer(e,attempt);return;
+        }
         var b=broker;long version=b.version();
         Callable<LiveFlow.Plan> check=()->e.reversal?b.reversal(e.sym,e.cap,e.preview,e.deadline):
             b.plan(e.sym,e.sell,e.cap,e.lo,e.hi,e.deadline);
@@ -341,9 +403,10 @@ final class LiveDesk {
                 drainExits();
                 if(wake.get()||dirty.get())runCycle();
                 need(broker==b&&b.same(),"Login changed before dispatch");
-                guard(e);
+                current(e);
                 if(error instanceof ShortRule.Held held)throw held;
-                if(version!=b.version()&&attempt<2){start(e,attempt+1);return;}
+                if((version!=b.version()||!readyForRisk()||error instanceof RejectedExecutionException)
+                        &&c.now()+100<e.deadline){defer(e,attempt);return;}
                 if(error instanceof Exception ex)throw ex;
                 need(error==null&&plan!=null,"Broker verification unavailable");
                 commit(e,b,version,plan);
@@ -359,7 +422,8 @@ final class LiveDesk {
         c.logs.status("SHORT_BLOCK",symbol+" · "+hold.label);
     }
     private void commit(Entry e,LiveFlow.Market b,long version,LiveFlow.Plan plan)throws Exception{
-        guard(e);need(exits.isEmpty()&&version==b.version()&&c.now()<=plan.deadline()&&
+        current(e);need(readyForRisk(),"Verify other live stops before new risk");
+        need(exits.isEmpty()&&version==b.version()&&c.now()<=plan.deadline()&&
               e.sym.equals(plan.symbol())&&plan.shortSide()==e.sell,"Broker snapshot changed");
         if(e.sell){
             plan.move().require();
@@ -371,12 +435,26 @@ final class LiveDesk {
             }
         }
         String sym=e.sym,event=e.event;
+        drainAll(null);
+        DayRisk day=portfolio();
+        need(readyForRisk(),"Existing stop update in progress");
+        need(!locked(),DayRisk.LOCK);
+        need(!day.incomplete&&!day.stale,DayRisk.WAIT);
+        long full=LiveFlow.size(e.cap,plan.price(),Long.MAX_VALUE,0);
+        need(plan.qty()==full,"Skipped · full allocation unavailable at Groww");
+        long risk=DayRisk.required(full,plan.price(),plan.tick(),plan.shortSide());
+        if(!day.permits(risk)){
+            result(event,sym,DayRisk.SKIP);
+            c.logs.status("RISK_SKIP",sym+" · required paise "+risk+" · available "+day.room());
+            return;
+        }
         LiveFlow f=LiveFlow.prepare(b,ledger,plan,event);f.drain=this::drain;
-        f.data.put("fromSell",e.reversal).put("receivedAt",e.received);f.save();
+        f.data.put("fromSell",e.reversal).put("receivedAt",e.received)
+            .put("riskPaise",risk).put("roomPaise",day.room());f.save();
         legs.put(sym,f);books.remove(sym);polled.remove(sym);verified.remove(sym);
         publish();
         try{
-            dispatchSession=e.key;dispatchVersion=version;dispatchSymbol=sym;dispatchEvent=event;
+            dispatchSession=e.key;dispatchVersion=version;dispatchSymbol=sym;dispatchEvent=event;dispatchRisk=risk;
             if(!mayDispatch()){f.data.put("flat",true);f.phase("Entry cancelled before dispatch");}
             else f.enter();
             verified.put(sym,c.now());if(!f.flat()&&!f.protectedNow())dirty.set(true);
@@ -386,9 +464,9 @@ final class LiveDesk {
                 warning(sym+" · Check Groww now · "+f.data.optString("why","Protection problem"));
             }
         }catch(Exception ex){
-            pause("Order status uncertain. New orders off.");
+            portfolio();pause("Order status uncertain. New orders off.");
             warning(sym+" · Check Groww now · "+display(ex));dirty.set(true);throw ex;
-        }
+        }finally{dispatchSymbol="";dispatchRisk=0;}
     }
     /** Routine quote and confirmation reads never hold the order writer. */
     private void fallback(LiveFlow.Market b,LiveFlow f){
@@ -446,18 +524,19 @@ final class LiveDesk {
         long oldest=Long.MAX_VALUE;
         List<LiveFlow> active=new ArrayList<>();
         Map<String,LiveFlow.Price> quotes=new HashMap<>();
+        try{drainAll(quotes);}
+        catch(Exception ex){pause("Price journal unavailable");warning("Check Groww stops");}
         for(var f:legs.values())if(!f.flat()){
             if(!LiveFlow.inSession(now)||!f.day.equals(Rules.day(now))){
                 warning(f.symbol+" · Verify intraday closure in Groww");continue;
             }
             active.add(f);
-            try{quotes.put(f.symbol,drain(f));}
-            catch(Exception ex){pause("Price journal unavailable");warning(f.symbol+" · Check Groww stop");}
             long seen=polled.getOrDefault(f.symbol,0L);
             if(now>=nextPrice&&f.protectedNow()&&!reading.containsKey(f.symbol)&&seen<oldest&&now-seen>=250){
                 fallback=f.symbol;oldest=seen;
             }
         }
+        if(!active.isEmpty())portfolio();
         active.sort(Comparator.comparingInt(f->rank(f,hotId)));
         for(var f:active){
             String s=f.symbol;
@@ -469,14 +548,14 @@ final class LiveDesk {
                 if(s.equals(fallback)&&f.protectedNow()&&!tightening(f)){
                     nextPrice=now+240;polled.put(s,now);
                     if(b.concurrent())fallback(b,f);
-                    else{quote=b.quote(s);f.mark(quote,c.now(),"REST");}
+                    else{quote=b.quote(s);f.mark(quote,c.now(),"REST");portfolio();}
                 }
                 boolean alert=force&&(hotId.isEmpty()||rank(f,hotId)<4);
                 boolean urgent=alert||Rules.session(now).equals("Close studies")||
                     (f.protectedNow()?tightening(f):elapsed>=180||f.data.optBoolean("exit")&&!f.data.has("sentX")&&!f.data.has("cancelS"));
                 if(!urgent&&due&&b.concurrent()&&f.protectedNow()){monitor(b,f);continue;}
                 if(urgent||due){
-                    f.reconcile(quote);verified.put(s,c.now());changed=true;
+                    try{f.reconcile(quote);}finally{portfolio();}verified.put(s,c.now());changed=true;
                     if(f.data.optBoolean("risk")){
                         pause("Live orders paused after broker risk alert");
                         warning(s+" · "+f.data.optString("phase")+" · Verify directly in Groww");
