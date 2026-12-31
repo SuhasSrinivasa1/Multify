@@ -355,6 +355,13 @@ public class LiveFlowChecks {
         c.real.orderUpdate(g.x);ready(2);assertEquals(1,g.closes);assertEquals(-100,g.net);
     }
 
+    @Test public void yesterdaySignalsCannotEnterAfterDailyRefresh()throws Exception{
+        var old=helper.capture(c.db,AndroidChecks.BULL,g.time);
+        assertTrue(Collector.eligible(old,g.time));
+        g.time+=86400000L;startDesk();assertFalse(Collector.eligible(old,g.time));
+        assertTrue(c.real.route(old,true));waitLane();
+        assertTrue(c.real.legs.isEmpty());assertEquals(0,g.entries);assertEquals(0,g.checks);
+    }
     @Test public void risingStockExitsLongEvenAfterTrailingWithoutReversing()throws Exception{
         startDesk();notifyTrade(AndroidChecks.BULL);
         g.value=100.80;g.move=new ShortRule(3.21,true);

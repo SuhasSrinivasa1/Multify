@@ -124,14 +124,28 @@ public class AndroidChecks {
         assertEquals(130,c.lastActionMs);
     }
     @Test public void sellCannotCreateAnUnownedShort()throws Exception{
-        var c=Collector.get(ctx);long t=when();var j=c.db;j.configure(Actions.DEFAULT|Actions.POST,true);
-        var signal=capture(j,BULL,t);var sell=capture(j,SELL,t+110);
-        c.onSignal(signal);c.onSignal(sell);
-        c.process("ABC",signal,CASH,quote(t,100,100),t+50,t+200);
-        c.process("ABC",sell,CASH,quote(t+300,100,100),t+300,t+350);
-        assertTrue(j.engine(true).positions().isEmpty());
-        assertTrue(j.has("skip-"+signal.getString("id")));
-        assertTrue(j.has("skip-"+sell.getString("id")));
+        long t=when();
+        var c=new Collector(ctx,new ReadOnly(ctx),()->t+130);
+        try{
+            var j=c.db;j.configure(Actions.DEFAULT|Actions.POST,true);
+            var signal=capture(j,BULL,t);var sell=capture(j,SELL,t+110);
+            // Put both deliveries ahead of the simulated responses on the same writer.
+            c.lane.submit(()->{
+                c.onSignal(signal);c.onSignal(sell);
+                assertEquals(sell.getString("id"),c.newest.get("ABC"));
+                c.process("ABC",signal,CASH,quote(t,100,100),t+50,t+200);
+                c.process("ABC",sell,CASH,quote(t+300,100,100),t+300,t+350);
+                assertTrue(j.engine(true).positions().isEmpty());
+                assertTrue(j.has("skip-"+signal.getString("id")));
+                assertTrue(j.has("skip-"+sell.getString("id")));
+                assertEquals("Superseded alert",j.action(signal.getString("id")).getString("reason"));
+                assertEquals("No matching open call",j.action(sell.getString("id")).getString("reason"));
+                return null;
+            }).get(5,java.util.concurrent.TimeUnit.SECONDS);
+        }finally{
+            c.lane.shutdownNow();c.logs.close();c.feed.io.shutdownNow();
+            c.account.shutdownNow();c.reads.shutdownNow();c.real.lane.shutdownNow();
+        }
     }
     @Test public void directShortAndCover()throws Exception{
         var c=Collector.get(ctx);long t=when();var j=c.db;j.configure(Actions.DEFAULT|Actions.DIRECT|Actions.POST,true);
