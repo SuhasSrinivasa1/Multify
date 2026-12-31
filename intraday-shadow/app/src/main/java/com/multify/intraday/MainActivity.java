@@ -319,7 +319,8 @@ public final class MainActivity extends AppCompatActivity {
         if(!api.last.isEmpty()&&(api.last.contains("failed")||api.last.contains("401")||api.last.contains("403")||
                  api.last.contains("429")||api.last.contains("interrupted")||api.last.contains("mismatch")))
             add(body,text(api.last,14,warn,true));
-        if(active||collector.watching>0||real.operating())note(c,collector.feed.state);
+        if(ready&&!api.ddpi)note(c,"DDPI not active · required for automated overnight delivery sales");
+        if(active||collector.watching>0||real.priority())note(c,collector.feed.state);
         if(collector.logs.exporting.get())note(c,collector.logs.progress);
         if(!collector.notice.message.isEmpty()&&!collector.notice.message.equals(real.banner))
             add(body,text("Last warning · "+collector.notice.message,14,warn,true));

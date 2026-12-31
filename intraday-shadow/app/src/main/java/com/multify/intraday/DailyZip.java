@@ -146,7 +146,7 @@ final class DailyZip {
     static Object positive(JSONObject a,String k){return a.optDouble(k,0)>0?a.opt(k):null;}
     void positions()throws Exception{
         start("live_positions.jsonl");
-        for(var it:c.real.ledger.getAll().entrySet())if(it.getKey().startsWith("leg.")){
+        for(var it:c.real.ledger.getAll().entrySet())if(it.getKey().startsWith("leg.")||it.getKey().startsWith("history."+day+".")){
             var x=new JSONObject((String)it.getValue());
             if(day.equals(x.optString("day"))){line(LogBook.trade(x));live++;}
         }
@@ -247,6 +247,8 @@ final class DailyZip {
                 .put("activity_rows",sys).put("live_legs",live).put("broker_checkpoints",changes)
                 .put("simulated_legs",sim).put("quote_rows",quotes).put("decision_rows",samples)
                 .put("diagnostic_drops_since_launch",logs.dropped.get())
+                .put("long_product","CNC").put("delivery_protection","GTT").put("short_product","MIS")
+                .put("full_budget_per_order",true).put("max_short_entries_per_release",2)
                 .put("daily_loss_limit_inr",2000).put("daily_full_size_only",true)
                 .put("real_daily_lock",c.real.loss.locked(day)).put("paper_daily_lock",c.db.prefs.contains("paperLoss."+day))
                 .put("real_lock_net_paise",c.real.ledger.contains(LiveRisk.key(day))?c.real.ledger.getLong(LiveRisk.key(day),0):JSONObject.NULL)
@@ -281,7 +283,7 @@ final class DailyZip {
         No actual fills, exchange queue, slippage on stop limits, available margin or portfolio daily lock are simulated.
         paired_comparisons.csv excludes missing or ambiguous paths. A filtered trade contributes zero on a matched baseline.
         condition_summary.csv shows subsequent five-minute directional movement before fees. Use separate days for validation.
-        broker_reconciliation.csv reads order details and fills for app orders. NET is the selected symbol's current NSE MIS check.
+        broker_reconciliation.csv reads order details and fills for app orders. NET checks NSE MIS and NET_CNC checks delivery separately. GTT checks trigger terms, never assumes a sale.
         daily_costs.csv shows estimated charges separately from an optional user-entered contract note total for app trades only.
         A matching order never verifies taxes or fees. Inspect open or unmatched records in Groww.
         Refresh replaces a local day. Historical exports use only earlier sessions and the selected date.
@@ -297,7 +299,7 @@ final class DailyZip {
         CONFIRMED marks an observed fill, a verified stop or a verified flat position. An entry fill can be partial.
         For TRAIL, step_bps 50 means +0.50%. Look at STREAM and fallback REST separately.
         A coalesced jump uses the newest step time. firstTrailAt on the broker record preserves the first crossing.
-        activity.jsonl contains mode, warnings, HTTP timing and broker checkpoints. sentE/S/X are intent times.
+        activity.jsonl contains mode, warnings, HTTP timing and broker checkpoints. sentE/A/S/X are intent times. E is the first entry and A is one short addition.
         E means entry, S protection, X exit. A request alone never proves a fill. Timestamps are phone observations.
         SHORT_BLOCK records skipped real shorts. entryDayPct is the day move at entry when available.
         New shorts require a known day change of +3% or less. Compare skipped signals in outcomes.csv.

@@ -32,7 +32,9 @@ class StudySource {
     }
     boolean ready(){return !c.busy&&c.api.sameNetwork()&&!c.api.accountKey.isEmpty()&&c.now()>=c.api.until;}
     JSONObject fetch(String symbol,String day,int to)throws Exception{
-        return get(query(symbol,day,to),day!=null,"");
+        var data=get(query(symbol,day,to),day!=null,"");
+        if(day==null)DepthBook.normalize(data);
+        return data;
     }
     JSONObject evidence(String owner,String path,String id,int page)throws Exception{
         if(owner.isEmpty()||!owner.equals(c.api.accountKey)||LiveFlow.inSession(c.now())||c.real.priority()||
@@ -42,6 +44,8 @@ class StudySource {
             case "details" -> "order/detail/"+id+"?segment=CASH";
             case "status" -> "order/status/reference/"+id+"?segment=CASH";
             case "fills" -> "order/trades/"+id+"?segment=CASH&page="+page+"&page_size=50";
+            case "trigger" -> "order-advance/status/CASH/GTT/internal/"+id;
+            case "holdings" -> "holdings/user";
             case "positions" -> "positions/user?segment=CASH";
             default -> throw new Unavailable("ROUTE");
         };

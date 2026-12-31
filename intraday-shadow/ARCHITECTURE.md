@@ -1,4 +1,4 @@
-# Multify 3.5 execution and recovery
+# Multify 3.6 execution and recovery
 
 ## Local review
 
@@ -12,29 +12,29 @@ ReviewReplay compares independent long, direct bearish and post-exit opportuniti
 
 SignalListener accepts notifications from com.multyfi.invest. SignalParser recognizes the paid cash-equity release and Book Profit layouts. Journal records arrival time, post time and a day-specific fingerprint. Unknown messages, re-entry calls, grouped summaries, recovered notifications and repeat alerts cannot authorize a new live order.
 
-LiveDesk owns a serialized queue for live decisions. The session is held in memory and starts only through the confirmation screen. TradeService supplies the foreground notification and wake lock. Replacing the session invalidates queued entries. A fresh post, matching alert ID, switch, same account, fixed network, valid session and open entry window are checked again before writing entry bytes. An authorization never survives process restart. Opening the app with unresolved trades can resume supervision for the original account without arming new entries.
+LiveDesk serializes writes. One-session authorization lives in memory. Standby persists only an explicit opt-in bound to an account and configuration hash. A new session requires a fresh Groww verification. Manual pause, changed identity and safety faults revoke authorization. Notification recovery cannot send orders.
 
-The real and simulated paths are mutually exclusive. The simulation engine uses a separate ledger and cannot call the order writer. Simulation retains independent overlapping positions and can therefore differ from the live exit-then-short sequence.
+Simulation uses a separate ledger. Old journal flags retain their original budget semantics. New settings use the full amount per order, model the third entry from the combined average and close simulated studies for the day.
 
 ## Daily authentication
 
-A dated WorkManager request schedules the next 06:05 IST check and requires connectivity. The Android worker and foreground recovery share a single login guard. The worker carries only a due time. It checks the fixed network before requesting a session with the saved TOTP pair, verifies Groww account continuity and respects broker approval failures. The token lifetime is limited by the broker expiry or the next 06:00 IST rollover. Network retries are bounded, with a connection warning if verification fails. Login never grants trade permission.
+WorkManager requests a daily credential refresh after 06:05 IST. The foreground monitor can also request a refresh if no unsettled order requires review. It can start before 09:15. Standby never bypasses broker approval or the entry window.
 
 Groww's [REST introduction](https://groww.in/trade-api/docs/curl) mentions daily approval. Its [Python introduction](https://groww.in/trade-api/docs/python-sdk) describes the TOTP setup as having no expiry. The app respects Groww's response on every exchange.
 
 ## Day change and short entries
 
-The fresh Groww quote provides day_change_perc. If last_price and day_change are present, their difference supplies the previous close. Comparing the rupee change with 3% of that price avoids relying on a percentage rounded to two decimal places. A conflict over 0.051 percentage points or unavailable data vetoes short entry. A known rise over 3% also vetoes the reversal when seen in its preview or an executable SELL exit quote. This veto survives a partial exit even if the price retreats before the final fill. Every short plan needs the fresh post-flat or direct quote. The entry record and dispatch path check the decision. SELL exits, short covers, and protective changes are independent of this rule. The simulation journal records when the counter leg is skipped so replay preserves the same budget.
+ShortRule uses Groww daily change and the last price to verify the previous close. Each short requires a verified gain of at most 3%. Missing data blocks new short exposure. Covers and risk exits remain available.
 
 ## Broker transport
 
-GrowwOrders is the only production writer for order/create, order/modify and order/cancel. It pins the Android network, uses HTTPS bearer authentication, disallows redirects and sends fixed-length bodies. ReadOnly handles Groww login, account rights, the instrument list, margin, market quotes, order book, positions, order references and details. Android Keystore protects saved login material. Live order metadata stays in application-private storage with Android backup disabled.
+GrowwOrders is the only production writer. It pins the Android network, account and login generation and restricts writes to the declared ordinary orders and [Groww smart orders](https://groww.in/trade-api/docs/curl/smart-orders). Credentials never follow an arbitrary redirect. Only the socket token request supports a single retry to its exact same-host path without the trailing slash.
 
-The preflight checks current positions, pending orders, active OCO orders, session lifetime, clear cash and MIS funds. Each entry checks the symbol again, inspects depth, spread, tick and circuit limits, computes whole shares, and checks the required margin. A ten-second signal deadline and three-second quote age apply. Entries are DAY limits at the ask or bid. A partial entry requests cancellation of the remainder. Explicit exits use a marketable limit. Exit and protective limits allow approximately 0.30% beyond the reference price, subject to tick and circuit rounding.
+ProductBook compares intraday and delivery quantities separately, checks overnight holdings, and matches app-owned pending protection. Unknown orders, OCOs, unexpected holdings or position mismatches stop entry. A delivery purchase requires DDPI and CNC margin. Any new short needs fresh MIS margin.
 
 ## Latency and ordering
 
-The account worker pool runs positions, margin, order book, OCO and bid/ask reads concurrently. The broker margin calculation follows sizing. Live events invalidate account hints. Only an unexpired plan from the current account generation can reach the writer. Newer alerts, exit priority, paused sessions and account changes invalidate entry permission. A changed generation or a pending stop can defer read checks within the original alert deadline. No write can be replayed this way.
+Independent reads run concurrently. DepthBook uses the maximum valid bid and minimum valid offer with their own quantities. A stale last trade may be superseded by an independently timestamped stream book. No timestamp is synthesized. The original alert deadline bounds subsequent reads, entries and the second leg.
 
 The price stream feeds bounded per-symbol queues that drain in cross-symbol arrival order. Urgent checks use separate workers to read stop status and net shares together. Routine position reviews have a separate, lower priority worker pool. They and rotating REST book requests run outside the single writer and discard superseded results. Any unresolved status requires reconciliation. Bounded rolling request windows leave headroom for protection, subject to the broker's own limits. Feed order IDs select a position for prompt review. Only broker queries establish execution.
 
@@ -46,11 +46,11 @@ The writer drains fresh depth before dispatch and totals the ledger after marks 
 
 ## Confirmed fills and stops
 
-LiveFlow commits each intent before a network write. Missing responses resolve through an order reference and the returned broker ID. There is no blind re-submission. Identity, product, exchange, side, symbol, quantity, fill and net-position checks guard each action. Only actual filled shares count. A pending broker stop must have matching trigger, price and quantity. Late partial fills can require a quantity amendment. GrowwFeed receives depth and order updates. REST checks reconcile order details and net shares. A rotating quote fallback avoids starving later symbols when the stream is unavailable.
+LiveFlow records each write before dispatch. Standard orders use a unique reference per E, A, S or X operation. Unconfirmed GTT creation is never replayed. A GTT trigger is distinct from a fill. A separate sale requires proof of cancellation and net shares. Unresolved status requires review in Groww.
 
-StepStop calculates a 2% initial trigger from the broker average and advances to +50 basis points and then every +10 basis points on both sides. LiveFlow modifies the existing SL order. A desired trigger is distinct from the last confirmed stop. If the stop is rejected, the controller requests an exit where ownership and net shares can be verified, warns the user and pauses new entries. A partial stop fill during an amendment must match the original or requested terms and the same order ID. Only a terminal stop and fresh net quantity allow a residual exit. An uncertain order, stalled cancellation, partial exit or mismatched net quantity requires broker review. No automated order is guaranteed to fill.
+StepStop calculates a 2% initial trigger from the broker average and advances to +30 basis points and then every +10 basis points on both sides. LiveFlow modifies the existing SL order. A desired trigger is distinct from the last confirmed stop. If the stop is rejected, the controller requests an exit where ownership and net shares can be verified, warns the user and pauses new entries. A partial stop fill during an amendment must match the original or requested terms and the same order ID. Only a terminal stop and fresh net quantity allow a residual exit. An uncertain order, stalled cancellation, partial exit or mismatched net quantity requires broker review. No automated order is guaranteed to fill.
 
-On a matching SELL the controller cancels any pending entry remainder, reconciles the protective stop and checks whether it filled during cancellation. It submits an exit only for the verified residual quantity. A fresh reversal requires a terminal long exit, matched closed quantity, zero net shares and a new eligibility check. Only the exit remains authorized if the short expires. Prior-day records can be archived only after a fresh quiet order book and zero net position. They are excluded from confirmed profit history.
+An initial MIS short waits for the CNC fill and active GTT. Book Profit keeps delivery shares and adds at most one MIS sell, using a fresh short when the earlier one is flat. Multiple fills share a weighted price and a single non-loosening stop sized to confirmed quantity. MIS exits start at 15:10. DeliveryStop verifies expiry and holdings across sessions, retaining historical snapshots and marking carried daily risk from the prior close. The live journal does not assert a fill from a zero holdings balance alone.
 
 ## Research data flow
 

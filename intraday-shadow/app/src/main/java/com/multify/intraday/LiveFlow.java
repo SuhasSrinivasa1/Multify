@@ -182,7 +182,8 @@ final class LiveFlow {
     long remaining(){return data.optLong("filled")-data.optLong("closed");}
     boolean flat(){return data.optBoolean("flat");}
     boolean protectedNow(){
-        return remaining()>0&&data.optLong("covered")==remaining()&&data.optDouble("confirmed",0)>0&&
+        return (!delivery()||"ACTIVE".equals(data.optString("gttState"))&&!data.has("gttIntent"))&&
+            remaining()>0&&data.optLong("covered")==remaining()&&data.optDouble("confirmed",0)>0&&
             data.optBoolean("entryFinal")&&!adding()&&!data.optBoolean("exit")&&!data.has("amend")&&!data.has("cancelS");
     }
     String side(boolean entry){return (sign==1)==entry?"BUY":"SELL";}

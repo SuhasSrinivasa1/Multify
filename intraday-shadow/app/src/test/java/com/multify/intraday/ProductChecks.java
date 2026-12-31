@@ -165,6 +165,41 @@ public class ProductChecks {
         assertThrows(ReadOnly.Fault.class,()->f.reconcile(null));assertFalse(f.protectedNow());
         assertFalse(x.operations.contains("CNCX"));
     }
+    @Test public void protectedHoldingCarriesWithPreviousCloseAsDailyBasis()throws Exception{
+        paired();var f=holding();x.price=101;f.reconcile(x.quote("ABC"));
+        double before=f.data.getDouble("confirmed");
+        x.time+=86400000L;
+        var q=new JSONObject().put("last_price",100).put("day_change",-1.25)
+            .put("lower_circuit_limit",80).put("upper_circuit_limit",130);
+        DeliveryStop.verify(f,x.gtt);
+        DeliveryStop.carry(f,q,Rules.day(x.time));f.save();
+        var restored=LiveFlow.recover(x,c.real.ledger,f.key);
+        assertTrue(restored.protectedNow());assertEquals(before,restored.data.getDouble("confirmed"),.00001);
+        assertEquals(101.25,restored.data.getDouble("dayBase"),0);
+        assertEquals("2026-12-30",restored.data.getString("entryDay"));
+        assertTrue(restored.data.getBoolean("carried"));
+        assertEquals(1,Collections.frequency(x.operations,"gttCreate"));
+        x.delivery=0;
+        assertThrows(ReadOnly.Fault.class,()->DeliveryStop.verify(restored,x.gtt));
+    }
+    @Test public void firstShortAndAddedShortBothRespectRisk()throws Exception{
+        c.db.limits(36000,"",0);pairedBudget();signal(SELL);
+        assertEquals(-360,x.mis);assertEquals(360,x.delivery);
+        assertFalse(x.operations.contains("MISA"));assertTrue(shortLeg().protectedNow());
+    }
+    private void pairedBudget()throws Exception{
+        signal(BULL);assertEquals(360,x.delivery);assertEquals(-360,x.mis);
+    }
+    @Test public void cncTriggerFailurePreventsDuplicateSale()throws Exception{
+        paired();x.gtt.put("status","TRIGGERED");holding().requestExit("User exit");
+        assertThrows(ReadOnly.Fault.class,()->holding().reconcile(x.quote("ABC")));
+        assertFalse(x.operations.contains("CNCX"));assertFalse(x.operations.contains("gttCancel"));
+    }
+    @Test public void sameStockExternalHoldingStopsEntry()throws Exception{
+        var proof=ProductBook.expected(null,null);
+        var holdings=new JSONArray().put(new JSONObject().put("trading_symbol","ABC").put("quantity",20));
+        assertThrows(ReadOnly.Fault.class,()->proof.verify("ABC",new JSONArray(),holdings,new JSONArray(),new JSONArray(),new JSONArray()));
+    }
     @Test public void rejectsWrongGttProduct()throws Exception{
         x.wrong=true;signal(BULL);assertEquals(0,x.mis);assertFalse(holding().protectedNow());
     }

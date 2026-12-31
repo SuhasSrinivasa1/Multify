@@ -73,6 +73,21 @@ final class FillReview {
         for(var leg:legs){
             if(!day.equals(leg.optString("day"))||!owner.equals(leg.optString("owner")))continue;
             names.add(leg.getString("symbol"));
+            if("CNC".equals(leg.optString("product"))&&!leg.optBoolean("flat")&&leg.has("gttId")){
+                String k=key(leg,"G");
+                try{
+                    JSONObject row=read.fetch(owner,"trigger",leg.getString("gttId"),0);
+                    match(leg.getString("gttId").equals(row.getString("smart_order_id"))&&
+                        leg.getString("symbol").equals(row.getString("trading_symbol"))&&
+                        "CNC".equals(row.getString("product_type"))&&"GTT".equals(row.getString("smart_order_type"))&&
+                        "DOWN".equals(row.getString("trigger_direction"))&&"NSE".equals(row.getString("exchange"))&&
+                        "SELL".equals(row.getJSONObject("order").getString("transaction_type")));
+                    boolean active="ACTIVE".equals(row.getString("status"))&&DeliveryStop.terms(row,leg.getLong("covered"),
+                        leg.getDouble("confirmed"),leg.getDouble("priceS"))&&DeliveryStop.expiry(row.getString("expire_at"))>c.now();
+                    cache.put(k,new JSONObject().put("status",active?"MATCH":"MISMATCH").put("broker_status",active?"ACTIVE":"REVIEW")
+                        .put("order_qty",BrokerBook.integer(row,"quantity")).put("checked_ms",c.now()).put("revision",leg.optLong("updated")));
+                }catch(Exception ex){cache.remove(k);}
+            }
             for(String part:new String[]{"E","A","S","X"}){
                 if(!leg.has("sent"+part))continue;
                 String key=key(leg,part);
@@ -95,6 +110,16 @@ final class FillReview {
                 JSONArray positions=read.fetch(owner,"positions","MIS",0).getJSONArray("positions");
                 for(String sym:names){
                     long net=BrokerReads.net(positions,sym);
+                    boolean delivery=false,carried=false;
+                    for(var leg:legs)if(sym.equals(leg.optString("symbol"))&&"CNC".equals(leg.optString("product"))&&
+                        day.equals(leg.optString("day"))&&owner.equals(leg.optString("owner"))){
+                        delivery=true;carried|=leg.optBoolean("carried");
+                    }
+                    if(delivery){
+                        long units=carried?ProductBook.held(read.fetch(owner,"holdings","CNC",0).getJSONArray("holdings"),sym):
+                            BrokerReads.net(positions,sym,"CNC");
+                        cache.put("position."+sym+"/CNC",new JSONObject().put("net",units).put("at",c.now()));
+                    }
                     cache.put("position."+sym,new JSONObject().put("net",net).put("at",c.now()));
                 }
             }catch(Exception ignored){/* Missing position evidence stays unverified. */}

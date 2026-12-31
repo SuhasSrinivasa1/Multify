@@ -9,6 +9,22 @@ public final class TradeService extends Service {
     static volatile boolean active;
     static final String CHANNEL="groww-live-account-v3";
     private PowerManager.WakeLock lock;
+    private final Handler timer=new Handler(Looper.getMainLooper());
+    private void supervise(){
+        if(!active)return;
+        var c=Collector.get(this);
+        long now=c.now();boolean market=LiveFlow.inSession(now);
+        if(lock!=null){
+            if((market||Standby.preOpen(now))&&!lock.isHeld())lock.acquire(8*60*60*1000L);
+            if(!market&&!Standby.preOpen(now)&&lock.isHeld())lock.release();
+        }
+        // A protected holding can need supervision even with permission for new entries switched off.
+        if(market&&c.real.exposed()&&!c.real.armed&&!c.real.starting&&!c.real.standby.enabled()&&
+            c.real.open.stream().anyMatch(x->"CNC".equals(x.optString("product"))&&!Rules.day(now).equals(x.optString("day")))){
+            if(c.api.sameNetwork())c.real.recover();else c.daily.opened();
+        }
+        timer.postDelayed(this::supervise,20000);
+    }
     public IBinder onBind(Intent intent){return null;}
     public void onCreate(){
         super.onCreate();
@@ -21,7 +37,8 @@ public final class TradeService extends Service {
             .setVisibility(Notification.VISIBILITY_PRIVATE).setSmallIcon(R.drawable.live).setOngoing(true).build();
         startForeground(301,note);active=true;
         var pm=getSystemService(PowerManager.class);
-        if(pm!=null){lock=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Multify:TradeSession");lock.acquire(8*60*60*1000L);}
+        if(pm!=null)lock=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Multify:TradeSession");
+        supervise();
     }
     public int onStartCommand(Intent intent,int flags,int id){
         var desk=Collector.get(this).real;
@@ -33,7 +50,7 @@ public final class TradeService extends Service {
         return START_STICKY;
     }
     public void onDestroy(){
-        active=false;if(lock!=null&&lock.isHeld())lock.release();
+        active=false;timer.removeCallbacksAndMessages(null);if(lock!=null&&lock.isHeld())lock.release();
         var c=Collector.get(this);
         if(c.real.armed||c.real.starting||!c.real.safeToConnect()){
             c.real.pause("Real trading service stopped");

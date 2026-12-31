@@ -109,6 +109,26 @@ public class LoginChecks {
         c.logs.close();c.real.lane.shutdownNow();c.lane.shutdownNow();c.reads.shutdownNow();
         c.account.shutdownNow();c.feed.io.shutdownNow();
     }
+    @Test public void standbyBindsBudgetAndAccountAndForgetsOnPause()throws Exception{
+        var helper=new AndroidChecks();helper.init();
+        ctx.getSharedPreferences("live_mis_3",0).edit().clear().commit();
+        api.updatePair(KEY,VECTOR,IP);
+        long early=Rules.time(AndroidChecks.when()).withHour(7).toInstant().toEpochMilli();
+        var c=new Collector(ctx,api,()->early);
+        try{
+            SignalListener.connected=true;TradeService.active=true;c.db.init();c.db.simpleSettings(true,true);
+            assertEquals(DailySession.Outcome.CONNECTED,c.daily.refresh(true));
+            assertThrows(ReadOnly.Fault.class,()->c.real.standby.activate());
+            api.ddpi=true;c.real.standby.activate();
+            assertTrue(c.real.standby.matches());assertFalse(c.real.armed);assertFalse(c.real.starting);
+            assertTrue(new Standby(c.real).matches());
+            String original=api.accountKey;api.accountKey="other";
+            assertFalse(c.real.standby.matches());api.accountKey=original;
+            c.db.limits(25000,"",0);assertFalse(c.real.standby.matches());
+            c.real.pause("User off");assertFalse(new Standby(c.real).enabled());
+            assertTrue(c.real.legs.isEmpty());
+        }finally{SignalListener.connected=false;TradeService.active=false;close(c);}
+    }
     @Test public void nextRenewalUsesIndiaTimeAcrossYearBoundary(){
         var early=java.time.ZonedDateTime.of(2026,12,31,6,4,50,0,Rules.IST).toInstant().toEpochMilli();
         assertEquals(early+10000,DailySession.next(early));

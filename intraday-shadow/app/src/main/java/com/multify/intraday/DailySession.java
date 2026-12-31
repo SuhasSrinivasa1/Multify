@@ -5,7 +5,7 @@ import androidx.work.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** Authentication only. This class has no path to the live order writer. */
+/** Authentication only. Standby independently checks consent and the verified account. */
 final class DailySession {
     static final String TAG="multify-daily-login";
     static final String NEEDS_APPROVAL="Groww sign-in needs attention. Check approval, then connect with your saved login.";

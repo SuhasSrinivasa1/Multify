@@ -51,6 +51,11 @@ final class LiveRisk {
                     r.reserve(Math.max(0,Rules.fee(first)+Rules.fee(extra)-Rules.fee(first+extra))*1.18);
                 }
                 if("CNC".equals(row.optString("product")))r.reserve(qty*avg*.0022+25);
+                // An overnight gain cannot fund another day's losses. Mark from yesterday's close.
+                if(row.optBoolean("carried")){
+                    avg=row.optDouble("dayBase",Double.NaN);
+                    if(!Double.isFinite(avg)||avg<=0){r.incomplete=true;continue;}
+                }
                 r.add(sell,qty,avg,s,row.optDouble("avgS",0),x,row.optDouble("avgX",0),
                     row.optDouble("last",avg),limit,now>=last&&now-last<=3000);
             }

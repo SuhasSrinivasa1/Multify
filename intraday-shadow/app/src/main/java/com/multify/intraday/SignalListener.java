@@ -13,6 +13,8 @@ public final class SignalListener extends NotificationListenerService {
         super.onListenerConnected();connected=true;
         Collector.get(this).resume();Collector.get(this).logs.status("LISTENER","CONNECTED");
         Collector.get(this).daily.opened();
+        var desk=Collector.get(this).real;
+        if(desk.exposed()&&!desk.armed&&!desk.starting)desk.recover();
         try{StatusBarNotification[] all=getActiveNotifications();if(all!=null)for(var n:all)capture(n,false);}
         catch(Exception ignored){Journal.get(this).note("","Active notification recovery unavailable");}
     }

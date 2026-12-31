@@ -20,6 +20,19 @@ final class GrowwOrders implements LiveFlow.Market {
     final Map<String,LiveFlow.Price> stream=new ConcurrentHashMap<>();
     public boolean products(){return true;}
     public JSONObject trigger(String id)throws Exception{return read(ReadOnly.Route.GTT,id,true);}
+    JSONObject deliveryQuote(String sym)throws Exception{return read(ReadOnly.Route.QUOTE,sym,true);}
+    boolean confirmedGone(LiveFlow f)throws Exception{
+        if(!f.data.has("gttId"))return false;
+        String id=f.data.getString("gttId");var g=trigger(id);
+        if(!id.equals(g.optString("smart_order_id"))||!"GTT".equals(g.optString("smart_order_type"))||
+           !g.optString("status").matches("TRIGGERED|CANCELLED|EXPIRED|FAILED|REJECTED"))return false;
+        inventory(f.symbol);
+        if(deliveryNet(f.symbol,false)!=0||deliveryNet(f.symbol,true)!=0)return false;
+        var active=regular(ReadOnly.Route.ACTIVE_GTT,null).getJSONArray("orders");
+        if(active.length()>=50)return false;
+        for(int i=0;i<active.length();i++)if(f.symbol.equals(active.getJSONObject(i).getString("trading_symbol")))return false;
+        return true;
+    }
     public long deliveryNet(String sym,boolean carried)throws Exception{
         if(!carried)return BrokerReads.net(read(ReadOnly.Route.POSITIONS,null,true).getJSONArray("positions"),sym,"CNC");
         return ProductBook.held(read(ReadOnly.Route.HOLDINGS,null,true).getJSONArray("holdings"),sym);

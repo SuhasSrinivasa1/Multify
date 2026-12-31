@@ -245,7 +245,7 @@ final class Journal extends SQLiteOpenHelper {
             .put("state",state).put("receivedWhileOn",prefs.getBoolean("sample",false)).put("actions",actions().bits()).put("paused",prefs.getBoolean("pause",false)).put("processed",System.currentTimeMillis());
         if(SignalParser.valid(s)){
             Actions a=actions();
-            double cap=ev.type()==SignalParser.Type.BOOK_PROFIT?budget(s)/2:
+            double cap=ev.type()==SignalParser.Type.BOOK_PROFIT&&!a.products()?budget(s)/2:
                 a.allocation(budget(s),ev.type()==SignalParser.Type.SHORT_OBSERVATION);
             if(Double.isFinite(cap)&&cap>0)row.put("study_cap",cap);
         }

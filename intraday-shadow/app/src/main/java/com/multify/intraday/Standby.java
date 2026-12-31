@@ -63,7 +63,7 @@ final class Standby {
                 retry=now+15000;c.daily.opened();c.db.revision++;return;
             }
             if(!matches()||!c.api.ddpi){desk.pause("Account, DDPI or budget changed · confirm again");return;}
-            if(preOpen(now)){
+            if(preOpen(now)&&desk.exposed()){
                 if(!Rules.day(now).equals(c.api.tradingDay))c.api.master();
                 return;
             }

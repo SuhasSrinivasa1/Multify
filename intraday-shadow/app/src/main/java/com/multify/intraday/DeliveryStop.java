@@ -37,7 +37,8 @@ final class DeliveryStop {
         return BrokerBook.integer(row,"quantity")==qty&&Math.abs(row.getDouble("trigger_price")-trigger)<1e-6&&
                Math.abs(row.getJSONObject("order").getDouble("price")-price)<1e-6;
     }
-    static void verify(LiveFlow f,JSONObject row)throws Exception{
+    static void verify(LiveFlow f,JSONObject row)throws Exception{verify(f,row,f.net());}
+    static void verify(LiveFlow f,JSONObject row,long units)throws Exception{
         var d=f.data;
         String id=d.getString("gttId");
         need(id.equals(row.getString("smart_order_id"))&&"GTT".equals(row.getString("smart_order_type"))&&
@@ -62,7 +63,7 @@ final class DeliveryStop {
             need(terms(row,intent.getLong("quantity"),intent.getDouble("trigger_price"),intent.getJSONObject("order").getDouble("price")),
                 confirmed?"GTT change still pending · original protection retained":"GTT terms unresolved");
         }else need(confirmed,"GTT changed outside app");
-        f.checkNet(f.remaining());
+        need(units==f.remaining(),"Delivery shares differ from app fills");
         if(!pending&&d.optLong("gttExpiry")==expires)return;
         d.put("covered",BrokerBook.integer(row,"quantity")).put("confirmed",row.getDouble("trigger_price"))
             .put("gttState","ACTIVE").put("gttExpiry",expires).put("verifiedAt",f.port.now())
@@ -70,6 +71,17 @@ final class DeliveryStop {
         d.remove("gttIntent");d.remove("amend");
         f.phase("Groww GTT active · delivery");
         f.confirmed(f.timing(d.optInt("locked")>0?"TRAIL":"INITIAL_STOP"));
+    }
+    static void carry(LiveFlow f,JSONObject q,String day)throws Exception{
+        var d=f.data;
+        double lower=q.optDouble("lower_circuit_limit"),upper=q.optDouble("upper_circuit_limit");
+        double close=q.optDouble("last_price")-q.optDouble("day_change");
+        need(f.delivery()&&f.protectedNow()&&day.compareTo(f.day)>0&&lower>0&&upper>lower&&Double.isFinite(upper),
+             "Check overnight GTT and delivery price bands");
+        if(!d.has("entryDay"))d.put("entryDay",f.day);
+        d.put("day",day).put("carried",true).put("lower",lower).put("upper",upper);
+        d.remove("dayBase");d.remove("quoteStamp");d.remove("last");
+        if(Double.isFinite(close)&&close>0)d.put("dayBase",close);
     }
     static void protect(LiveFlow f)throws Exception{
         var d=f.data;boolean create=!d.has("gttId");

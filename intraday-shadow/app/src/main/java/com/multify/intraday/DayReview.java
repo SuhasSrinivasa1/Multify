@@ -12,7 +12,7 @@ final class DayReview {
     final List<JSONObject> alerts,live=new ArrayList<>();
     final Map<String,Series> bars=new HashMap<>();
     final Map<String,String> modes=new HashMap<>();
-    final Map<String,JSONObject> entries=new HashMap<>(),sells=new HashMap<>();
+    final Map<String,JSONObject> entries=new HashMap<>(),adds=new HashMap<>(),sells=new HashMap<>();
     final Map<String,List<Book>> tape=new HashMap<>();
     final Map<String,Long> clocks=new HashMap<>();
     final Map<String,List<JSONObject>> exposure=new HashMap<>();
@@ -44,16 +44,17 @@ final class DayReview {
     final Table totals=table("daily_costs","day closed_legs pending_legs gross_closed_inr estimated_fees_inr estimated_net_inr entered_fees_inr fee_difference_inr net_after_entered_fees_inr orders_matched unverified discrepancies");
     final Table variants=table("paired_comparisons","period opportunity variant comparison_days pairs entry_count filtered_count net_inr reference_net_inr difference_inr");
     final Table conditions=table("condition_summary","period opportunity regime pressure sample_days observations mean_five_minute_directional_pct favourable_count");
-    final Table trails=table("protection_latency","event_key symbol direction filled_qty average_entry initial_cover_ms first_half_pct_ms first_trail_verified_ms first_trail_delay_ms requested_stop confirmed_stop exit_reason");
+    final Table trails=table("protection_latency","event_key symbol direction filled_qty average_entry initial_cover_ms first_trail_request_ms first_trail_verified_ms first_trail_delay_ms requested_stop confirmed_stop exit_reason");
     DayReview(MarketLogs logs,String day,List<JSONObject> alerts)throws Exception{
         this.logs=logs;this.day=day;c=logs.c;store=logs.store;now=c.now();this.alerts=alerts;
         completeDay=now>=stamp(day,LENGTH+2)&&Rules.start(stamp(day,0));
-        for(var item:c.real.ledger.getAll().entrySet())if(item.getKey().startsWith("leg.")){
+        for(var item:c.real.ledger.getAll().entrySet())if(item.getKey().startsWith("leg.")||item.getKey().startsWith("history."+day+".")){
             JSONObject row=new JSONObject((String)item.getValue());
             if(!day.equals(row.optString("day")))continue;
             live.add(row);
             String key=row.optString("event");entries.put(key,row);
             if(row.has("sellEvent"))sells.put(row.optString("sellEvent"),row);
+            if(row.has("addEvent"))adds.put(row.optString("addEvent"),row);
             exposure.put(key,new ArrayList<>());
         }
         live.sort(Comparator.comparingLong(x->x.optLong("start")));
@@ -95,7 +96,7 @@ final class DayReview {
                     case "TIMING" -> {
                         String action=x.optString("action"),stage=x.optString("stage");
                         clocks.merge(key+"/"+action+"/"+stage,at,Math::min);
-                        if(action.equals("TRAIL")&&stage.equals("CONFIRMED")&&x.optInt("bps")>=50)
+                        if(action.equals("TRAIL")&&stage.equals("CONFIRMED")&&x.optInt("bps")>=StepStop.ARM)
                             clocks.merge(key+"/trail/first",at,Math::min);
                     }
                     case "BROKER" -> {
@@ -151,14 +152,21 @@ final class DayReview {
             boolean shortSide=leg.optBoolean("short");long qty=leg.optLong("filled");
             long s=leg.optLong("fillS"),x=leg.optLong("fillX");
             double avg=leg.optDouble("average",0),stop=leg.optDouble("avgS",0)*s,exit=leg.optDouble("avgX",0)*x;
-            if(leg.has("sentE"))net.merge(sym,(shortSide?-1L:1L)*(qty-s-x),Long::sum);
-            for(String part:new String[]{"E","S","X"}){
+            boolean cnc="CNC".equals(leg.optString("product"));
+            if(cnc&&!leg.optBoolean("flat")){
+                var g=proof(leg,"G");String result=g.optString("status","UNVERIFIED");
+                if(result.equals("MATCH"))matched++;else if(result.equals("MISMATCH"))mismatches++;else unverified++;
+                checks.add(id(key),sym,"GTT",leg.opt("gttState"),leg.opt("covered"),null,null,g.opt("broker_status"),
+                    g.opt("order_qty"),null,null,null,null,null,null,null,g.opt("checked_ms"),result,"CNC sell trigger");
+            }
+            if(leg.has("sentE"))net.merge(cnc?sym+"/CNC":sym,(shortSide?-1L:1L)*(qty-s-x),Long::sum);
+            for(String part:new String[]{"E","A","S","X"}){
                 if(!leg.has("sent"+part))continue;
                 var p=proof(leg,part);
                 String status=p.optString("status","UNVERIFIED");
                 if(status.equals("MATCH"))matched++;
                 else if(status.equals("UNVERIFIED"))unverified++;else mismatches++;
-                checks.add(id(key),sym,part,leg.opt("state"+part),leg.opt("qty"+part),leg.opt("fill"+part),leg.opt("avg"+part),
+                checks.add(id(part.equals("A")?leg.optString("addEvent"):key),sym,part,leg.opt("state"+part),leg.opt("qty"+part),leg.opt("fill"+part),leg.opt("avg"+part),
                     p.opt("broker_status"),p.opt("order_qty"),p.opt("broker_filled"),p.opt("broker_avg"),p.opt("fills"),p.opt("trade_qty"),
                     p.opt("trade_avg"),p.opt("first_ms"),p.opt("last_ms"),p.opt("checked_ms"),status,p.optString("why",""));
             }
@@ -178,10 +186,11 @@ final class DayReview {
         }
         for(var item:net.entrySet()){
             var p=evidence.optJSONObject("position."+item.getKey());
-            String result=p==null?"UNVERIFIED":p.optLong("net")==item.getValue()&&item.getValue()==0?"FLAT":"MISMATCH";
+            boolean cnc=item.getKey().endsWith("/CNC");
+            String result=p==null?"UNVERIFIED":p.optLong("net")!=item.getValue()?"MISMATCH":item.getValue()==0?"FLAT":cnc?"HELD":"MISMATCH";
             if(result.equals("UNVERIFIED"))unverified++;else if(result.equals("MISMATCH"))mismatches++;
-            checks.add("",item.getKey(),"NET","",null,item.getValue(),null,null,null,p==null?null:p.opt("net"),null,null,null,null,
-                null,null,p==null?null:p.opt("at"),result,"NSE MIS at review");
+            checks.add("",item.getKey().replace("/CNC",""),cnc?"NET_CNC":"NET","",null,item.getValue(),null,null,null,p==null?null:p.opt("net"),null,null,null,null,
+                null,null,p==null?null:p.opt("at"),result,cnc?"NSE CNC at review":"NSE MIS at review");
         }
         long charges=store.charges(day);boolean eligible=charges>=0&&settled>0&&open==0&&mismatches==0&&unverified==0;
         totals.add(day,settled,open,gross,estimatedCharges,gross-estimatedCharges,charges>=0?charges/100.:null,
@@ -277,15 +286,15 @@ final class DayReview {
     }
     void execution(JSONObject a,JSONObject leg,String part,boolean sell,String role,List<Book> tape){
         String key=a.optString("id"),root=leg.optString("event"),sym=a.optString("symbol");
-        boolean entry=part.equals("E");
-        String action=entry?sell?"SHORT":"BUY":part.equals("S")?"INITIAL_STOP":"EXIT";
+        boolean add=part.equals("A"),entry=part.equals("E")||add;
+        String action=add?"ADD_SHORT":entry?sell?"SHORT":"BUY":part.equals("S")?"INITIAL_STOP":"EXIT";
         long at=a.optLong("at"),write=clock(key,action,"BODY_WRITTEN");
-        if(write==0&&!entry)write=clock(root,action,"BODY_WRITTEN");
+        if(write==0)write=clock(root,action,"BODY_WRITTEN");
         long observed=entry?clock(key,action,"CONFIRMED"):leg.optLong("flatAt");
-        if(observed==0&&entry)observed=leg.optLong("fillAt");
+        if(observed==0&&entry)observed=leg.optLong(add?"addFillAt":"fillAt");
         long qty=leg.optLong("fill"+part,entry?leg.optLong("filled"):0);
         double avg=leg.optDouble("avg"+part,entry?leg.optDouble("average",0):0);
-        double price=entry?leg.optDouble("limit"):leg.optDouble("price"+part);
+        double price=entry?leg.optDouble(add?"addLimit":"limit"):leg.optDouble("price"+part);
         long origin=entry||"BOOK_PROFIT".equals(a.optString("type"))?at:leg.optLong("exitAt");
         Book q=origin>0?first(tape,origin,origin+2000):null;
         boolean before=q!=null&&write>0&&q.at()<=write;
@@ -329,7 +338,12 @@ final class DayReview {
             String key=a.optString("id"),sym=a.optString("symbol"),type=a.optString("type"),state=a.optString("state");
             String mode=modes.getOrDefault(key,""),why=decision(a);
             var leg=entries.get(key);var original=sells.get(key);
-            String verdict=classify(state,mode,why,leg,original);
+            var extra=adds.get(key);var counter=entries.get(key+"-MIS");
+            boolean kept=original!=null&&"CNC".equals(original.optString("product"));
+            String verdict=classify(state,mode,why,leg,kept?null:original);
+            if(extra!=null)verdict=extra.optLong("fillA")>0?
+                (extra.optLong("fillA")==extra.optLong("qtyA")?"FILLED":"PARTIAL_FILL"):
+                extra.optBoolean("addFinal")?"NO_FILL":"PENDING";
             boolean eligible=LogBook.candidate(a);long at=a.optLong("at"),posted=a.optLong("post");
             int t=minute(Math.min(posted,at)),nextMinute=minute(at)+1;
             var s=bars.getOrDefault(sym,EMPTY);
@@ -355,11 +369,13 @@ final class DayReview {
                 case "RULE_SKIP","EXIT_ONLY","DISARMED" -> explained++;
             }
             var qs=tape.get(sym);
+            if(extra!=null)execution(a,extra,"A",true,"MIS_ADD",qs);
+            if(counter!=null)execution(a,counter,"E",true,"MIS_ON_BUY",qs);
             if(leg!=null)execution(a,leg,"E",leg.optBoolean("short"),leg.optBoolean("fromSell")?"REVERSAL":"ENTRY",qs);
-            var closed=book?original:leg;
+            var closed=book?(kept?null:original):leg;
             if(closed!=null){
                 if(!book&&closed.optLong("fillS")>0)execution(a,closed,"S",!closed.optBoolean("short"),"PROTECTIVE_FILL",qs);
-                if(closed.has("sentX")&&(book||!closed.has("sellEvent")))
+                if(closed.has("sentX")&&(book||!closed.has("sellEvent")||"CNC".equals(closed.optString("product"))))
                     execution(a,closed,"X",!closed.optBoolean("short"),"CLOSE",qs);
             }
             if(posted<=0||!day.equals(Rules.day(posted))||t<0||t>=LENGTH||minute(at)>=LENGTH)continue;
@@ -380,7 +396,7 @@ final class DayReview {
             }
             if(book&&!paired)continue;
             long target=at;
-            if(book&&original!=null){
+            if(book&&original!=null&&!kept){
                 if(!original.optBoolean("flat")||original.optLong("flatAt")==0||original.optLong("filled")==0||
                     original.optBoolean("short")||original.optBoolean("risk")){skip(key,sym,side,"NO_CONFIRMED_FLAT");continue;}
                 target=Math.max(at,original.optLong("flatAt"));
