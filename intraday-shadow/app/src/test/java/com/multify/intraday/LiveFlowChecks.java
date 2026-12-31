@@ -393,6 +393,16 @@ public class LiveFlowChecks {
         notifyTrade(AndroidChecks.BULL);g.move=new ShortRule(2.99,false);notifyTrade(AndroidChecks.SELL);
         assertEquals(1,g.entries);assertEquals(0,g.net);assertEquals(1,g.closes);
     }
+    @Test public void highAtExitIsRememberedEvenIfPriceFallsBeforeFlat()throws Exception{
+        startDesk();notifyTrade(AndroidChecks.BULL);
+        g.partialExit=true;g.move=new ShortRule(3.21,true);
+        notifyTrade(AndroidChecks.SELL);
+        assertEquals(98,g.net);assertEquals(1,g.entries);
+        g.move=new ShortRule(1.41,false);g.fill(g.x,100,100);
+        c.real.orderUpdate(g.x);waitLane();
+        assertTrue(c.real.last,c.real.last.contains("above +3%"));
+        assertEquals(0,g.net);assertEquals(1,g.entries);assertEquals(1,g.closes);
+    }
     @Test public void freshMoveOverridesPreviewAfterPartialClose()throws Exception{
         startDesk();g.parallel=true;notifyTrade(AndroidChecks.BULL);ready(1);
         g.partialExit=true;notifyTrade(AndroidChecks.SELL);

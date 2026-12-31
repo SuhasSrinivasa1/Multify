@@ -174,6 +174,16 @@ public class ExecutionChecks {
         assertEquals(1,db.engine(true).positions().size());assertFalse(db.engine(true).open("ABC"));
         assertFalse(db.action(sell.getString("id")).has("retryUntil"));
     }
+    @Test public void stoppedSimulatedShortCannotReopenOnTheSameHighSell()throws Exception{
+        db.simpleSettings(true,true);
+        JSONObject sell=opened();assertEquals(2,db.engine(true).positions().size());
+        var q=quote(t+85,102.10,102.15).put("day_change_perc",4.4);
+        c.process("ABC",sell,CASH,q,t+85,t+87);
+        assertEquals(2,db.engine(true).positions().size());
+        assertFalse(db.engine(true).hasSide("ABC",ShadowEngine.Side.SHORT));
+        assertTrue(db.engine(true).positions().get(1).closed());
+        assertTrue(db.action(sell.getString("id")).getString("result").contains("above +3%"));
+    }
     @Test public void dailyVetoCanStopAPendingDepthRetry()throws Exception{
         JSONObject sell=opened();process(sell,100,100.25,1);
         assertTrue(db.action(sell.getString("id")).has("retryUntil"));

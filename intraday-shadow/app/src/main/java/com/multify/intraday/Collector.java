@@ -362,7 +362,7 @@ final class Collector {
                         String block=!latest?"Superseded alert":!allowed||signal.optBoolean("paused")||!afterStart(signal)?
                             "Paused, cutoff or MIS unavailable":wide?"Wide spread":shortBlock(engine,s,b,cash,buy);
                         if(!choice.on(Actions.POST))block="Short switch off";
-                        else if(!engine.direct(s)&&!engine.hasSide(s,ShadowEngine.Side.SHORT)&&!veto.isEmpty()&&
+                        else if(!engine.direct(s)&&!veto.isEmpty()&&
                                 (block.isEmpty()||transientBlock(block)))block=veto;
                         if(!block.isEmpty())permit=false;
                         if(retry){

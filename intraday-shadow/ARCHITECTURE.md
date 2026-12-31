@@ -16,7 +16,7 @@ Groww's [REST introduction](https://groww.in/trade-api/docs/curl) mentions daily
 
 ## Day change and short entries
 
-The fresh Groww quote provides day_change_perc. If last_price and day_change are present, their difference supplies the previous close. Comparing the rupee change with 3% of that price avoids relying on a percentage rounded to two decimal places. A conflict over 0.051 percentage points or unavailable data vetoes short entry. A known rise over 3% also vetoes the reversal when seen in its preview. Every short plan needs the fresh post-flat or direct quote. The entry record and dispatch path check the decision. SELL exits, short covers, and protective changes are independent of this rule. The simulation journal records when the counter leg is skipped so replay preserves the same budget.
+The fresh Groww quote provides day_change_perc. If last_price and day_change are present, their difference supplies the previous close. Comparing the rupee change with 3% of that price avoids relying on a percentage rounded to two decimal places. A conflict over 0.051 percentage points or unavailable data vetoes short entry. A known rise over 3% also vetoes the reversal when seen in its preview or an executable SELL exit quote. This veto survives a partial exit even if the price retreats before the final fill. Every short plan needs the fresh post-flat or direct quote. The entry record and dispatch path check the decision. SELL exits, short covers, and protective changes are independent of this rule. The simulation journal records when the counter leg is skipped so replay preserves the same budget.
 
 ## Broker transport
 

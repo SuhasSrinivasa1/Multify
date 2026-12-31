@@ -101,6 +101,10 @@ final class LiveFlow {
     interface Drain {void refresh(LiveFlow f)throws Exception;}
     Drain drain;
     java.util.concurrent.CompletableFuture<Draft> preview;
+    private void noteExitMove(Price price)throws Exception{
+        if(sign>0&&data.has("sellEvent")&&price.move().over()&&!data.has("sellVetoPct"))
+            data.put("sellVetoPct",price.move().percent());
+    }
     private Price exitPrice(Price price){
         if(price!=null&&price.usable(port.now())&&price.stamp()>=data.optLong("quoteStamp"))return price;
         if(preview==null||preview.isCompletedExceptionally())return null;
@@ -430,6 +434,7 @@ final class LiveFlow {
             Price executable=exitPrice(q);
             if(executable==null)executable=port.quote(symbol);
             need(executable.usable(port.now()),"No fresh exit quote. Review Groww.");
+            noteExitMove(executable);
             if(s!=null&&!s.terminal()){
                 if(s.pendingStop()&&pair!=null&&port.now()-pair.started()<=350)checkPair(pair,remaining());
                 else checkNet(remaining());
@@ -442,6 +447,7 @@ final class LiveFlow {
             checkNet(remaining());
             if(!executable.usable(port.now()))executable=port.quote(symbol);
             need(executable.usable(port.now()),"Refresh the exit quote in Groww");
+            noteExitMove(executable);
             double at=sign>0?executable.bid:executable.ask;
             double limit=bounded(at-sign*Math.max(tick,at*.003),sign<0);
             need(sign*(at-limit)>=-1e-6,"Exit outside price bounds");

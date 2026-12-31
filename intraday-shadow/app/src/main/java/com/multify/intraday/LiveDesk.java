@@ -511,6 +511,7 @@ final class LiveDesk {
             try{
                 // The long's exit, stop and net must all be settled. Fetch a new executable bid.
                 need(f.data.optLong("closed")==f.data.optLong("filled"),"Long exit still unconfirmed");
+                if(f.data.has("sellVetoPct"))new ShortRule(f.data.getDouble("sellVetoPct"),true).require();
                 LiveFlow.Draft preview=stage==null||stage.isCompletedExceptionally()?null:stage.getNow(null);
                 double cap=Math.min(f.data.getDouble("cap"),c.db.budget(s)/2);
                 start(new Entry(s,true,cap,0,0,deadline,f.data.getString("sellEvent"),true,session.get(),
