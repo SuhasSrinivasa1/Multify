@@ -18,6 +18,7 @@ final class DayReview {
     final Map<String,List<JSONObject>> exposure=new HashMap<>();
     final Map<String,Table> files=new LinkedHashMap<>();
     final Map<String,Integer> reasons=new TreeMap<>();
+    final List<String> followUp=new ArrayList<>();
     final JSONObject stats=new JSONObject(),comparisons=new JSONObject(),groups=new JSONObject();
     JSONObject evidence,sectors,cumulative;
     final List<Long> captureTimes=new ArrayList<>(),sendTimes=new ArrayList<>(),fillTimes=new ArrayList<>(),trailTimes=new ArrayList<>();
@@ -292,7 +293,7 @@ final class DayReview {
         double lo=a.optDouble("low"),hi=a.optDouble("high"),indication=a.optDouble("exit");
         double ref=lo>0&&hi>=lo?(sell?lo:hi):indication;
         var proof=proof(leg,part);
-        if(entry&&write>=at){sendTimes.add(write-at);if(before)preQuotes++;}
+        if(entry&&write>=at){sendTimes.add(write-at);if(before&&qty>0&&avg>0)preQuotes++;}
         if(entry&&qty>0&&observed>=at)fillTimes.add(observed-at);
         if(before&&entry&&qty>0&&avg>0)adverseINR+=(sell?-1:1)*(avg-active)*qty;
         quality.add(id(key),sym,role,sell?"SELL":"BUY",valid(lo),valid(hi),valid(indication),active,q==null?null:q.at(),
@@ -340,6 +341,10 @@ final class DayReview {
             double move=outcome==null?NA:outcome.gain()*(bearish?-1:1);
             missedTable.add(id(key),sym,type,mode,state,verdict,why,next(verdict),move);
             if(!eligible)continue;
+            if(followUp.size()<6&&(verdict.equals("NO_DECISION")||verdict.equals("PENDING")||verdict.equals("PENDING_EXIT")||
+                verdict.equals("REJECTED")||verdict.equals("PARTIAL_FILL")||verdict.equals("NO_FILL")||
+                verdict.equals("TECHNICAL_REVIEW")||verdict.equals("REVIEW_SKIP")))
+                followUp.add(sym+" · "+verdict.replace('_',' ')+" · "+next(verdict));
             studied++;
             if(s.count<LENGTH)missingMinutes++;
             if(at>=posted&&posted>0)captureTimes.add(at-posted);
@@ -391,7 +396,8 @@ final class DayReview {
             double tick=leg!=null?leg.optDouble("tick",0):a.optDouble("study_tick",0);
             var setup=new Setup(target,until,until<cutoff,bearish,cap,tick,
                 book?0:a.optDouble("low",0),book?0:a.optDouble("high",0),x[26],x[12],x[44],
-                q!=null&&q.permittedShort()&&(original==null||!original.has("sellVetoPct")),qs,s);
+                q!=null&&(!Double.isFinite(q.dayPct())||q.permittedShort())&&
+                (original==null||!original.has("sellVetoPct"))&&!why.contains(ShortRule.LIMIT),qs,s);
             replay(key,sym,side,setup,book);
         }
     }
@@ -451,6 +457,8 @@ final class DayReview {
         headline=!completeDay?"Interim review":mismatches+open>0?"Check Groww":partial?"Review with gaps":"Daily review";
         StringBuilder text=new StringBuilder(headline+" · "+day+" IST\n");
         text.append(fmt("%d eligible alerts · %d closed live trades · %d pending or unresolved\n",studied,settled,open+unresolved));
+        if(c.real.loss.locked(day))text.append("The ₹2,000 real daily loss lock triggered. Verify all app positions in Groww.\n");
+        if(c.db.prefs.contains("paperLoss."+day))text.append("The simulation daily loss lock triggered.\n");
         if(mismatches+open>0)text.append("Check positions, pending orders and stops directly in Groww now.\n");
         if(settled>0){
             text.append(fmt("Closed gross ₹%.2f · estimated costs ₹%.2f · estimated net ₹%.2f\n",gross,estimatedCharges,gross-estimatedCharges));
@@ -466,6 +474,7 @@ final class DayReview {
         if(preQuotes>0)text.append(fmt("Entry cost vs first quote before submission ₹%+.2f across %d observations. Positive is worse.\n",adverseINR,preQuotes));
         text.append("\nAlert review\n").append(fmt("%d explained skips or exits · %d execution issues to review · %d uncertain\n",explained,missed,unresolved));
         if(!reasons.isEmpty())text.append(reasons.toString().replace("{","").replace("}","").replace("_"," ").replace("=","  ")).append('\n');
+        for(String issue:followUp)text.append(issue).append('\n');
         if(missed+unresolved>0)text.append("Check alert_audit.csv and timings.csv for the affected stocks. Never replay a missed order automatically.\n");
         text.append(fmt("%d listener samples · %d disconnected · longest gap %.1f min\n",observedHealth,offlineHealth,maxGap/60000.));
         if(maxGap>600000||offlineHealth>0)text.append("Coverage uncertain. Compare against Multify's notification history.\n");

@@ -28,6 +28,10 @@ final class ReviewChecks {
         check(simulate(setup,"CURRENT").hardPct()==2);
         check(simulate(setup,"CURRENT").armPct()==.5);
         check(simulate(setup,"TRAIL_75").armPct()==.75);
+        var streamOnly=new Book(t,100,100,1000,1000,false,0,0,0,Double.NaN,10,"STREAM");
+        var recovered=set(Arrays.asList(streamOnly,at(1,99.9,true),at(2,99.7,true)),true,2,EMPTY);
+        check(simulate(recovered,"CURRENT").entryAt()==t+1000);
+        check(!simulate(set(Arrays.asList(streamOnly,at(1,99.9,false),at(2,99.7,true)),true,3,EMPTY),"CURRENT").usable());
         var absent=set(Collections.emptyList(),false,30,EMPTY);
         check(first(history,t+70000,t+71000)==null);
         check(simulate(absent,"CURRENT").status().equals("NO_FRESH_QUOTE"));

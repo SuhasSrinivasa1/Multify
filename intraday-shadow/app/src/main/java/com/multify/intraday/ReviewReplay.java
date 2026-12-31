@@ -87,8 +87,21 @@ final class ReviewReplay {
         }
         long target=s.start+wait*1000L;
         if(!Rules.start(target)||target>=s.until)return Result.skip(test,"OUTSIDE_WINDOW");
-        Book q=first(s.tape,target,Math.min(target+2000,s.until-1));
-        if(s.shortSide&&(!s.shortAtAlert||q==null||!q.permittedShort))return Result.skip(test,"SHORT_GUARD_OR_UNKNOWN");
+        long latest=Math.min(target+2000,s.until-1);
+        Book q=first(s.tape,target,latest);
+        if(s.shortSide){
+            // A depth-only stream print has no day change. Wait for contemporaneous evidence
+            // inside this sample's window. Never back-date a later permitted price.
+            if(!s.shortAtAlert)return Result.skip(test,"SHORT_GUARD_OR_UNKNOWN");
+            q=null;
+            for(int i=lower(s.tape,s.start);i<s.tape.size();i++){
+                Book b=s.tape.get(i);if(b.at>latest)break;
+                if(!b.usable()||!Double.isFinite(b.dayPct))continue;
+                if(!b.permittedShort)return Result.skip(test,"SHORT_GUARD_OR_UNKNOWN");
+                if(b.at>=target){q=b;break;}
+            }
+            if(q==null)return Result.skip(test,"SHORT_GUARD_OR_UNKNOWN");
+        }
         if(q==null)return Result.skip(test,"NO_FRESH_QUOTE");
         if(q.spread()>30)return Result.skip(test,"WIDE_SPREAD");
         double price=q.entry(s.shortSide);

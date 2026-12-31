@@ -164,6 +164,7 @@ public class LogChecks {
             var a=controller.get();a.draw();
             assertTrue(helper.label(a.getWindow().getDecorView(),"Logs"));
             var dialog=a.logs();assertTrue(helper.label(dialog.getWindow().getDecorView(),"Choose day"));
+            assertTrue(helper.label(dialog.getWindow().getDecorView(),"Daily review"));
             dialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
             var intent=Shadows.shadowOf(a).getNextStartedActivityForResult().intent;
             assertEquals(Intent.ACTION_CREATE_DOCUMENT,intent.getAction());assertEquals("application/zip",intent.getType());
@@ -172,6 +173,21 @@ public class LogChecks {
         }
     }
 
+    @Test public void perDateTotalsExcludeRepeatedAndFutureRecords()throws Exception{
+        var store=c.logs.store;
+        store.save("2026-12-29",new JSONObject().put("days",1).put("studied",5),"first");
+        store.save("2026-12-29",new JSONObject().put("days",1).put("studied",3),"updated");
+        store.save("2026-12-30",new JSONObject().put("days",1).put("studied",10),"today");
+        store.save("2026-12-31",new JSONObject().put("days",1).put("studied",90),"future");
+        var result=store.cumulative(date,new JSONObject().put("days",1).put("studied",2));
+        assertEquals(2,result.getInt("days"));assertEquals(5,result.getInt("studied"));
+        assertEquals("updated",store.report("2026-12-29"));
+    }
+    @Test public void repeatedEligibilityDoesNotOverrideLossLock()throws Exception{
+        c.real.ledger.edit().putLong(LiveRisk.key(date),-200001).commit();
+        var rows=report();assertTrue(rows.get("daily_review.txt").contains("real daily loss lock"));
+        assertTrue(c.real.locked());assertFalse(c.real.armed);assertFalse(c.real.exposed());
+    }
     @Test public void studiesAreInOneZipAndRefreshIsIdempotent()throws Exception{
         var row=helper.capture(c.db,AndroidChecks.BULL,when);
         var second=helper.capture(c.db,AndroidChecks.SELL,when+45000);
