@@ -97,13 +97,10 @@ final class GrowwOrders implements LiveFlow.Market {
         return BrokerReads.inspectStop(()->detail(reference,id),()->net(symbol),now());
     }
     static boolean terminal(String status){
-        return "EXECUTED".equals(status)||"COMPLETED".equals(status)||"REJECTED".equals(status)||
-            "FAILED".equals(status)||"CANCELLED".equals(status);
+        return OrderReview.terminal(status);
     }
     void inventory(String sym)throws Exception{
-        var orders=BrokerReads.submit(BrokerReads.ACCOUNT,()->regular(ReadOnly.Route.ORDERS,null).getJSONArray("order_list"));
-        var oco=BrokerReads.submit(BrokerReads.ACCOUNT,()->regular(ReadOnly.Route.ACTIVE_OCO,null).getJSONArray("orders"));
-        BrokerReads.inspect(BrokerReads.get(orders),BrokerReads.get(oco),sym);
+        OrderReview.read(this::regular,sym,api.logs).requireClear();
         if(sym!=null)need(net(sym)==0,"Existing MIS shares in Groww");
     }
     public LiveFlow.Inspection review(String reference,String id,String symbol)throws Exception{

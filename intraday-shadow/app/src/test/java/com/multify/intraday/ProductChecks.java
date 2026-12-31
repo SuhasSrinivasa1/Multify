@@ -17,7 +17,7 @@ public class ProductChecks {
     static final class Exchange implements LiveFlow.Market {
         long time=when(),mis,delivery;
         double price=100;int serial;
-        boolean dropGtt,partial,lossOnAdd,wrong;
+        boolean dropGtt,partial,lossOnAdd,wrong,awaiting;
         ShortRule change=new ShortRule(.1,false);
         JSONObject gtt;
         Map<String,JSONObject> book=new HashMap<>();
@@ -73,7 +73,7 @@ public class ProductChecks {
                 long filled=some?3:n;
                 if(cnc)delivery+=part.equals("E")?filled:-filled;
                 else mis+=part.equals("X")?filled:-filled;
-                row.put("order_status",some?"OPEN":"EXECUTED").put("filled_quantity",filled)
+                row.put("order_status",some?"OPEN":cnc&&awaiting?"DELIVERY_AWAITED":"EXECUTED").put("filled_quantity",filled)
                     .put("remaining_quantity",n-filled).put("average_fill_price",price);
                 if(lossOnAdd&&part.equals("A"))throw new IOException();
                 return row;
@@ -111,6 +111,11 @@ public class ProductChecks {
         signal(BULL);assertEquals(c.real.last,200,x.delivery);assertEquals(c.real.last,-200,x.mis);
         assertEquals(Arrays.asList("CNCE","gttCreate","MISE","MISS"),x.operations);
         assertTrue(holding().protectedNow());assertTrue(shortLeg().protectedNow());
+    }
+    @Test public void deliveryAwaitedIsFullFillBeforeGttAndFirstShort()throws Exception{
+        x.awaiting=true;paired();
+        assertEquals("DELIVERY_AWAITED",holding().data.getString("stateE"));
+        assertTrue(holding().protectedNow());
     }
     @Test public void initialThenAdditionalFillAndWeightedTrail()throws Exception{
         paired();x.price=101;signal(SELL);

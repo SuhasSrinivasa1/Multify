@@ -53,14 +53,7 @@ final class BrokerReads {
         return new Bundle(account,get(price));
     }
     static void inspect(JSONArray orders,JSONArray oco,String sym)throws Exception{
-        need(orders.length()<100&&oco.length()<50,"Incomplete broker order list");
-        for(int i=0;i<orders.length();i++){
-            var row=orders.getJSONObject(i);
-            if((sym==null||sym.equals(row.getString("trading_symbol")))&&!GrowwOrders.terminal(row.getString("order_status")))
-                throw new ReadOnly.Fault("An existing broker order needs review");
-        }
-        for(int i=0;i<oco.length();i++)if(sym==null||sym.equals(oco.getJSONObject(i).getString("trading_symbol")))
-            throw new ReadOnly.Fault("An existing OCO order needs review");
+        OrderReview.inspect(orders,oco,sym).requireClear();
     }
     static Bundle products(Reader reader,String sym,long now,long generation,ProductBook expected)throws Exception{
         var orders=submit(ACCOUNT,()->reader.read(ReadOnly.Route.ORDERS,null).getJSONArray("order_list"));

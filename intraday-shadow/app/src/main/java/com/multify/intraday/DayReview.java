@@ -22,6 +22,7 @@ final class DayReview {
     final JSONObject stats=new JSONObject(),comparisons=new JSONObject(),groups=new JSONObject();
     JSONObject evidence,sectors,cumulative;
     final List<Long> captureTimes=new ArrayList<>(),sendTimes=new ArrayList<>(),fillTimes=new ArrayList<>(),trailTimes=new ArrayList<>();
+    String lastBrokerCheck="",firstBlock="";
     int studied,quotesSeen,preQuotes,explained,missed,unresolved,matched,unverified,mismatches,settled,open,observedHealth,offlineHealth,missingMinutes,unknownGroups,approaches;
     int concurrent;long maxGap,priorHealth;double estimatedCharges,gross,adverseINR,peakSector;
     String biggest="",report,headline;boolean completeDay,partial;
@@ -84,6 +85,13 @@ final class DayReview {
             while(cur.moveToNext()){
                 long at=cur.getLong(1);if(at>now)continue;
                 String kind=cur.getString(2);
+                if(kind.equals("SYSTEM")){
+                    var info=new JSONObject(cur.getString(3));
+                    if("ORDER_CHECK".equals(info.optString("category"))){
+                        lastBrokerCheck=info.optString("message");firstBlock="";
+                    }else if(firstBlock.isEmpty()&&"ORDER_BLOCK".equals(info.optString("category")))firstBlock=info.optString("message");
+                    continue;
+                }
                 if(!kind.equals("QUOTE")&&!kind.equals("BROKER")&&!kind.equals("CONTEXT")&&!kind.equals("TIMING")&&!kind.equals("HEALTH"))continue;
                 JSONObject x=new JSONObject(cur.getString(3));String key=x.optString("event");
                 switch(kind){
@@ -472,7 +480,9 @@ final class DayReview {
             offlineHealth>0||maxGap>600000||unknownGroups>0||logs.dropped.get()>0;
         headline=!completeDay?"Interim review":mismatches+open>0?"Check Groww":partial?"Review with gaps":"Daily review";
         StringBuilder text=new StringBuilder(headline+" · "+day+" IST\n");
-        text.append(fmt("%d eligible alerts · %d closed live trades · %d pending or unresolved\n",studied,settled,open+unresolved));
+        text.append(fmt("%d eligible alerts · %d closed live trades · %d pending or unresolved in this app\n",studied,settled,open+unresolved));
+        if(!lastBrokerCheck.isEmpty())text.append("Last Groww order check · ").append(lastBrokerCheck).append("\n");
+        if(!firstBlock.isEmpty())text.append("First order to review at that check · ").append(firstBlock).append("\n");
         if(c.real.loss.locked(day))text.append("The ₹2,000 real daily loss lock triggered. Verify all app positions in Groww.\n");
         if(c.db.prefs.contains("paperLoss."+day))text.append("The simulation daily loss lock triggered.\n");
         if(mismatches+open>0)text.append("Check positions, pending orders and stops directly in Groww now.\n");
@@ -497,7 +507,7 @@ final class DayReview {
         text.append("\nPositions and market\n").append(fmt("Peak simultaneous live stocks %d\n",concurrent));
         if(peakSector>0)text.append(fmt("Peak shared sector %s at %.1f%% of gross entry value\n",biggest,peakSector));
         text.append(fmt("%d unmapped alerts · %d of %d with fresh depth · %d with incomplete bars\n",unknownGroups,quotesSeen,studied,missingMinutes));
-        text.append(fmt("%d orders matched · %d checks unavailable · %d mismatches or open orders\n",matched,unverified,mismatches));
+        text.append(fmt("%d app orders matched · %d checks unavailable · %d mismatches or open orders\n",matched,unverified,mismatches));
         if(unverified>0)text.append("Use the original Groww account on the registered network and save the ZIP again after close.\n");
         text.append("\nStrategy comparison\n").append(fmt("%d baseline replays with usable paths today. Values are hypothetical.\n",approaches));
         text.append(fmt("Across %d reviewed sessions · %d alerts · %d real trades closed\n",

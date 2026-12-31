@@ -52,10 +52,13 @@ final class FillReview {
         }
         double vwap=qty==0?0:amount/qty;
         String old=leg.optString("state"+part);
-        boolean equal=ordered==leg.optLong("qty"+part)&&state.equals(old)&&
+        boolean consistent=state.equals(old)||"CNC".equals(leg.optString("product"))&&
+            OrderReview.filledStatus(old)&&OrderReview.filledStatus(state)&&expected==ordered;
+        boolean equal=ordered==leg.optLong("qty"+part)&&consistent&&
             expected==leg.optLong("fill"+part)&&qty==expected&&Math.abs(vwap-average)<=.0051&&
             Math.abs(vwap-leg.optDouble("avg"+part,0))<=.0051;
-        if(("EXECUTED".equals(state)||"COMPLETED".equals(state))&&expected!=ordered)equal=false;
+        if(OrderReview.filledStatus(state)&&expected!=ordered)equal=false;
+        if("DELIVERY_AWAITED".equals(state)&&!OrderReview.confirmedDelivery(detail))equal=false;
         if(("REJECTED".equals(state)||"FAILED".equals(state))&&expected>0)equal=false;
         var evidence=new JSONObject().put("status",!GrowwOrders.terminal(state)?"OPEN":equal?"MATCH":"MISMATCH")
             .put("broker_status",state).put("order_qty",ordered).put("broker_filled",expected)

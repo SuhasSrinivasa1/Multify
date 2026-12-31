@@ -1,4 +1,4 @@
-# Multify 3.6 execution and recovery
+# Multify 3.6.1 execution and recovery
 
 ## Local review
 

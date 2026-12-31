@@ -21,6 +21,9 @@ record BrokerBook(int pending,int activeOco,int fills,int cancelled,int stopTrig
             if(qty<=0||filled>qty)throw new ReadOnly.Fault("Order quantity unresolved");
             if(filled>0)fills++;
             switch(row.getString("order_status")){
+                case "DELIVERY_AWAITED":
+                    if(!OrderReview.confirmedDelivery(row))throw new ReadOnly.Fault("Delivery fill unresolved");
+                    break;
                 case "COMPLETED":case "EXECUTED":
                     if(filled!=qty||integer(row,"remaining_quantity")!=0)
                         throw new ReadOnly.Fault("Filled quantity unresolved");break;

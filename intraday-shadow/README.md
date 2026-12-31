@@ -1,10 +1,10 @@
-# Multify Intraday 3.6.0
+# Multify Intraday 3.6.1
 
-Multify 3.6 supports NSE delivery and intraday orders. Real money and recurring authorization are off on installation. No account credentials or permission to trade transfer between installs.
+Multify 3.6.1 supports NSE delivery and intraday orders. Real money and recurring authorization are off on installation. No account credentials or permission to trade transfer between installs.
 
 ## Set up
 
-1. Install Multify-Intraday-3.6.0.apk. Android treats com.multify.intraday.pair36 as a separate app. The workflow uses a temporary personal signing key for this build. Future builds signed with different keys cannot replace it in place. Preserve any active order supervision before changing installations.
+1. Install Multify-Intraday-3.6.1.apk. Android treats com.multify.intraday.pair361 as a separate app. The workflow uses a temporary personal signing key for this build. Future builds signed with different keys cannot replace it in place. Preserve any active order supervision before changing installations.
 2. Use Connect Groww on the phone. Enter the TOTP token, Base32 secret and registered fixed IP, or use the daily token option. Saved values are masked. Reconnect on the same network as needed. The IP comparison uses api.ipify.org without sending the Groww login there.
 3. Enable notification access and trade warnings. Set the wallet budget per order. Both short switches default on. Check the maximum combined exposure before enabling orders.
 4. Keep real money off until a broker-approved test validates separate same-symbol CNC and MIS quantities, partial fills, overnight GTT eligibility and expiry, stop resizing, cancellation, recovery and DDPI. The on-device confirmation requires your independent verification. CI uses test brokers.
@@ -50,7 +50,7 @@ The review fetches a public industry list from NSE archives or Nifty Indices sep
 
 ## Daily Logs
 
-Multify 3.6 uses a separate installation and storage area. Sign in again and give Multify 3.6 notification access. Check open orders in the original app first. Once the original account is flat with no pending orders, keep earlier trading automation off. Never run two order senders together.
+Multify 3.6.1 uses a separate installation and storage area. Sign in again and give Multify 3.6.1 notification access. Check open orders in the original app first. Once the original account is flat with no pending orders, keep earlier trading automation off. Never run two order senders together.
 
 The **Logs** button is beside the budget icon. Alert capture starts when the notification listener is connected. You can log with both trading switches off. No data is shared automatically. Alerts are stored on this phone. To add price history, connect Groww on the verified network. With the app running, a background task tries to fetch completed minute data from 15:32 IST. Android can suspend the process. The next export can retrieve missing history.
 
@@ -75,3 +75,11 @@ After 15:00 IST the session allows only exits. At 15:10 the monitor requests MIS
 ## Build and checks
 
 The dedicated GitHub workflow uses Java 17, Gradle 8.9 and Android SDK 35. It runs checks/run.sh, Android JVM tests, a non-debuggable release build, APK signature verification, package checks and SHA-256 verification. Test doubles stay outside the release APK. No account credentials are embedded or supplied to CI.
+
+## Review before enabling real money
+
+With real trading off, sign in and open Groww → Check broker orders. This reads the day's cash order history and active OCO orders. It cannot authorize trading or change orders. A zero in the app trade review only covers this installation. The Groww check includes orders from other apps and the broker website.
+
+A fully filled CNC cash order marked DELIVERY_AWAITED can pass the order check if its symbol, side and quantities are consistent and no units remain. Active triggers, pending requests, unknown states and conflicting delivery fills continue to block activation. Review them in Groww. Never cancel a protective order just to clear a warning. A clear check does not guarantee activation or execution. Normal account, position and risk checks still apply.
+
+Paper trading (optional) uses virtual money for alerts. Leave it off for live use. No authorization carries over between installations. Keep previous versions paused and verify any open trades before changing apps.

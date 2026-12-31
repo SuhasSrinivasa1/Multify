@@ -228,11 +228,11 @@ final class LiveFlow {
         long rest=BrokerBook.integer(x,"remaining_quantity");
         double avg=filled==0?0:x.getDouble("average_fill_price"),price=x.getDouble("price"),trigger=x.optDouble("trigger_price",0);
         String status=x.getString("order_status");
-        boolean terminal=GrowwOrders.terminal(status);
         need(qty>0&&filled<=qty&&rest<=qty-filled&&qty<=data.getLong("quantity")+data.optLong("addQty")&&
              (leg.equals("S")||qty==data.getLong("qty"+leg))&&Double.isFinite(avg+price+trigger)&&
              (filled==0||avg>0)&&filled>=data.optLong("fill"+leg),"Invalid broker fill state");
-        if(status.equals("EXECUTED")||status.equals("COMPLETED"))need(filled==qty&&rest==0,"Incomplete broker fill");
+        if(OrderReview.filledStatus(status))need(filled==qty&&rest==0,"Incomplete broker fill");
+        if("DELIVERY_AWAITED".equals(status))need(delivery()&&OrderReview.confirmedDelivery(x),"Unexpected delivery status");
         if(status.equals("REJECTED")||status.equals("FAILED"))need(filled==0,"Conflicting broker status");
         if(leg.equals("A"))need(Math.abs(price-data.getDouble("addLimit"))<.00001,"Added entry price changed");
         if(leg.equals("E"))need(Math.abs(price-data.getDouble("limit"))<.00001,"Entry price changed outside app");

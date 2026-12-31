@@ -36,7 +36,9 @@ record ProductBook(long cnc,long mis,String gtt,String stop,String stopRef,doubl
         boolean found=false;
         for(int i=0;i<orders.length();i++){
             var row=orders.getJSONObject(i);
-            if(!symbol.equals(row.getString("trading_symbol"))||GrowwOrders.terminal(row.getString("order_status")))continue;
+            if(!symbol.equals(row.getString("trading_symbol"))||OrderReview.resolved(row))continue;
+            need(!stop.isEmpty()&&"TRIGGER_PENDING".equals(row.optString("order_status")),
+                "Review Groww orders · "+OrderReview.reason(row));
             need(!found&&!stop.isEmpty()&&stop.equals(row.getString("groww_order_id"))&&
                  stopRef.equals(row.getString("order_reference_id"))&&"NSE".equals(row.getString("exchange"))&&
                  "MIS".equals(row.getString("product"))&&"BUY".equals(row.getString("transaction_type"))&&

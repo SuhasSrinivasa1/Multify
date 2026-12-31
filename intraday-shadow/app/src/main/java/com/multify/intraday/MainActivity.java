@@ -71,7 +71,7 @@ public final class MainActivity extends AppCompatActivity {
         if(Build.VERSION.SDK_INT>=35)root.setOnApplyWindowInsetsListener((v,i)->{
             var b=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(b.left,b.top,b.right,b.bottom);return i;});
         LinearLayout top=layout(true),title=layout(false);top.setPadding(dp(18),dp(7),dp(9),dp(7));
-        add(title,text("Multify 3.6",23,fg,true));modeLine=text("REAL MONEY OFF",11,warn,true);add(title,modeLine);weight(top,title,1);
+        add(title,text("Multify 3.6.1",23,fg,true));modeLine=text("REAL MONEY OFF",11,warn,true);add(title,modeLine);weight(top,title,1);
         var logs=new MaterialButton(this,null,com.google.android.material.R.attr.materialButtonOutlinedStyle);
         logs.setText("Logs");logs.setTextColor(ink);logs.setTextSize(14);logs.setAllCaps(false);logs.setMinWidth(0);
         logs.setPadding(dp(8),0,dp(8),0);logs.setOnClickListener(v->logs());
@@ -289,7 +289,8 @@ public final class MainActivity extends AppCompatActivity {
         });
         if(!real.operating()){
             boolean simLock=collector.paperLocked(now);
-            MaterialSwitch follow=toggle(c,simLock?"Simulation locked today":"Simulate Multify alerts",active);
+            MaterialSwitch follow=toggle(c,simLock?"Simulation locked today":"Paper trading (optional)",active);
+            note(c,"Tests Multify alerts with virtual money. Sends no Groww orders.");
             follow.setEnabled(!simLock);
             follow.setOnCheckedChangeListener((v,on)->{
                 if(on&&!ready){draw();login();return;}
@@ -307,6 +308,7 @@ public final class MainActivity extends AppCompatActivity {
         if(real.armed&&!Rules.start(collector.now()))note(c,"Exits only · no new positions after 15:00 IST");
         if(!real.banner.isEmpty()&&!(real.armed&&!Rules.start(collector.now())&&real.banner.startsWith("Live on")))
             add(c,text(real.banner,14,real.armed?fg:warn,true));
+        if(ready&&!real.operating()&&real.banner.contains("Review Groww orders"))button(c,"Check broker orders",this::orderCheck);
         if(real.exposed()){
             if(!real.armed&&ready)button(c,"Recheck live positions",real::recover);
             button(c,"Exit all live trades",this::confirmExit);
@@ -487,6 +489,26 @@ public final class MainActivity extends AppCompatActivity {
             return false;
         }
     }
+    void orderCheck(){
+        if(!connected()||collector.busy||collector.real.operating()){
+            toast("Connect Groww and finish the current session first");return;
+        }
+        var box=layout(false);var state=text("Checking today’s Groww orders…",15,fg,false);add(box,state);
+        note(box,"Read only. This check cannot enable trading, place orders or cancel them.");
+        var panel=dialog("Broker orders",box,null,null);
+        collector.run(()->{
+            String message;
+            try{
+                var report=OrderReview.preview(api);
+                message=report.display();
+            }catch(Exception e){
+                message=e instanceof ReadOnly.Fault f?f.label:"Order check incomplete · verify in Groww";
+                collector.logs.status("ORDER_CHECK",message);
+            }
+            String result=message;
+            ui.post(()->{if(!isFinishing()&&!isDestroyed()&&panel.isShowing())state.setText(result);});
+        });
+    }
     AlertDialog login(){
         if(collector.real.armed||collector.real.starting){toast("Pause real entries before changing login");return null;}
         var c=layout(false);boolean saved=api.saved(),address=api.savedIp();
@@ -503,6 +525,7 @@ public final class MainActivity extends AppCompatActivity {
             note(c,api.ipStatus());
             if(!feedback.isEmpty())note(c,feedback);
             final AlertDialog[] panel={null};
+            if(connected()&&!collector.real.operating())button(c,"Check broker orders",()->{panel[0].dismiss();orderCheck();});
             if(api.valid())primary(c,"Check connection",()->{panel[0].dismiss();connect("","","",Mode.RECHECK);});
             else if(saved)primary(c,"Connect with saved login",()->{panel[0].dismiss();connect("","","",Mode.SAVED);});
             else primary(c,"Enter daily token",()->{panel[0].dismiss();entry(true);});

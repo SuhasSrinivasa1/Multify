@@ -201,7 +201,8 @@ public class AndroidChecks {
             assertFalse(label(panel,"REAL MONEY · LIVE"));
             var live=switchFor(panel,"Real money");
             assertNotNull(live);assertFalse(live.isChecked());
-            assertFalse(switchFor(panel,"Simulate Multify alerts").isChecked());
+            assertFalse(switchFor(panel,"Paper trading (optional)").isChecked());
+            assertTrue(label(panel,"Tests Multify alerts with virtual money. Sends no Groww orders."));
             live.performClick();
             assertFalse(Collector.get(ctx).real.armed);
             assertFalse(switchFor(panel,"Real money").isChecked());
