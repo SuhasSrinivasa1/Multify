@@ -14,6 +14,8 @@ final class DailyZip {
     private final MarketLogs logs;
     private final Collector c;
     final String day,status;
+    boolean reviewOnline;
+    String reviewStatus="Review unavailable";
     final List<JSONObject> alerts;
     final Map<String,Series> market=new LinkedHashMap<>();
     private final Map<String,String> modes=new HashMap<>();
@@ -28,8 +30,8 @@ final class DailyZip {
         this.logs=logs;this.day=day;this.alerts=alerts;this.status=status;c=logs.c;asof=c.now();
     }
     String summary(){
-        if(count==0)return "ZIP saved · no eligible calls · "+peersWithData+" basket stocks with data";
-        return "ZIP saved · "+alerts.size()+" alerts · "+complete+" of "+count+" calls have full-day minute data"+
+        if(count==0)return "ZIP saved · "+reviewStatus+" · no eligible calls · "+peersWithData+" basket stocks with data";
+        return "ZIP saved · "+reviewStatus+" · "+alerts.size()+" alerts · "+complete+" of "+count+" calls have full-day minute data"+
             (complete<count?". Reconnect after close and save again for missing prices.":"");
     }
     void start(String name)throws Exception{
@@ -228,9 +230,16 @@ final class DailyZip {
         try(ZipOutputStream z=new ZipOutputStream(new BufferedOutputStream(target))){
             zip=z;zip.setLevel(3);
             audit();signals();positions();bars();observations();
+            DayReview review=null;
+            try{
+                review=new DayReview(logs,day,alerts);
+                review.run(reviewOnline);reviewStatus=review.headline;
+            }catch(Exception failed){review=null;}
+            if(review!=null)review.write(this);
+            else{start("daily_review.txt");line("Study incomplete. Retry after close. Original logs included.");end();}
             start("manifest.json");
-            line(new JSONObject().put("format","multify-log-3.4.0").put("date_ist",day).put("timezone","Asia/Kolkata")
-                .put("export_started",ist(asof)).put("history_check",status).put("alert_count",alerts.size())
+            line(new JSONObject().put("format","multify-log-3.5.0").put("date_ist",day).put("timezone","Asia/Kolkata")
+                .put("review_status",reviewStatus).put("export_started",ist(asof)).put("history_check",status).put("alert_count",alerts.size())
                 .put("studied_alerts",count).put("alerts_with_prior_close",usable).put("alerts_with_full_session",complete)
                 .put("sample_rows",points.size()).put("features",new JSONArray(Arrays.asList(NAMES)))
                 .put("basket",new JSONArray(Arrays.asList(PEERS))).put("measured_horizons",available)
@@ -246,9 +255,36 @@ final class DailyZip {
         }
     }
     static final String GUIDE="""
-        Multify 3.4 daily research log
+        Multify 3.5 daily research log
         Times are IST or Unix milliseconds. Use date_ist and sample_key to join and deduplicate repeated exports.
         These files contain prices, quantities and trade results. Share only where appropriate.
+
+        Start with daily_review.txt and study_summary.json. The latter includes anonymous totals through this date.
+        execution_quality.csv uses the first fresh ask for BUY and bid for SELL within 2 seconds of receipt.
+        Compare against the worse edge of an entry range. Positive slippage is adverse. A late quote cannot measure entry cost.
+        A limit is an instruction price. Phone confirmation and Groww trade timestamps are different observations.
+        protection_latency.csv reports first stop and trail timing when confirmed on the phone.
+        alert_audit.csv separates rule skips, uncertain outcomes, technical issues and disabled or simulated sessions.
+        A silent or disconnected phone cannot identify alerts never delivered. Check the original notification history.
+        sector_exposure.csv reconstructs gross concurrent entry value from available checkpoints and distinguishes paper trades.
+        Groups are dated Nifty industry labels where available. Indicative fallbacks are labelled. UNKNOWN means incomplete coverage.
+        book_pressure.csv uses the first available post-alert depth and later midpoint changes. Pressure uses +/-0.15 L1 imbalance.
+        market_regimes.csv uses earlier complete bars. UP requires Nifty +0.10% over 5 minutes and 60% positive sample breadth.
+        DOWN uses -0.10% and 40%. The rest are MIXED or INSUFFICIENT. These labels are descriptive only.
+        strategy_replay.csv treats each opportunity independently. CURRENT is a model of immediate entry and the 2%, 0.50%, 0.10% ladder.
+        WAIT needs a usable quote within two seconds of the target. Longer waits are research only, outside the live alert deadline.
+        Momentum uses the same direction for the Nifty five-minute change and the stock excess return. Book pressure uses L1.
+        ATR_STOP uses 1.5 times prior 14-minute ATR as a percentage, bounded from 0.5% to 2%. Trail variants change activation only.
+        EXIT_ONLY skips the incremental post-SELL short. Without live flat evidence paper comparisons assume an immediate exit.
+        Entries require an executable side, sufficient displayed size and the alert price range guard. Shorts require a verified day move.
+        Models use observed quotes and completed minute bars. Missing data, ambiguous paths and filters have distinct labels.
+        No actual fills, exchange queue, slippage on stop limits, available margin or portfolio daily lock are simulated.
+        paired_comparisons.csv excludes missing or ambiguous paths. A filtered trade contributes zero on a matched baseline.
+        condition_summary.csv shows subsequent five-minute directional movement before fees. Use separate days for validation.
+        broker_reconciliation.csv reads order details and fills for app orders. NET is the selected symbol's current NSE MIS check.
+        daily_costs.csv shows estimated charges separately from an optional user-entered contract note total for app trades only.
+        A matching order never verifies taxes or fees. Inspect open or unmatched records in Groww.
+        Refresh replaces a local day. Historical exports use only earlier sessions and the selected date.
 
         signals.csv includes all captured Multify notifications, including skipped, stale, repeated and recovered alerts.
         RELEASE is a bullish release. SHORT_OBSERVATION is a direct bearish release. BOOK_PROFIT is an exit signal.

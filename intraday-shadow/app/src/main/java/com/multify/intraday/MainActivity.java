@@ -70,7 +70,7 @@ public final class MainActivity extends AppCompatActivity {
         if(Build.VERSION.SDK_INT>=35)root.setOnApplyWindowInsetsListener((v,i)->{
             var b=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(b.left,b.top,b.right,b.bottom);return i;});
         LinearLayout top=layout(true),title=layout(false);top.setPadding(dp(18),dp(7),dp(9),dp(7));
-        add(title,text("Multify 3.4",23,fg,true));modeLine=text("REAL MONEY OFF",11,warn,true);add(title,modeLine);weight(top,title,1);
+        add(title,text("Multify 3.5",23,fg,true));modeLine=text("REAL MONEY OFF",11,warn,true);add(title,modeLine);weight(top,title,1);
         var logs=new MaterialButton(this,null,com.google.android.material.R.attr.materialButtonOutlinedStyle);
         logs.setText("Logs");logs.setTextColor(ink);logs.setTextSize(14);logs.setAllCaps(false);logs.setMinWidth(0);
         logs.setPadding(dp(8),0,dp(8),0);logs.setOnClickListener(v->logs());
@@ -136,7 +136,8 @@ public final class MainActivity extends AppCompatActivity {
                 .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli());
             picker.show();
         });
-        note(box,"For full-day prices, connect Groww after 3:32 pm IST. You can save available logs offline.");
+        note(box,"The study starts after 3:32 pm IST. Open it again to refresh missing data. Trading takes priority.");
+        button(box,"Daily review",()->showReview(day[0].toString()));
         note(box,"The ZIP includes quantities and trade results. Login details, broker IDs and your IP are excluded. Nothing is uploaded automatically.");
         if(!data.progress.isEmpty())add(box,text(data.progress,14,ink,true));
         return dialog("Logs",box,data.exporting.get()?null:"Save ZIP",()->{
@@ -144,6 +145,43 @@ public final class MainActivity extends AppCompatActivity {
             Intent save=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                     .setType("application/zip").putExtra(Intent.EXTRA_TITLE,"Multify-Logs-"+exportDay+".zip");
             startActivityForResult(save,LOG_EXPORT);
+        });
+    }
+    void showReview(String day){
+        var box=layout(false);var data=collector.logs;
+        var state=text("Reading the local review…",15,fg,false);add(box,state);
+        var body=text("",14,fg,false);body.setTextIsSelectable(true);add(box,body);
+        final Runnable refresh=()->{
+            state.setText("Checking available records…");
+            data.study(day,(ok,summary)->runOnUiThread(()->{
+                if(isDestroyed()||isFinishing())return;
+                state.setText(ok?"Study only · live rules unchanged":summary);
+                if(ok)body.setText(summary);
+            }));
+        };
+        if(collector.now()>=MarketStudy.stamp(day,MarketStudy.LENGTH+2)){
+            button(box,"Contract note charges",()->{
+                var fees=layout(false);
+                note(fees,"Optional. Enter total charges for this app’s completed live trades on "+day+" only. Leave blank to use estimates.");
+                long current=data.store.charges(day);
+                var input=field(fees,"Charges in ₹",current<0?"":fmt("%.2f",current/100.),true);
+                dialog("Daily charges",fees,"Save",()->{
+                    try{data.store.setCharges(day,value(input));refresh.run();}
+                    catch(Exception ignored){throw new IllegalArgumentException();}
+                });
+            });
+        }
+        button(box,"Refresh review",refresh);
+        dialog("Daily review · "+day,box,null,null);
+        files.execute(()->{
+            String saved="";
+            try{saved=data.store.report(day);}catch(Exception ignored){}
+            String local=saved;
+            runOnUiThread(()->{
+                if(isDestroyed()||isFinishing())return;
+                if(local.isEmpty())refresh.run();
+                else{state.setText("Saved on this phone · use Refresh for newer records");body.setText(local);}
+            });
         });
     }
     @Override protected void onActivityResult(int code,int result,Intent response){

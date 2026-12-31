@@ -32,7 +32,22 @@ class StudySource {
     }
     boolean ready(){return !c.busy&&c.api.sameNetwork()&&!c.api.accountKey.isEmpty()&&c.now()>=c.api.until;}
     JSONObject fetch(String symbol,String day,int to)throws Exception{
-        boolean bars=day!=null;
+        return get(query(symbol,day,to),day!=null,"");
+    }
+    JSONObject evidence(String owner,String path,String id,int page)throws Exception{
+        if(owner.isEmpty()||!owner.equals(c.api.accountKey)||LiveFlow.inSession(c.now())||c.real.operating()||
+            c.signingOut||!ready()||!c.api.valid())throw new Unavailable("PAUSED");
+        if(!id.matches("[A-Za-z0-9_-]{1,80}")||page<0||page>=20)throw new Unavailable("BAD_KEY");
+        String url=switch(path){
+            case "details" -> "order/detail/"+id+"?segment=CASH";
+            case "status" -> "order/status/reference/"+id+"?segment=CASH";
+            case "fills" -> "order/trades/"+id+"?segment=CASH&page="+page+"&page_size=50";
+            case "positions" -> "positions/user?segment=CASH";
+            default -> throw new Unavailable("ROUTE");
+        };
+        return get("https://api.groww.in/v1/"+url,true,owner);
+    }
+    private JSONObject get(String uri,boolean bars,String owner)throws Exception{
         if(!ready())throw new Unavailable("OFFLINE");
         if(bars&&c.real.operating())throw new Unavailable("LIVE_PRIORITY");
         long t=SystemClock.elapsedRealtime();
@@ -49,7 +64,8 @@ class StudySource {
             verified=net;verifiedEpoch=epoch;verifiedAt=t;
         }
         if(!ready()||epoch!=api.epoch||!net.equals(api.network())||bars&&c.real.operating())throw new Unavailable("PAUSED");
-        HttpsURLConnection h=(HttpsURLConnection)net.openConnection(new URL(query(symbol,day,to)));
+        if(!owner.isEmpty()&&(!owner.equals(api.accountKey)||c.signingOut||LiveFlow.inSession(c.now())))throw new Unavailable("PAUSED");
+        HttpsURLConnection h=(HttpsURLConnection)net.openConnection(new URL(uri));
         try{
             h.setInstanceFollowRedirects(false);h.setUseCaches(false);h.setRequestMethod("GET");
             h.setConnectTimeout(1800);h.setReadTimeout(bars?3500:1800);
@@ -64,6 +80,7 @@ class StudySource {
             }
             JSONObject obj=new JSONObject(ReadOnly.read(h.getInputStream(),524288));
             if(epoch!=api.epoch||!net.equals(api.network())||!"SUCCESS".equalsIgnoreCase(obj.optString("status")))throw new Unavailable("RESPONSE");
+            if(!owner.isEmpty()&&(!owner.equals(api.accountKey)||c.signingOut||c.real.operating()))throw new Unavailable("PAUSED");
             return obj.getJSONObject("payload");
         }finally{h.disconnect();}
     }

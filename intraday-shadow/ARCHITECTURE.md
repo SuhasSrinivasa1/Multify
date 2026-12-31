@@ -1,4 +1,12 @@
-# Multify 3.4 execution and recovery
+# Multify 3.5 execution and recovery
+
+## Local review
+
+ReviewWorker uses unique WorkManager jobs for the session date, after 15:32 and 17:00 IST. While running, the app also schedules recovery in MarketLogs. The same low-priority serial executor processes after-close queries, manual reviews and exports. ReviewStore keeps replaceable date-keyed summaries, anonymized broker comparisons and industry mappings in a separate SQLite database. A refresh excludes that date and future days before aggregating. The live order engine never reads these tables.
+
+DayReview joins captured event IDs to broker intents, stamped observations and terminal records. FillReview uses the original pinned account on the same IST date to compare order details, paginated fills, weighted prices, quantities and net positions after close. Broker keys stay local and out of the report. StudySource uses GET requests only. A separate public industry list fetch does not use broker credentials. All performance summaries are descriptive.
+
+ReviewReplay compares independent long, direct bearish and post-exit opportunities. It uses prior complete bars for signal context, first available fresh depth for entries and sampled quotes or complete minutes for later outcomes. Sparse or ambiguous exits cannot enter paired totals. Missing correlations never imply a zero fill price. No model can send an order.
 
 ## Entry authorization
 

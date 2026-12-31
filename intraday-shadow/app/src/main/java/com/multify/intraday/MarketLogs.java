@@ -15,6 +15,8 @@ final class MarketLogs {
         Thread t=new Thread(r,"multify-logs");t.setDaemon(true);t.setPriority(Thread.MIN_PRIORITY);return t;
     }
     final Collector c;final LogBook book;
+    final ReviewStore store;private final Context app;
+    private String scheduled="";
     StudySource source;
     final AtomicLong dropped=new AtomicLong();
     final AtomicBoolean exporting=new AtomicBoolean();
@@ -40,7 +42,7 @@ final class MarketLogs {
         }catch(Exception ignored){dropped.incrementAndGet();}
     }
     MarketLogs(Context ctx,Collector c){
-        this.c=c;book=new LogBook(ctx);source=new StudySource(c);
+        this.c=c;app=ctx.getApplicationContext();store=new ReviewStore(ctx);book=new LogBook(ctx);source=new StudySource(c);
         db.allowCoreThreadTimeOut(true);io.setRemoveOnCancelPolicy(true);
     }
     interface Work{void run()throws Exception;}
@@ -49,7 +51,7 @@ final class MarketLogs {
         catch(Exception ex){dropped.incrementAndGet();}
     }
     void flush()throws Exception{db.submit(()->{}).get(10,TimeUnit.SECONDS);}
-    void close(){io.shutdownNow();db.shutdownNow();book.close();}
+    void close(){io.shutdownNow();db.shutdownNow();book.close();store.close();}
     void status(String type,String message){
         long now=c.now();
         submit(()->book.insert(now,"SYSTEM",new JSONObject().put("category",type).put("message",message)));
@@ -94,6 +96,18 @@ final class MarketLogs {
         submit(()->book.insert(at,"CONTEXT",new JSONObject().put("event",id).put("mode",mode).put("fresh",fresh)));
         if(!fresh||!LogBook.candidate(a)||!LiveFlow.inSession(at))return;
         try{
+            for(int seconds:new int[]{5,15,30}){
+                long due=at+seconds*1000L;
+                io.schedule(()->{
+                    // Live monitoring already receives a stream. Do not compete for broker capacity.
+                    if(c.real.operating()||c.signingOut||!source.ready()||c.now()-due>1500||
+                        latest.getOrDefault(s,0L)>=due||!LiveFlow.inSession(c.now()))return;
+                    try{
+                        JSONObject q=source.fetch(s,null,0);long received=c.now();
+                        submit(()->book.insert(received,"QUOTE",LogBook.snapshot(s,q,"DELAY_"+seconds,id)));
+                    }catch(Exception ignored){/* Missing observations are counted explicitly. */}
+                },Math.max(1,due-c.now()),TimeUnit.MILLISECONDS);
+            }
             // Let the trading quote arrive first. This independent read cannot hold the trade worker.
             io.schedule(()->{
                 try{
@@ -125,21 +139,52 @@ final class MarketLogs {
             if(pulse==null)pulse=io.scheduleWithFixedDelay(this::heartbeat,3,300,TimeUnit.SECONDS);
             long now=c.now();String day=Rules.day(now);
             if(!Rules.start(stamp(day,0)))return;
+            if(!day.equals(scheduled)){
+                scheduled=day;
+                io.execute(()->{
+                    try{ReviewWorker.schedule(app,day,now);}
+                    catch(Exception unavailable){status("STUDY","Background job unavailable. Reopen Logs after close.");}
+                });
+            }
             long closeAt=stamp(day,LENGTH+2);
             if(now<closeAt){
                 if(daily==null||daily.isDone())daily=io.schedule(this::resume,closeAt-now+1000,TimeUnit.MILLISECONDS);
                 return;
             }
             if(!lastDaily.equals(day)){lastDaily=day;automaticRuns=0;}
-            if(automaticRuns>=2||!source.ready()||c.real.operating()||now<nextWake)return;
+            if(automaticRuns>=2||automaticRuns>0&&!source.ready()||c.real.operating()||now<nextWake)return;
             automaticRuns++;nextWake=now+300000;
-            io.execute(()->{
-                try{
-                    var alerts=LogBook.signals(c.db,day);
-                    enrich(day,alerts,false);
-                }catch(Exception ex){status("HISTORY","After-close read incomplete");}
-            });
+            afterClose(day);
         }catch(Exception ignored){dropped.incrementAndGet();}
+    }
+    Future<Boolean> afterClose(String day){
+        return io.submit(()->{
+            if(c.real.operating()||LiveFlow.inSession(c.now())||exporting.get()||c.now()<stamp(day,LENGTH+2))return true;
+            try{
+                if(!c.db.init())return true;
+                var all=LogBook.signals(c.db,day);
+                String status;
+                try{status=enrich(day,all,false);}catch(Exception e){status=why(e);}
+                flush();if(c.real.operating()||exporting.get())return true;
+                var report=new DayReview(this,day,all);
+                report.run(true);
+                status("STUDY",report.headline+" · "+day);c.db.revision++;
+                return report.unverified>0||report.missingMinutes>0&&!"CHECKED".equals(status);
+            }catch(Exception ex){status("STUDY","Review incomplete · retry in Logs");return true;}
+        });
+    }
+    void study(String day,Done done){
+        if(!exporting.compareAndSet(false,true)){done.finish(false,"A review or export is in progress");return;}
+        io.execute(()->{
+            boolean ok=false;String message;
+            try{
+                var all=LogBook.signals(c.db,day);
+                boolean online=!c.real.operating()&&!LiveFlow.inSession(c.now())&&c.now()>=stamp(day,LENGTH+2);
+                if(online)try{enrich(day,all,true);}catch(Exception ignored){}
+                flush();var report=new DayReview(this,day,all);report.run(online);message=report.report;ok=true;
+            }catch(Exception ex){message="Review unavailable. Original trading records remain on the device.";}
+            exporting.set(false);progress="";done.finish(ok,message);
+        });
     }
     String enrich(String day,List<JSONObject> alerts,boolean interactive)throws Exception{
         long now=c.now(),began=SystemClock.elapsedRealtime();
@@ -190,6 +235,7 @@ final class MarketLogs {
                 try{status=enrich(day,alerts,true);}catch(Exception ex){status=why(ex);}
                 progress="Writing the daily ZIP…";flush();
                 var report=new DailyZip(this,day,alerts,status);
+                report.reviewOnline=!c.real.operating()&&!LiveFlow.inSession(c.now());
                 try(var out=target.open()){
                     if(out==null)throw new IOException();
                     report.write(out);

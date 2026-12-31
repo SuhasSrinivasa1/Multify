@@ -23,7 +23,8 @@ public class LogChecks {
     final long now=stamp(date,LENGTH+6);
     @Before public void setup()throws Exception{
         helper=new AndroidChecks();helper.init();
-        helper.ctx.deleteDatabase("market_log31.db");
+        helper.ctx.deleteDatabase("market_log31.db");helper.ctx.deleteDatabase("review35.db");
+        helper.ctx.getSharedPreferences("research_fees35",0).edit().clear().commit();
         helper.ctx.getSharedPreferences("live_mis_3",0).edit().clear().commit();
         c=new Collector(helper.ctx,new ReadOnly(helper.ctx),()->now);c.db.init();
     }
@@ -170,4 +171,105 @@ public class LogChecks {
             assertFalse(Collector.get(a).real.armed);
         }
     }
+
+    @Test public void studiesAreInOneZipAndRefreshIsIdempotent()throws Exception{
+        var row=helper.capture(c.db,AndroidChecks.BULL,when);
+        var second=helper.capture(c.db,AndroidChecks.SELL,when+45000);
+        c.logs.alert(row,true,"LIVE");c.logs.alert(second,true,"LIVE");
+        long signal=when;
+        for(int i=0;i<80;i++){
+            long time=signal+i*1000;
+            var raw=AndroidChecks.quote(time,100,100.05).put("bid_quantity",900).put("offer_quantity",500);
+            c.logs.book.insert(time,"QUOTE",LogBook.snapshot("ABC",raw,"STREAM",""));
+        }
+        var zip=report();assertTrue(zip.keySet().toString(),zip.containsKey("study_summary.json"));
+        for(String file:new String[]{"execution_quality","alert_audit","sector_exposure","book_pressure","market_regimes",
+            "strategy_replay","broker_reconciliation","daily_costs","paired_comparisons","condition_summary","protection_latency"})
+            assertTrue(file,zip.containsKey(file+".csv"));
+        assertTrue(zip.get("daily_review.txt").contains("eligible alerts"));
+        assertTrue(zip.get("alert_audit.csv").contains("NO_DECISION"));
+        assertTrue(zip.get("book_pressure.csv").contains("BID_HEAVY"));
+        assertTrue(zip.get("market_regimes.csv").contains("INSUFFICIENT"));
+        assertTrue(zip.get("strategy_replay.csv").contains("WAIT_30S"));
+        assertTrue(zip.get("strategy_replay.csv").contains("EXIT_ONLY"));
+        assertTrue(zip.get("paired_comparisons.csv").contains("THROUGH_SELECTED_DAY"));
+        var summary=new JSONObject(report().get("study_summary.json"));
+        assertEquals(1,summary.getJSONObject("cumulative_including_today").getInt("days"));
+        assertEquals(2,summary.getJSONObject("today").getInt("studied"));
+        assertFalse(c.real.armed);assertTrue(c.real.ledger.getAll().isEmpty());
+    }
+    @Test public void reportCapturesRealDirectionAndNoBrokerSecrets()throws Exception{
+        var a=helper.capture(c.db,AndroidChecks.BULL,when);
+        String id=a.getString("id");
+        var leg=new JSONObject().put("event",id).put("owner","PRIVATE_FIXTURE").put("ref","PRIVATE_FIXTURE")
+            .put("idE","PRIVATE_FIXTURE").put("quantity",10).put("qtyE",10).put("fillE",10).put("average",100.10)
+            .put("avgE",100.10).put("filled",10).put("limit",100.15).put("sentE",when+40).put("stateE","EXECUTED")
+            .put("flat",true).put("flatAt",when+60000).put("fillAt",when+100).put("fillX",10).put("avgX",101)
+            .put("updated",when+60000).put("symbol","ABC").put("day",date).put("short",false).put("cap",10000);
+        c.real.ledger.edit().putString("leg.secret",leg.toString()).commit();
+        c.logs.timing(new LiveFlow.Timing("ABC",id,"BUY",when,"ALERT",0,0),"BODY_WRITTEN",when+60,0);
+        c.logs.quote("ABC",AndroidChecks.quote(when,99.95,100).put("ltp","PRIVATE_FIXTURE"),when+10,"REST");
+        c.logs.store.setCharges(date,"3.45");
+        var zip=report();assertFalse(zip.toString().contains("PRIVATE_FIXTURE"));
+        assertTrue(zip.get("execution_quality.csv").contains("100.1"));
+        assertTrue(zip.get("broker_reconciliation.csv").contains("UNVERIFIED"));
+        assertTrue(zip.get("daily_costs.csv").contains("3.45"));
+        assertTrue(zip.get("sector_exposure.csv").contains("UNKNOWN"));
+        assertTrue(zip.get("alert_audit.csv").contains("FILLED"));
+        assertEquals(9,new JSONObject(zip.get("study_summary.json")).getJSONObject("today").getDouble("gross"),.00001);
+        assertFalse(c.real.armed);
+    }
+    private JSONObject fillRow()throws Exception{
+        return new JSONObject().put("groww_order_id","order100").put("order_reference_id","refE")
+            .put("trading_symbol","ABC").put("exchange","NSE").put("segment","CASH").put("product","MIS")
+            .put("transaction_type","BUY").put("order_type","LIMIT").put("order_status","EXECUTED")
+            .put("average_fill_price",100.5).put("filled_quantity",10).put("quantity",10);
+    }
+    @Test public void replayCrossChecksFillsAndRejectsMismatchedIdentities()throws Exception{
+        var leg=new JSONObject().put("symbol","ABC").put("owner","account").put("ref","ref").put("day",date).put("idE","order100")
+            .put("qtyE",10).put("fillE",10).put("avgE",100.5).put("stateE","EXECUTED");
+        var fills=new JSONArray();
+        for(int i=0;i<2;i++)fills.put(fillRow().put("price",100+i).put("quantity",5).put("groww_trade_id","trade"+i)
+            .put("trade_status","COMPLETED").put("trade_date_time",DailyZip.ist(when+i*500)));
+        FillReview.Read mock=(owner,kind,id,page)->kind.equals("details")?fillRow():new JSONObject().put("trade_list",fills);
+        var proof=FillReview.check(leg,"E",mock);
+        assertEquals("MATCH",proof.getString("status"));assertEquals(2,proof.getInt("fills"));
+        assertEquals(100.5,proof.getDouble("trade_avg"),.00001);assertFalse(proof.toString().contains("order100"));
+        leg.put("avgE",101);
+        assertEquals("MISMATCH",FillReview.check(leg,"E",mock).getString("status"));
+        fills.getJSONObject(1).put("groww_trade_id","trade0");
+        try{FillReview.check(leg,"E",mock);fail();}catch(StudySource.Unavailable expected){}
+        fills.getJSONObject(1).put("groww_trade_id","trade1").put("trading_symbol","OTHER");
+        try{FillReview.check(leg,"E",mock);fail();}catch(StudySource.Unavailable expected){}
+    }
+    @Test public void industryMappingRejectsBadSchemaAndKeepsUnknownExplicit()throws Exception{
+        var table=SectorBook.parse("Company Name,Industry,Symbol,Series,ISIN Code\n\"A, B\",Financial Services,TEST,EQ,ID1\n");
+        assertEquals("Financial Services",table.getString("TEST"));
+        assertEquals("UNKNOWN",SectorBook.name(new JSONObject(),"ZZZ").name());
+        assertEquals("Financial Services",SectorBook.name(new JSONObject(),"SBIN").name());
+        try{SectorBook.parse("Symbol,Name\nABC,ABC");fail();}catch(IOException expected){}
+    }
+    @Test public void offlineWorkerSavesReviewWithoutTradingPermission()throws Exception{
+        helper.capture(c.db,AndroidChecks.BULL,when);
+        assertTrue(c.logs.afterClose(date).get(10,TimeUnit.SECONDS));
+        assertTrue(c.logs.store.report(date).contains("Review with gaps"));
+        assertFalse(c.real.armed);assertTrue(c.real.ledger.getAll().isEmpty());
+        assertTrue(ReviewWorker.request(date,now,when).getTags().contains(ReviewWorker.TAG));
+        try{c.logs.store.setCharges(date,"-1.0");fail();}catch(IllegalArgumentException expected){}
+        try{c.logs.store.setCharges(date,"1.003");fail();}catch(IllegalArgumentException expected){}
+        c.logs.store.setCharges(date,"100.03");assertEquals(10003,c.logs.store.charges(date));
+        c.logs.store.setCharges(date,"");assertEquals(-1,c.logs.store.charges(date));
+    }
+    @Test public void timingAndRejectionCategoriesStaySeparate()throws Exception{
+        assertEquals("RULE_SKIP",DayReview.classify("Observed","LIVE",DayRisk.SKIP,null,null));
+        assertEquals("REJECTED",DayReview.classify("Observed","LIVE","",new JSONObject().put("stateE","REJECTED"),null));
+        assertEquals("PARTIAL_FILL",DayReview.classify("Observed","LIVE","",new JSONObject().put("quantity",5).put("filled",3),null));
+        assertEquals("NOT_ARMED",DayReview.classify("Observed","OFF","",null,null));
+        assertEquals("SIMULATION",DayReview.classify("Observed","SIMULATION","",null,null));
+        assertEquals("EXCLUDED",DayReview.classify("Stale signal","LIVE","",null,null));
+        assertEquals(10,DayReview.adverse(99.9,100,true),.0001);
+        assertEquals(10,DayReview.adverse(100.1,100,false),.0001);
+        assertEquals("TECHNICAL_REVIEW",DayReview.classify("Observed","LIVE","Order status uncertain",null,null));
+    }
+
 }
