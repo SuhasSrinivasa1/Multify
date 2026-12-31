@@ -39,10 +39,10 @@ public class AccountChecks {
             return switch(r){
                 case PROFILE->new JSONObject().put("nse_enabled",true).put("active_segments",new JSONArray().put("CASH"));
                 case POSITIONS->new JSONObject().put("positions",open?new JSONArray().put(
-                    new JSONObject().put("product","MIS").put("trading_symbol","ABC").put("quantity",9)):new JSONArray());
+                    new JSONObject().put("product","MIS").put("trading_symbol","ABC").put("exchange","NSE").put("quantity",9)):new JSONArray());
                 case MARGIN->new JSONObject().put("clear_cash",5000).put("equity_margin_details",new JSONObject().put("mis_balance_available",12000));
-                case ORDERS->new JSONObject().put("order_list",working?new JSONArray().put(row("a","NEW",0)):new JSONArray());
-                case ACTIVE_OCO->new JSONObject().put("orders",oco?new JSONArray().put(new JSONObject()):new JSONArray());
+                case ORDERS->new JSONObject().put("order_list",working?new JSONArray().put(row("a","NEW",0).put("trading_symbol","ABC")):new JSONArray());
+                case ACTIVE_OCO->new JSONObject().put("orders",oco?new JSONArray().put(new JSONObject().put("trading_symbol","ABC")):new JSONArray());
                 case QUOTE->AndroidChecks.quote(now,100,100.05).put("lower_circuit_limit",90).put("upper_circuit_limit",110);
                 case COST->{proposed=body;if(slow)now+=3500;yield new JSONObject().put("total_requirement",900);}
                 default->throw new AssertionError("Unexpected read");
@@ -90,11 +90,18 @@ public class AccountChecks {
         assertFalse(read.calls.contains(ReadOnly.Route.QUOTE));
         assertEquals("",read.proposed);
     }
-    @Test public void existingAccountStateHoldsChecks()throws Exception{
-        read.working=true;c.desk.check(true);waitForWorker();assertFalse(c.desk.enabled());
-        read.working=false;read.open=true;c.desk.check(true);waitForWorker();assertFalse(c.desk.enabled());
-        read.open=false;read.oco=true;c.desk.check(true);waitForWorker();assertFalse(c.desk.enabled());
-        assertEquals("",read.proposed);
+    @Test public void workingOrderOnlyBlocksItsStockAtAlertTime()throws Exception{
+        read.working=true;start();assertFalse(read.calls.contains(ReadOnly.Route.ORDERS));
+        incoming(AndroidChecks.BULL,true);
+        assertEquals("",read.proposed);assertTrue(c.desk.enabled());assertTrue(c.desk.result.contains("NEW"));
+    }
+    @Test public void openIntradayOnlyBlocksItsStockAtAlertTime()throws Exception{
+        read.open=true;start();incoming(AndroidChecks.BULL,true);
+        assertTrue(c.desk.result.contains("Existing MIS"));assertEquals("",read.proposed);assertTrue(c.desk.enabled());
+    }
+    @Test public void activeOcoOnlyBlocksItsStockAtAlertTime()throws Exception{
+        read.oco=true;start();incoming(AndroidChecks.BULL,true);
+        assertTrue(c.desk.result.contains("active OCO"));assertEquals("",read.proposed);assertTrue(c.desk.enabled());
     }
     @Test public void connectionAndExpiryHoldChecks()throws Exception{
         start();read.network=false;assertFalse(c.desk.enabled());

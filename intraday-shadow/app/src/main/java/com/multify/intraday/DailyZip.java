@@ -238,7 +238,7 @@ final class DailyZip {
             if(review!=null)review.write(this);
             else{start("daily_review.txt");line("Study incomplete. Retry after close. Original logs included.");end();}
             start("manifest.json");
-            line(new JSONObject().put("format","multify-log-3.6.1").put("date_ist",day).put("timezone","Asia/Kolkata")
+            line(new JSONObject().put("format","multify-log-3.6.2").put("date_ist",day).put("timezone","Asia/Kolkata")
                 .put("review_status",reviewStatus).put("export_started",ist(asof)).put("history_check",status).put("alert_count",alerts.size())
                 .put("studied_alerts",count).put("alerts_with_prior_close",usable).put("alerts_with_full_session",complete)
                 .put("sample_rows",points.size()).put("features",new JSONArray(Arrays.asList(NAMES)))
@@ -257,7 +257,7 @@ final class DailyZip {
         }
     }
     static final String GUIDE="""
-        Multify 3.6.1 daily research log
+        Multify 3.6.2 daily research log
         Times are IST or Unix milliseconds. Use date_ist and sample_key to join and deduplicate repeated exports.
         These files contain prices, quantities and trade results. Share only where appropriate.
 
@@ -299,7 +299,8 @@ final class DailyZip {
         CONFIRMED marks an observed fill, a verified stop or a verified flat position. An entry fill can be partial.
         For TRAIL, step_bps 50 means +0.50%. Look at STREAM and fallback REST separately.
         A coalesced jump uses the newest step time. firstTrailAt on the broker record preserves the first crossing.
-        ORDER_CHECK reports cash order totals and verified delivery fills. ORDER_BLOCK explains each unresolved row.
+        ORDER_CHECK covers Multify stocks only. ORDER_BLOCK records conflicts for those stocks.
+        STOCK_SKIP records a conflict before entry. Unrelated personal orders and holdings are excluded.
         activity.jsonl contains mode, warnings, HTTP timing and broker checkpoints. sentE/A/S/X are intent times. E is the first entry and A is one short addition.
         E means entry, S protection, X exit. A request alone never proves a fill. Timestamps are phone observations.
         SHORT_BLOCK records skipped real shorts. entryDayPct is the day move at entry when available.

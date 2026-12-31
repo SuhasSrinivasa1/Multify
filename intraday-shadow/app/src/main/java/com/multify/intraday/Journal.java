@@ -101,6 +101,21 @@ final class Journal extends SQLiteOpenHelper {
         }
         return todo;
     }
+    /** Read-only review scope. Never used to start or replay a trade. */
+    synchronized Set<String> releasedToday(long now)throws Exception{
+        long from=Rules.time(now).toLocalDate().atStartOfDay(Rules.IST).toInstant().toEpochMilli();
+        Set<String> names=new TreeSet<>();
+        try(Cursor cur=getReadableDatabase().rawQuery(
+                "SELECT body FROM journal WHERE kind='SIGNAL' AND at>=? AND at<=?",
+                new String[]{Long.toString(from),Long.toString(now)})){
+            while(cur.moveToNext()){
+                JSONObject e=new JSONObject(cur.getString(0));
+                if(Collector.eligible(e,now)&&e.optString("type").matches("RELEASE|SHORT_OBSERVATION")
+                    &&e.optLong("post")>=from)names.add(e.getString("symbol"));
+            }
+        }
+        return Collections.unmodifiableSet(names);
+    }
     synchronized JSONObject monitor(String symbol)throws Exception{
         try(Cursor c=getReadableDatabase().rawQuery("SELECT body FROM journal WHERE kind='SIGNAL' AND sym=? ORDER BY rowid DESC",new String[]{symbol})){
             while(c.moveToNext()){

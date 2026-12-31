@@ -1,4 +1,4 @@
-# Multify 3.6.1 execution and recovery
+# Multify 3.6.2 execution and recovery
 
 ## Local review
 
@@ -30,7 +30,7 @@ ShortRule uses Groww daily change and the last price to verify the previous clos
 
 GrowwOrders is the only production writer. It pins the Android network, account and login generation and restricts writes to the declared ordinary orders and [Groww smart orders](https://groww.in/trade-api/docs/curl/smart-orders). Credentials never follow an arbitrary redirect. Only the socket token request supports a single retry to its exact same-host path without the trailing slash.
 
-ProductBook compares intraday and delivery quantities separately, checks overnight holdings, and matches app-owned pending protection. Unknown orders, OCOs, unexpected holdings or position mismatches stop entry. A delivery purchase requires DDPI and CNC margin. Any new short needs fresh MIS margin.
+ProductBook compares intraday and delivery quantities separately, checks overnight holdings, and matches app-owned pending protection. StockScope filters broker rows to the alert or managed stock and follows full pages before using the evidence. Unrelated open orders, positions and holdings do not veto activation. A conflict in the requested stock prevents that entry. Missing identities, incomplete or changing pages and unknown ownership fail closed. Every cash entry, initial intraday short and subsequent intraday addition is checked separately. Startup reconciles any existing app delivery against the journal and its active GTT. The read-only review uses today’s recognised releases solely for display, never to initiate an order. Paper trading does not audit or manage personal orders. A delivery purchase requires DDPI and CNC margin. Any new short needs fresh MIS margin.
 
 ## Latency and ordering
 

@@ -19,14 +19,13 @@ final class Collector {
     private ScheduledFuture<?> timer;
     final LiveDesk real;final MarketLogs logs;final DailySession daily;
     volatile boolean signingOut;
-    final Notices notice;final GrowwFeed feed;final BrokerMonitor broker;
+    final Notices notice;final GrowwFeed feed;
     final ExecutorService reads=Executors.newSingleThreadExecutor();
     final Map<String,Long> streamed=new HashMap<>(),applied=new HashMap<>();
     final Map<String,Long> delays=new HashMap<>();
     private boolean inFlight,bootstrapped;
     private final long born=System.currentTimeMillis();
     private boolean heartbeat;
-    private long brokerAt;
     private volatile boolean loading;
     static final long RETRY=3000;
     volatile int watching;volatile long lastSample,lastReadMs,lastActionMs;
@@ -45,7 +44,7 @@ final class Collector {
     long now(){return clock.getAsLong();}
     Collector(Context c,ReadOnly reads){this(c,reads,System::currentTimeMillis);}
     Collector(Context c,ReadOnly reads,java.util.function.LongSupplier time){
-        clock=time;notice=new Notices(c);broker=new BrokerMonitor(this);
+        clock=time;notice=new Notices(c);
         db=Journal.get(c);api=reads;history=new History(this);desk=new BrokerDesk(this);feed=new GrowwFeed(this);real=new LiveDesk(this,c);lane.setRemoveOnCancelPolicy(true);
         logs=new MarketLogs(c,this);api.logs=logs;notice.logs=logs;
         daily=new DailySession(this,c);
@@ -146,7 +145,6 @@ final class Collector {
             if(!watch.isEmpty()||allow()&&db.prefs.getBoolean("sample",false))notice.warn("Groww session ended. Check open trades.");
             return;
         }
-        if(following()&&t>=brokerAt){brokerAt=t+60000;broker.refresh();}
         for(String s:new ArrayList<>(watch.keySet())){
             var row=watch.get(s);if(row==null)continue;
             if(t-row.optLong("at")>30000)finish(row,t,"No eligible price before expiry");
@@ -467,7 +465,7 @@ final class Collector {
     synchronized void stop(){
         signingOut=true;
         generation++;desk.cancel("Signed out");history.running=false;db.prefs.edit().putBoolean("sample",false).commit();
-        feed.sync(false,Collections.emptyMap());broker.status="";
+        feed.sync(false,Collections.emptyMap());
         lane.execute(()->{
             for(var row:watch.values())finish(row,now(),"Signed out");
             watch.clear();queue.clear();delays.clear();streamed.clear();watching=0;previous.clear();newest.clear();

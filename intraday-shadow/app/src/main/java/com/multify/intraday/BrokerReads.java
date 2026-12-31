@@ -44,8 +44,9 @@ final class BrokerReads {
         return parse(get(positions),get(margin),at,generation);
     }
     static Bundle preflight(Reader reader,String sym,long now,long generation)throws Exception{
-        var book=submit(ACCOUNT,()->reader.read(ReadOnly.Route.ORDERS,null).getJSONArray("order_list"));
-        var smart=submit(ACCOUNT,()->reader.read(ReadOnly.Route.ACTIVE_OCO,null).getJSONArray("orders"));
+        Set<String> names=StockScope.one(sym);
+        var book=submit(ACCOUNT,()->StockScope.orders(reader,ReadOnly.Route.ORDERS,names));
+        var smart=submit(ACCOUNT,()->StockScope.orders(reader,ReadOnly.Route.ACTIVE_OCO,names));
         var price=submit(ACCOUNT,()->quote(reader.read(ReadOnly.Route.QUOTE,sym)));
         Account account=snapshot(reader,now,generation);
         inspect(get(book),get(smart),sym);
@@ -56,23 +57,32 @@ final class BrokerReads {
         OrderReview.inspect(orders,oco,sym).requireClear();
     }
     static Bundle products(Reader reader,String sym,long now,long generation,ProductBook expected)throws Exception{
-        var orders=submit(ACCOUNT,()->reader.read(ReadOnly.Route.ORDERS,null).getJSONArray("order_list"));
-        var oco=submit(ACCOUNT,()->reader.read(ReadOnly.Route.ACTIVE_OCO,null).getJSONArray("orders"));
-        var smart=submit(ACCOUNT,()->reader.read(ReadOnly.Route.ACTIVE_GTT,null).getJSONArray("orders"));
-        var held=submit(ACCOUNT,()->reader.read(ReadOnly.Route.HOLDINGS,null).getJSONArray("holdings"));
+        var inventory=inventory(reader,StockScope.one(sym));
         var price=submit(ACCOUNT,()->quote(reader.read(ReadOnly.Route.QUOTE,sym)));
         try{
             Account account=snapshot(reader,now,generation);
-            expected.verify(sym,account.positions,get(held),get(orders),get(oco),get(smart));
+            inventory.verify(sym,account.positions,expected);
             return new Bundle(account,get(price));
         }catch(JSONException malformed){throw new ReadOnly.Fault("Groww preflight missing an account, order or quote field");}
+    }
+    record Inventory(Future<JSONArray> held,Future<JSONArray> orders,Future<JSONArray> oco,Future<JSONArray> gtt){
+        void verify(String sym,JSONArray positions,ProductBook expected)throws Exception{
+            expected.verify(sym,positions,get(held),get(orders),get(oco),get(gtt));
+        }
+    }
+    static Inventory inventory(Reader reader,Set<String> names){
+        var orders=submit(ACCOUNT,()->StockScope.orders(reader,ReadOnly.Route.ORDERS,names));
+        var oco=submit(ACCOUNT,()->StockScope.orders(reader,ReadOnly.Route.ACTIVE_OCO,names));
+        var smart=submit(ACCOUNT,()->StockScope.orders(reader,ReadOnly.Route.ACTIVE_GTT,names));
+        var held=submit(ACCOUNT,()->StockScope.select(reader.read(ReadOnly.Route.HOLDINGS,null).getJSONArray("holdings"),names));
+        return new Inventory(held,orders,oco,smart);
     }
     static long net(JSONArray rows,String symbol)throws Exception{return net(rows,symbol,"MIS");}
     static long net(JSONArray rows,String symbol,String product)throws Exception{
         long units=0;boolean seen=false;
         for(int i=0;i<rows.length();i++){
             var row=rows.getJSONObject(i);
-            if(!symbol.equals(row.getString("trading_symbol"))||!product.equals(row.getString("product")))continue;
+            if(!symbol.equals(StockScope.symbol(row))||!product.equals(row.getString("product")))continue;
             double n=row.getDouble("quantity");
             if(seen||!"NSE".equals(row.getString("exchange"))||!Double.isFinite(n)||Math.rint(n)!=n||Math.abs(n)>Integer.MAX_VALUE)
                 throw new ReadOnly.Fault("Verify broker position in Groww");

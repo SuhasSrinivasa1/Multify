@@ -115,7 +115,7 @@ final class GrowwFeed {
                 if(!ready){
                     ready=true;failures=0;state="Stream connected";retryAt=0;owner.logs.status("FEED","CONNECTED");
                     send("SUB "+orders+" 1\r\n");
-                    subscribe();if(owner.real.operating())owner.real.orderUpdate();else owner.broker.refresh();
+                    subscribe();if(owner.real.operating())owner.real.orderUpdate();
                 }
             }else if(!line.equals("+OK"))throw new IOException();
         }
@@ -124,7 +124,7 @@ final class GrowwFeed {
             if(sid==1){
                 String id=orders.equals(topic)?FeedWire.orderId(body):"";
                 if(!id.isEmpty()){
-                    if(owner.real.operating())owner.real.orderUpdate(id);else owner.broker.refresh();
+                    if(owner.real.operating())owner.real.orderUpdate(id);
                 }
                 return;
             }

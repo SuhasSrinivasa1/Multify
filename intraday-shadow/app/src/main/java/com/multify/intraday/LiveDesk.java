@@ -151,7 +151,7 @@ final class LiveDesk {
     void arm(boolean automatic){
         if(!safeToConnect()||automatic&&!standby.matches())return;
         if(locked()){warning(DayRisk.LOCK);return;}
-        long key=session.incrementAndGet();starting=true;banner="Checking Groww account, funds and orders…";
+        long key=session.incrementAndGet();starting=true;banner="Checking Groww account, funds and Multify positions…";
         c.follow(false);changed();
         lane.execute(()->{
             try{
@@ -166,13 +166,16 @@ final class LiveDesk {
                 need(api.ddpi,"Activate DDPI at Groww for overnight GTT exits");
                 need(!automatic||standby.matches(),"Account or permission changed");
                 var b=new GrowwOrders(api,this::mayDispatch);
-                need(api.openMis==0&&api.clearCash>0&&api.funds>0,"Check cash, margin or existing MIS positions");
-                b.inventory(null);b.check();
+                // Personal orders and positions have no bearing on the identity of a new signal.
+                // Keep account-level safeguards. Stock checks run on every entry and on recovery.
+                need(api.clearCash>0&&api.funds>0,"Check available cash and margin in Groww");
+                b.check();
                 need(api.store.getLong("expiry",0)>Rules.time(c.now()).withHour(15).withMinute(30).withSecond(0).toInstant().toEpochMilli(),
                     "Groww session must cover intraday close");
                 restore(b);
                 for(var f:legs.values())if(!f.flat()){
                     need(f.delivery()&&f.protectedNow()&&!f.data.optBoolean("risk"),"Resolve previous trades first");
+                    b.checkManagedDelivery(f);
                     DeliveryStop.verify(f,b.trigger(f.data.getString("gttId")));verified.put(f.slot(),c.now());
                 }
                 need(!locked(),DayRisk.LOCK);
@@ -188,7 +191,7 @@ final class LiveDesk {
                     need(session.get()==key&&starting&&(!automatic||standby.matches()),"Activation cancelled");
                     armed=true;starting=false;
                 }
-                banner="Live on · waiting for a fresh Multify alert";publish();schedule();b.warm();c.logs.status("REAL_ON","Verified session");
+                banner="Live on · waiting for a fresh Multify alert";publish();schedule();b.warm();c.logs.status("REAL_ON","Verified session · orders checked per Multify stock");
             }catch(Exception ex){
                 if(session.get()==key){armed=false;starting=false;standby.clear();warning("Live off · "+display(ex));}
                 stopService();
@@ -359,6 +362,7 @@ final class LiveDesk {
                     text="CNC protected · short check · "+text;break;
                 }
             }
+            if(text.contains("Stock conflict ·")&&SignalParser.valid(sym))c.logs.status("STOCK_SKIP",sym+" · "+text);
             if(!id.isEmpty()&&!ledger.edit().putString("outcome."+id,"Real · "+text)
                   .putLong("decision."+id,c.now()).commit())throw new IOException();
             if(!id.isEmpty()&&!c.db.has("event-"+id)&&!c.db.has("skip-"+id))

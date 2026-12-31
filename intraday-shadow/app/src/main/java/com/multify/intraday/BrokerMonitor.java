@@ -1,6 +1,5 @@
 package com.multify.intraday;
 import java.util.*;
-import java.util.concurrent.*;
 import org.json.*;
 
 /** Only compares broker snapshots. It cannot claim, cancel or protect another application's position. */
@@ -48,49 +47,5 @@ final class BrokerMonitor {
         for(var p:net.entrySet())if(stops.getOrDefault(p.getKey(),0L)!=Math.abs(p.getValue()))missing++;
         return new Check(net.size(),missing,partial,dangling);
     }
-    private final Collector c;
-    private final ScheduledThreadPoolExecutor worker=new ScheduledThreadPoolExecutor(1);
-    private boolean queued,dirty;
-    volatile String status="";
-    private volatile long at;
-    BrokerMonitor(Collector c){this.c=c;worker.setRemoveOnCancelPolicy(true);}
-    synchronized void refresh(){
-        if(queued){dirty=true;return;}
-        queued=true;
-        worker.schedule(this::read,Math.max(150,at+4000-c.now()),TimeUnit.MILLISECONDS);
-    }
-    private void read(){
-        var api=c.api;long epoch=api.epoch;at=c.now();
-        try{
-            if(!c.following()||!api.sameNetwork())return;
-            String t=api.token();
-            var orders=api.request(ReadOnly.Route.ORDERS,t,null,null).getJSONArray("order_list");
-            for(int i=0;i<orders.length();i++){
-                var row=orders.getJSONObject(i);
-                if(!"MIS".equals(row.optString("product"))||!row.optString("groww_order_id","").isEmpty())continue;
-                String ref=row.getString("order_reference_id");
-                var lookup=api.request(ReadOnly.Route.REFERENCE,t,ref,null);
-                if(!ref.equals(lookup.getString("order_reference_id"))||
-                    BrokerBook.integer(lookup,"filled_quantity")!=BrokerBook.integer(row,"filled_quantity")||
-                    !lookup.getString("order_status").equals(row.getString("order_status")))
-                    throw new ReadOnly.Fault("Order changed during verification");
-                row.put("groww_order_id",lookup.getString("groww_order_id"));
-            }
-            var p=api.request(ReadOnly.Route.POSITIONS,t,null,null).getJSONArray("positions");
-            var result=review(p,orders);
-            if(epoch!=api.epoch||!api.sameNetwork()||!c.following())return;
-            status=result.label();
-            if(result.alert())c.notice.warn(status);
-        }catch(Exception ex){
-            if(epoch==api.epoch&&c.following()){
-                status="Groww stop check incomplete. Verify open trades in Groww.";
-                c.notice.warn(status);
-            }
-        }finally{
-            synchronized(this){
-                queued=false;
-                if(dirty){dirty=false;refresh();}
-            }
-        }
-    }
+    private BrokerMonitor(){}
 }

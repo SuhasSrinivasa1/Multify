@@ -276,7 +276,7 @@ final class DayReview {
         if(sell!=null&&!sell.optBoolean("flat"))return "PENDING_EXIT";
         if(!"LIVE".equals(mode))return "SIMULATION".equals(mode)?"SIMULATION":mode.isEmpty()?"MODE_UNKNOWN":"NOT_ARMED";
         String w=why.toLowerCase(Locale.ROOT);
-        if(w.matches(".*(risk|duplicate|already managing|no matching|outside|exceeds|depth|affordable|off|paused|short ·|margin|superseded|newer|no eligible|no short|allocation|budget|spread|moved|veto|no new live|filled · flat).*"))return sell==null?"RULE_SKIP":"EXIT_ONLY";
+        if(w.matches(".*(stock conflict|risk|duplicate|already managing|no matching|outside|exceeds|depth|affordable|off|paused|short ·|margin|superseded|newer|no eligible|no short|allocation|budget|spread|moved|veto|no new live|filled · flat).*"))return sell==null?"RULE_SKIP":"EXIT_ONLY";
         if(w.matches(".*(network|expired|timeout|http|failed|interrupted|pending|unavailable|unprotected|uncertain|stale|login|session changed|verify|before new risk|no fresh).*"))return "TECHNICAL_REVIEW";
         if(sell!=null&&sell.optBoolean("flat"))return "EXIT_ONLY";
         if(w.isEmpty())return "NO_DECISION";
@@ -481,7 +481,7 @@ final class DayReview {
         headline=!completeDay?"Interim review":mismatches+open>0?"Check Groww":partial?"Review with gaps":"Daily review";
         StringBuilder text=new StringBuilder(headline+" · "+day+" IST\n");
         text.append(fmt("%d eligible alerts · %d closed live trades · %d pending or unresolved in this app\n",studied,settled,open+unresolved));
-        if(!lastBrokerCheck.isEmpty())text.append("Last Groww order check · ").append(lastBrokerCheck).append("\n");
+        if(!lastBrokerCheck.isEmpty())text.append("Last Multify stock check · ").append(lastBrokerCheck).append("\n");
         if(!firstBlock.isEmpty())text.append("First order to review at that check · ").append(firstBlock).append("\n");
         if(c.real.loss.locked(day))text.append("The ₹2,000 real daily loss lock triggered. Verify all app positions in Groww.\n");
         if(c.db.prefs.contains("paperLoss."+day))text.append("The simulation daily loss lock triggered.\n");

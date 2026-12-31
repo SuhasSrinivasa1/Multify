@@ -28,7 +28,7 @@ final class GrowwOrders implements LiveFlow.Market {
            !g.optString("status").matches("TRIGGERED|CANCELLED|EXPIRED|FAILED|REJECTED"))return false;
         inventory(f.symbol);
         if(deliveryNet(f.symbol,false)!=0||deliveryNet(f.symbol,true)!=0)return false;
-        var active=regular(ReadOnly.Route.ACTIVE_GTT,null).getJSONArray("orders");
+        var active=StockScope.orders(this::regular,ReadOnly.Route.ACTIVE_GTT,StockScope.one(f.symbol));
         if(active.length()>=50)return false;
         for(int i=0;i<active.length();i++)if(f.symbol.equals(active.getJSONObject(i).getString("trading_symbol")))return false;
         return true;
@@ -101,7 +101,12 @@ final class GrowwOrders implements LiveFlow.Market {
     }
     void inventory(String sym)throws Exception{
         OrderReview.read(this::regular,sym,api.logs).requireClear();
-        if(sym!=null)need(net(sym)==0,"Existing MIS shares in Groww");
+        need(net(sym)==0,"Existing MIS shares in this Multify stock");
+    }
+    void checkManagedDelivery(LiveFlow f)throws Exception{
+        var expected=ProductBook.expected(f,null);
+        var inventory=BrokerReads.inventory(this::regular,StockScope.one(f.symbol));
+        inventory.verify(f.symbol,regular(ReadOnly.Route.POSITIONS,null).getJSONArray("positions"),expected);
     }
     public LiveFlow.Inspection review(String reference,String id,String symbol)throws Exception{
         return BrokerReads.inspectOn(BrokerReads.REVIEW,()->regular(ReadOnly.Route.DETAIL,id),

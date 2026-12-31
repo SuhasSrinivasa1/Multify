@@ -71,7 +71,7 @@ public final class MainActivity extends AppCompatActivity {
         if(Build.VERSION.SDK_INT>=35)root.setOnApplyWindowInsetsListener((v,i)->{
             var b=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(b.left,b.top,b.right,b.bottom);return i;});
         LinearLayout top=layout(true),title=layout(false);top.setPadding(dp(18),dp(7),dp(9),dp(7));
-        add(title,text("Multify 3.6.1",23,fg,true));modeLine=text("REAL MONEY OFF",11,warn,true);add(title,modeLine);weight(top,title,1);
+        add(title,text("Multify 3.6.2",23,fg,true));modeLine=text("REAL MONEY OFF",11,warn,true);add(title,modeLine);weight(top,title,1);
         var logs=new MaterialButton(this,null,com.google.android.material.R.attr.materialButtonOutlinedStyle);
         logs.setText("Logs");logs.setTextColor(ink);logs.setTextSize(14);logs.setAllCaps(false);logs.setMinWidth(0);
         logs.setPadding(dp(8),0,dp(8),0);logs.setOnClickListener(v->logs());
@@ -216,6 +216,7 @@ public final class MainActivity extends AppCompatActivity {
         boolean flip=j.actions().on(Actions.POST);
         var box=layout(false);
         add(box,text("Real NSE orders",18,warn,true));
+        note(box,"Only Multify alerts can open trades. A personal order or position in the same stock can block that stock.");
         note(box,"Budget per order  "+money(j.budget()));
         if(!j.overrides().isEmpty())note(box,j.overrides());
         int count=1+(j.actions().both()?1:0)+(flip?1:0);
@@ -308,7 +309,6 @@ public final class MainActivity extends AppCompatActivity {
         if(real.armed&&!Rules.start(collector.now()))note(c,"Exits only · no new positions after 15:00 IST");
         if(!real.banner.isEmpty()&&!(real.armed&&!Rules.start(collector.now())&&real.banner.startsWith("Live on")))
             add(c,text(real.banner,14,real.armed?fg:warn,true));
-        if(ready&&!real.operating()&&real.banner.contains("Review Groww orders"))button(c,"Check broker orders",this::orderCheck);
         if(real.exposed()){
             if(!real.armed&&ready)button(c,"Recheck live positions",real::recover);
             button(c,"Exit all live trades",this::confirmExit);
@@ -493,14 +493,13 @@ public final class MainActivity extends AppCompatActivity {
         if(!connected()||collector.busy||collector.real.operating()){
             toast("Connect Groww and finish the current session first");return;
         }
-        var box=layout(false);var state=text("Checking today’s Groww orders…",15,fg,false);add(box,state);
-        note(box,"Read only. This check cannot enable trading, place orders or cancel them.");
-        var panel=dialog("Broker orders",box,null,null);
+        var box=layout(false);var state=text("Checking stocks from today’s Multify releases…",15,fg,false);add(box,state);
+        note(box,"Read only. Personal trades in other stocks are ignored. This check cannot change an order.");
+        var panel=dialog("Multify stock check",box,null,null);
         collector.run(()->{
             String message;
             try{
-                var report=OrderReview.preview(api);
-                message=report.display();
+                message=OrderReview.preview(api,j.releasedToday(collector.now()));
             }catch(Exception e){
                 message=e instanceof ReadOnly.Fault f?f.label:"Order check incomplete · verify in Groww";
                 collector.logs.status("ORDER_CHECK",message);

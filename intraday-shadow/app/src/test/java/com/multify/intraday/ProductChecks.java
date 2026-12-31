@@ -112,6 +112,29 @@ public class ProductChecks {
         assertEquals(Arrays.asList("CNCE","gttCreate","MISE","MISS"),x.operations);
         assertTrue(holding().protectedNow());assertTrue(shortLeg().protectedNow());
     }
+    @Test public void personalSellStopsOnlyItsTickerAndSurvivesUnrelatedEntryAndAdd()throws Exception{
+        var personal=StockScopeChecks.personalSell();
+        String original=personal.toString();x.book.put("manual",personal);
+        signal(BULL.replace("ABC","CUPID"));
+        assertTrue(c.real.last,c.real.last.contains("Stock conflict"));
+        assertTrue(c.real.armed);assertTrue(x.operations.isEmpty());
+        assertFalse(c.real.legs.containsKey("CUPID/CNC"));assertFalse(c.real.legs.containsKey("CUPID"));
+        paired();x.price=101;signal(SELL);
+        assertEquals(200,x.delivery);assertEquals(-398,x.mis);
+        assertTrue(holding().protectedNow());assertTrue(shortLeg().protectedNow());
+        assertEquals(original,x.book.get("manual").toString());assertTrue(c.real.armed);
+    }
+    @Test public void personalTriggerCanNeverBeAdoptedAsOurStop()throws Exception{
+        paired();var proof=ProductBook.expected(holding(),shortLeg());
+        var positions=new JSONArray();
+        for(String p:new String[]{"CNC","MIS"})positions.put(new JSONObject().put("trading_symbol","ABC")
+            .put("product",p).put("exchange","NSE").put("quantity",p.equals("CNC")?200:-200));
+        var pending=shortLeg().data.getString("idS");
+        var manual=new JSONObject(x.book.get(pending).toString()).put("groww_order_id","personal");
+        var err=assertThrows(ReadOnly.Fault.class,()->proof.verify("ABC",positions,new JSONArray(),
+             new JSONArray().put(manual),new JSONArray(),new JSONArray().put(x.gtt)));
+        assertTrue(err.label.contains("Stock conflict"));
+    }
     @Test public void deliveryAwaitedIsFullFillBeforeGttAndFirstShort()throws Exception{
         x.awaiting=true;paired();
         assertEquals("DELIVERY_AWAITED",holding().data.getString("stateE"));

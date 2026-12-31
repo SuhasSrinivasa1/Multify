@@ -36,9 +36,9 @@ class ReadOnly {
     final SharedPreferences store;
     volatile Map<String,Instrument> symbols=Collections.emptyMap();
     static final String ALIAS="multify.shadow.session.v2";
-    volatile String profile="Not checked",ip="Not checked",data="Not checked",cost="No margin estimate",exposure="Not checked",last="Offline";
+    volatile String profile="Not checked",ip="Not checked",data="Not checked",cost="No margin estimate",last="Offline";
     volatile long until,checked;volatile double funds=Double.NaN;
-    volatile String positions="";volatile int requests;int streak;long next,lastAuth;
+    volatile int requests;int streak;long next,lastAuth;
     volatile String tradingDay="";
     final ConnectivityManager connectivity;
     final SharedPreferences credentials;
@@ -47,9 +47,8 @@ class ReadOnly {
     private volatile long matchedAt;
     volatile long epoch;
     volatile boolean ddpi;
-    volatile int openMis=-1;
     volatile double clearCash=Double.NaN;
-    volatile String orders="Not checked",accountKey="";
+    volatile String accountKey="";
     final BrokerWindow quoteStarts=BrokerWindow.prices(),readStarts=BrokerWindow.reads(),writeStarts=BrokerWindow.orders();
     boolean renewSoon(){return !currentIp()||android.os.SystemClock.elapsedRealtime()-matchedAt>=45000;}
     void permit(BrokerWindow window,boolean priority)throws Exception{
@@ -206,9 +205,9 @@ class ReadOnly {
     }
     synchronized void forget(){credentials.edit().clear().commit();clear();}
     synchronized void clear(){
-        invalidateAddress();epoch++;ddpi=false;accountKey="";orders="Not checked";openMis=-1;clearCash=Double.NaN;
-        store.edit().clear().commit();profile="Signed out";ip=data=exposure="Not checked";
-        positions="";last="Offline";funds=Double.NaN;cost="No estimate";checked=0;
+        invalidateAddress();epoch++;ddpi=false;accountKey="";clearCash=Double.NaN;
+        store.edit().clear().commit();profile="Signed out";ip=data="Not checked";
+        last="Offline";funds=Double.NaN;cost="No estimate";checked=0;
     }
     static HttpsURLConnection connect(String url)throws Exception{
         HttpsURLConnection c=(HttpsURLConnection)new URL(url).openConnection();
@@ -248,6 +247,10 @@ class ReadOnly {
         if(path==Route.QUOTE&&!SignalParser.valid(symbol))throw new Fault("Invalid symbol");
         if(bearer==null||bearer.isEmpty()||bearer.contains("\n")||bearer.contains("\r"))throw new Fault("Invalid credentials");
         String url="https://api.groww.in/v1/"+path.path+(path==Route.QUOTE?URLEncoder.encode(symbol,"UTF-8"):"");
+        if((path==Route.ORDERS||path==Route.ACTIVE_OCO||path==Route.ACTIVE_GTT)&&symbol!=null){
+            if(!symbol.matches("[1-9][0-9]{0,2}")||Integer.parseInt(symbol)>500)throw new Fault("Invalid order page");
+            url=url.replace("&page=0&","&page="+symbol+"&");
+        }
         if(path==Route.STREAM&&alternate)url=STREAM_URL.substring(0,STREAM_URL.length()-1);
         if(path==Route.GTT){
             if(symbol==null||!symbol.matches("[A-Za-z0-9_-]{1,80}"))throw new Fault("Invalid smart order ID");
@@ -380,7 +383,7 @@ class ReadOnly {
         }catch(Exception e){if(changed)clear();else invalidateAddress();throw e;}
     }
     void verify()throws Exception{
-        profile="Checking";funds=clearCash=Double.NaN;positions="";exposure="Not checked";openMis=-1;orders="Not checked";checked=0;
+        profile="Checking";funds=clearCash=Double.NaN;checked=0;
         String t=token();
         JSONObject p=request(Route.PROFILE,t,null,null);boolean cash=false;
         JSONArray a=p.getJSONArray("active_segments");for(int i=0;i<a.length();i++)cash|="CASH".equalsIgnoreCase(a.optString(i));
@@ -389,17 +392,9 @@ class ReadOnly {
         String id=p.optString("ucc","").trim();
         accountKey=id.isEmpty()||id.equals("null")?"":Journal.hash("Groww/NSE/"+id);
         profile="NSE cash enabled";margin(t);
-        JSONArray positions=request(Route.POSITIONS,t,null,null).getJSONArray("positions");int open=0;StringBuilder detail=new StringBuilder();
-        for(int i=0;i<positions.length();i++){JSONObject x=positions.getJSONObject(i);
-            if(x.isNull("product")||x.getString("product").isEmpty()||x.isNull("quantity")
-                    ||!Double.isFinite(x.getDouble("quantity"))||x.getDouble("quantity")!=x.getInt("quantity"))
-                throw new Fault("Position details unresolved");
-            if(x.getString("product").equalsIgnoreCase("MIS")&&x.getInt("quantity")!=0){
-                open++;int n=x.getInt("quantity");String sym=x.getString("trading_symbol");
-                detail.append(SignalParser.valid(sym)?sym:"Equity").append(n>0?"  LONG  ":"  SHORT  ").append(Math.abs(n)).append("\n");
-            }}
-        this.positions=detail.toString().trim();
-        openMis=open;exposure=open+" open MIS • account snapshot";checked=System.currentTimeMillis();
+        // Authenticate independently of the user's personal trading. Position and order
+        // evidence is collected against the app journal or a fresh alert before any entry.
+        checked=System.currentTimeMillis();
         last="Connected to Groww";
     }
     void margin(String t)throws Exception{

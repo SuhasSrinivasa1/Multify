@@ -33,23 +33,18 @@ final class BrokerDesk {
         current=null;
     }
     private void need(boolean value,String error)throws ReadOnly.Fault{if(!value)throw new ReadOnly.Fault(error);}
-    private BrokerBook audit()throws Exception{
-        api.orders="Checking today's orders";
-        try{
-            String t=api.token();
-            JSONArray orders=api.request(ReadOnly.Route.ORDERS,t,null,null).getJSONArray("order_list");
-            JSONArray oco=api.request(ReadOnly.Route.ACTIVE_OCO,t,null,null).getJSONArray("orders");
-            BrokerBook book=BrokerBook.read(orders,oco);api.orders=book.summary();return book;
-        }catch(Exception e){api.orders="Check incomplete";throw e;}
-    }
-    private void checkInventory()throws Exception{
+    private void checkInventory(String symbol)throws Exception{
         need(api.sameNetwork(),"Recheck registered IP under Groww setup");
         api.recheckAddress();api.verify();
-        BrokerBook book=audit();
         need(api.currentIp(),"Network changed • sign in again");
-        need(api.openMis==0,"Existing MIS position • manage in Groww");
-        need(book.quiet(),"Pending orders • review in Groww");
         need(api.clearCash>0&&api.funds>0,"Check clear cash and available MIS funds");
+        if(symbol!=null){
+            String token=api.token();
+            BrokerReads.Reader read=(route,key)->api.request(route,token,key,null);
+            OrderReview.read(read,symbol,null).requireClear();
+            need(BrokerReads.net(read.read(ReadOnly.Route.POSITIONS,null).getJSONArray("positions"),symbol)==0,
+                 "Existing MIS position in this stock");
+        }
     }
     long now(){return collector.now();}
     private volatile long request;
@@ -57,10 +52,10 @@ final class BrokerDesk {
     void check(boolean enable){
         if(collector.busy||collector.history.running){show("Finish the current account check or backfill");return;}
         cancel("New check");final long id=request;
-        show("Checking address, profile, funds, positions and orders…");
+        show("Checking address, profile and funds…");
         collector.run(()->{
             try{
-                checkInventory();
+                checkInventory(null);
                 if(enable){
                     need(SignalListener.connected,"Enable notification access");
                     need(collector.allow(),"Resume new shadow entries first");
@@ -105,7 +100,7 @@ final class BrokerDesk {
             try{
                 checkSignal(w,e);
                 show(symbol+" • Checking account and quote");
-                checkInventory();
+                checkInventory(symbol);
                 if(w!=current)return;
                 checkFresh(w,e);
                 ReadOnly.Instrument in=api.symbols.get(symbol);

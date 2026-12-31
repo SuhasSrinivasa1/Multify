@@ -53,7 +53,7 @@ final class OrderReview {
     record Report(int orders,int delivery,int activeOco,List<String> blocked){
         boolean clear(){return blocked.isEmpty();}
         String summary(){
-            return "Cash orders "+orders+" · filled awaiting delivery "+delivery+
+            return "Multify cash orders "+orders+" · filled awaiting delivery "+delivery+
                 " · active OCO "+activeOco+" · review "+blocked.size();
         }
         String warning(){
@@ -74,11 +74,12 @@ final class OrderReview {
     }
     static Report inspect(JSONArray orders,JSONArray oco,String sym)throws Exception{
         LiveFlow.need(orders.length()<100&&oco.length()<50,"Incomplete broker order list");
-        var blocked=new ArrayList<String>();int delivery=0;
+        var blocked=new ArrayList<String>();int delivery=0,checked=0,active=0;
         for(int i=0;i<orders.length();i++){
             JSONObject row=orders.optJSONObject(i);
             if(row==null){blocked.add("Unreadable cash order");continue;}
             if(sym!=null&&!sym.equals(row.optString("trading_symbol"))&&SignalParser.valid(row.optString("trading_symbol")))continue;
+            checked++;
             if(!resolved(row))blocked.add(reason(row));
             else if("DELIVERY_AWAITED".equals(row.optString("order_status")))delivery++;
         }
@@ -86,25 +87,53 @@ final class OrderReview {
             var row=oco.optJSONObject(i);
             if(row==null){blocked.add("Unidentified active OCO");continue;}
             if(sym==null||sym.equals(row.optString("trading_symbol"))||!SignalParser.valid(row.optString("trading_symbol")))
-                blocked.add(symbol(row)+" · active OCO");
+                {active++;blocked.add(symbol(row)+" · active OCO");}
         }
-        return new Report(orders.length(),delivery,oco.length(),Collections.unmodifiableList(blocked));
+        return new Report(checked,delivery,active,Collections.unmodifiableList(blocked));
     }
     static Report read(BrokerReads.Reader source,String sym,MarketLogs logs)throws Exception{
-        var orders=BrokerReads.submit(BrokerReads.ACCOUNT,()->source.read(ReadOnly.Route.ORDERS,null).getJSONArray("order_list"));
-        var oco=BrokerReads.submit(BrokerReads.ACCOUNT,()->source.read(ReadOnly.Route.ACTIVE_OCO,null).getJSONArray("orders"));
+        Set<String> names=StockScope.one(sym);
+        var orders=BrokerReads.submit(BrokerReads.ACCOUNT,()->StockScope.orders(source,ReadOnly.Route.ORDERS,names));
+        var oco=BrokerReads.submit(BrokerReads.ACCOUNT,()->StockScope.orders(source,ReadOnly.Route.ACTIVE_OCO,names));
         Report report=inspect(BrokerReads.get(orders),BrokerReads.get(oco),sym);
         report.log(logs);return report;
     }
+    static final String NONE="No Multify equity releases today. Personal orders in other stocks do not block activation.";
+    static String review(BrokerReads.Reader source,Set<String> names,MarketLogs logs)throws Exception{
+        if(names.isEmpty()){
+            if(logs!=null)logs.status("ORDER_CHECK",NONE);
+            return NONE;
+        }
+        var inventory=BrokerReads.inventory(source,names);
+        var positions=StockScope.select(source.read(ReadOnly.Route.POSITIONS,null).getJSONArray("positions"),names);
+        List<String> conflicts=new ArrayList<>();
+        ProductBook flat=ProductBook.expected(null,null);
+        for(String name:names){
+            try{inventory.verify(name,positions,flat);}
+            catch(ReadOnly.Fault ex){
+                if(!ex.label.startsWith("Stock conflict ·"))throw ex;
+                conflicts.add(name+" · "+ex.label);
+            }
+        }
+        String summary="Multify stocks today "+names.size()+" · conflicts "+conflicts.size();
+        if(logs!=null){
+            logs.status("ORDER_CHECK",summary);
+            for(String item:conflicts)logs.status("ORDER_BLOCK",item);
+        }
+        return summary+(conflicts.isEmpty()?"\n\nNo conflicts found for today’s releases.":
+            "\n\n"+String.join("\n\n",conflicts)+"\n\nOnly the affected stock is skipped. Keep protective orders in place.")+
+            "\n\nThe app checks each stock again before entry.";
+    }
     /** Explicit troubleshooting action. No order writer, live authorization or automatic retry. */
-    static Report preview(ReadOnly api)throws Exception{
+    static String preview(ReadOnly api,Set<String> names)throws Exception{
+        if(names.isEmpty())return review(null,names,api.logs);
         var network=api.network();long epoch=api.epoch;
         String owner=api.accountKey;
         LiveFlow.need(network!=null&&api.sameNetwork()&&!owner.isEmpty(),"Connect Groww on the verified network");
         if(!api.currentIp())api.recheckAddress();
         LiveFlow.need(network.equals(api.network())&&epoch==api.epoch&&owner.equals(api.accountKey)&&api.currentIp(),
             "Groww session changed · check connection");
-        Report report=read((route,ignored)->api.request(route,api.token(),null,null,network,epoch,false),null,api.logs);
+        String report=review((route,key)->api.request(route,api.token(),key,null,network,epoch,false),names,api.logs);
         LiveFlow.need(network.equals(api.network())&&epoch==api.epoch&&owner.equals(api.accountKey)&&api.sameNetwork(),
             "Groww session changed · check connection");
         return report;
