@@ -21,16 +21,16 @@ public final class StepChecks {
             int dir=buy?1:-1;
             var t=new StepStop(avg.average(),buy,.05,.01);
             eq(t.stop(),100-dir,"one percent stop");
-            check(!t.update(100+dir*.49)&&!t.armed(),"below threshold");
-            check(!t.update(100+dir*.50)&&t.armed(),"first threshold");
-            eq(t.stop(),100+dir*.5,"no gap at activation");
-            check(!t.update(100+dir*.5),"repeated quote is not an exit");
-            check(t.update(100+dir*.45),"0.45 after 0.50");
+            check(!t.update(100+dir*.29)&&!t.armed(),"below threshold");
+            check(!t.update(100+dir*.30)&&t.armed(),"first threshold");
+            eq(t.stop(),100+dir*.3,"no gap at activation");
+            check(!t.update(100+dir*.3),"repeated quote is not an exit");
+            check(t.update(100+dir*.25),"0.25 after 0.30");
             var h=new StepStop(100,buy,.01,.02);
             eq(h.stop(),100-dir*2,"two percent stop");
             check(!h.update(100-dir*1.99),"under hard");check(h.update(100-dir*2),"at hard");
             var complete=new StepStop(100,buy,.01,.01);
-            for(int bps=50;bps<=160;bps++){
+            for(int bps=30;bps<=160;bps++){
                 check(!complete.update(100+dir*bps/100.0),"favorable mark "+bps);
                 check(complete.lockedBps()==bps/10*10,"stair step "+bps);
                 eq(complete.stop(),100+dir*(bps/10)*.1,"locked level");
@@ -39,8 +39,8 @@ public final class StepChecks {
         }
         for(double price:new double[]{98,98.5,99,99.5,100.02,100.25,100.49,100.5,100.8,101,101.09}){
             var e=open(cfg);var l=e.positions().get(0);check(l.qty==100,"reserve half");
-            sell(e,2,price,true,cfg);check(l.closed()==(price<100.5),"sell outcome "+price);
-            if(price>=100.5){check(l.armed(),"armed on sell");eq(l.stop(),Math.floor(price*10+.0001)/10.0,"peak floor");}
+            sell(e,2,price,true,cfg);check(l.closed()==(price<100.3),"sell outcome "+price);
+            if(price>=100.3){check(l.armed(),"armed on sell");eq(l.stop(),Math.floor(price*10+.0001)/10.0,"peak floor");}
             check(e.positions().size()==2,"one short created");
             var s=e.positions().get(1);check(s.side==Side.SHORT&&s.enteredAt==2,"short now");
             eq(s.entry,price,"new basis");
@@ -74,9 +74,9 @@ public final class StepChecks {
         var paused=open(cfg);sell(paused,2,100.25,false,cfg);
         check(!paused.open("ABC")&&paused.positions().size()==1,"pause allows exit");
         var irregular=new StepStop(100.05,true,.05,.01);
-        check(!irregular.update(100.55)&&!irregular.armed(),"below unrounded 0.5%");
-        check(!irregular.update(100.60)&&irregular.armed(),"first executable tick");
-        eq(irregular.stop(),100.60,"round toward protected gain");
+        check(!irregular.update(100.35)&&!irregular.armed(),"below unrounded 0.3%");
+        check(!irregular.update(100.40)&&irregular.armed(),"first executable tick");
+        eq(irregular.stop(),100.40,"round toward protected gain");
         System.out.println("PASS: "+n+" fixed-step, weighted fill, combined exit and entry checks.");
     }
 }

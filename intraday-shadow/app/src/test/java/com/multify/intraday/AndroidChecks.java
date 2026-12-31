@@ -182,7 +182,7 @@ public class AndroidChecks {
     @Test @Config(sdk=35,qualifiers="w360dp-h800dp-night") public void editSwitches()throws Exception{
         try(var controller=Robolectric.buildActivity(MainActivity.class).setup()){
             var a=controller.get();var d=a.actions();View panel=d.getWindow().getDecorView();
-            var counter=switchFor(panel,"Also open a short on BUY");assertFalse(counter.isChecked());counter.performClick();
+            var counter=switchFor(panel,"Also open a short on BUY");assertTrue(counter.isChecked());counter.performClick();assertFalse(counter.isChecked());counter.performClick();
             var post=switchFor(panel,"Open a short on SELL");assertTrue(post.isChecked());post.performClick();
             assertTrue(label(panel,"2% stop from average entry"));
             assertNull(switchFor(panel,"Fast quote checks"));

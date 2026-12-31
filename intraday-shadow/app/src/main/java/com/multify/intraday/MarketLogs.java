@@ -34,7 +34,7 @@ final class MarketLogs {
             long now=c.now();
             if(LiveFlow.inSession(now)){
                 boolean connected=SignalListener.connected,login=c.api.sameNetwork();
-                String mode=c.real.armed?"LIVE":c.real.operating()?"SUPERVISION":c.following()?"SIMULATION":"OFF";
+                String mode=c.real.armed?"LIVE":c.real.priority()?"SUPERVISION":c.following()?"SIMULATION":"OFF";
                 submit(()->book.insert(now,"HEALTH",new JSONObject().put("listener_connected",connected)
                     .put("groww_session_on_network",login).put("mode",mode).put("diagnostic_drops",dropped.get())));
             }
@@ -100,7 +100,7 @@ final class MarketLogs {
                 long due=at+seconds*1000L;
                 io.schedule(()->{
                     // Live monitoring already receives a stream. Do not compete for broker capacity.
-                    if(c.real.operating()||c.signingOut||!source.ready()||c.now()-due>1500||
+                    if(c.real.priority()||c.signingOut||!source.ready()||c.now()-due>1500||
                         latest.getOrDefault(s,0L)>=due||!LiveFlow.inSession(c.now()))return;
                     try{
                         JSONObject q=source.fetch(s,null,0);long received=c.now();
@@ -152,20 +152,20 @@ final class MarketLogs {
                 return;
             }
             if(!lastDaily.equals(day)){lastDaily=day;automaticRuns=0;}
-            if(automaticRuns>=2||automaticRuns>0&&!source.ready()||c.real.operating()||now<nextWake)return;
+            if(automaticRuns>=2||automaticRuns>0&&!source.ready()||c.real.priority()||now<nextWake)return;
             automaticRuns++;nextWake=now+300000;
             afterClose(day);
         }catch(Exception ignored){dropped.incrementAndGet();}
     }
     Future<Boolean> afterClose(String day){
         return io.submit(()->{
-            if(c.real.operating()||LiveFlow.inSession(c.now())||exporting.get()||c.now()<stamp(day,LENGTH+2))return true;
+            if(c.real.priority()||LiveFlow.inSession(c.now())||exporting.get()||c.now()<stamp(day,LENGTH+2))return true;
             try{
                 if(!c.db.init())return true;
                 var all=LogBook.signals(c.db,day);
                 String status;
                 try{status=enrich(day,all,false);}catch(Exception e){status=why(e);}
-                flush();if(c.real.operating()||exporting.get())return true;
+                flush();if(c.real.priority()||exporting.get())return true;
                 var report=new DayReview(this,day,all);
                 report.run(true);
                 status("STUDY",report.headline+" · "+day);c.db.revision++;
@@ -179,7 +179,7 @@ final class MarketLogs {
             boolean ok=false;String message;
             try{
                 var all=LogBook.signals(c.db,day);
-                boolean online=!c.real.operating()&&!LiveFlow.inSession(c.now())&&c.now()>=stamp(day,LENGTH+2);
+                boolean online=!c.real.priority()&&!LiveFlow.inSession(c.now())&&c.now()>=stamp(day,LENGTH+2);
                 if(online)try{enrich(day,all,true);}catch(Exception ignored){}
                 flush();var report=new DayReview(this,day,all);report.run(online);message=report.report;ok=true;
             }catch(Exception ex){message="Review unavailable. Original trading records remain on the device.";}
@@ -191,7 +191,7 @@ final class MarketLogs {
         int to=(int)Math.min(LENGTH,Math.floorDiv(now-stamp(day,0),60000L));
         if(to<1)return "NO_COMPLETED_MINUTES";
         if(!Rules.start(stamp(day,0)))return "OUTSIDE_NORMAL_CALENDAR";
-        if(c.real.operating())return "LIVE_PRIORITY";
+        if(c.real.priority())return "LIVE_PRIORITY";
         if(!source.ready())return "OFFLINE_CACHE";
         if(LiveFlow.inSession(now)&&(c.watching>0||c.following()))return "MONITORING_PRIORITY";
         List<String> work=new ArrayList<>(LogBook.universe(alerts));
@@ -199,7 +199,7 @@ final class MarketLogs {
         for(int i=0;i<work.size();i++){
             if(!interactive&&exporting.get())return "EXPORT_IN_PROGRESS";
             if(SystemClock.elapsedRealtime()-began>60000)return "TIME_BUDGET";
-            if(c.real.operating()||c.busy||!source.ready())return "PAUSED";
+            if(c.real.priority()||c.busy||!source.ready())return "PAUSED";
             String s=work.get(i);var prev=book.cache(day,s);
             if(interactive)progress="Checking minute data · "+(i+1)+" / "+work.size();
             if(prev.data().count<to&&(prev.at()==0||now-prev.at()>45000||
@@ -235,7 +235,7 @@ final class MarketLogs {
                 try{status=enrich(day,alerts,true);}catch(Exception ex){status=why(ex);}
                 progress="Writing the daily ZIP…";flush();
                 var report=new DailyZip(this,day,alerts,status);
-                report.reviewOnline=!c.real.operating()&&!LiveFlow.inSession(c.now());
+                report.reviewOnline=!c.real.priority()&&!LiveFlow.inSession(c.now());
                 try(var out=target.open()){
                     if(out==null)throw new IOException();
                     report.write(out);

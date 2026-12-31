@@ -21,7 +21,7 @@ public final class ShadowEngine {
         public final String campaign,symbol; public final Leg leg; public final Side side;
         public final long enteredAt,qty; public final double entry; final Plan plan;
         final boolean trailing;
-        final StepStop ladder;
+        StepStop ladder;
         private double extreme,stop,exitPrice,mark; private boolean armed; private long exitedAt;
         double mfe=Double.NEGATIVE_INFINITY,mae=Double.POSITIVE_INFINITY; long activation; private Exit reason;
         Position(String id,String sym,Leg kind,Side dir,Quote q,long n,Plan cfg,boolean trailing,boolean simple){
@@ -102,7 +102,7 @@ public final class ShadowEngine {
     }
     // The reservation stays fixed even after an exit. A lower current budget can only reduce it.
     private static double shortCash(Campaign c,double budget){
-        return Math.min(c.budget,budget)/2;
+        return Math.min(c.budget,budget)/(c.actions.products()?1:2);
     }
     long reversalUnits(String s,double price,double budget){
         Campaign c=active.get(s);
@@ -164,11 +164,11 @@ public final class ShadowEngine {
                 if(p.closed())continue;
                 p.tick(q);
                 if(!p.isLong()&&!p.closed())hasShort=true;
-                if(!p.closed()&&!p.armed()&&act.on(Actions.CLOSE)&&(p.isLong()||c.direct))
+                if(!p.closed()&&act.on(Actions.CLOSE)&&(act.products()?c.direct:!p.armed()&&(p.isLong()||c.direct)))
                     p.close(q,Exit.BOOK_PROFIT);
             }
-            // An existing short keeps its own fill, stop and high-water mark. Never stack it.
-            if(allowNew&&act.on(Actions.POST)&&!c.direct&&!hasShort){
+            // Legacy replays keep the original single short.
+            if(allowNew&&act.on(Actions.POST)&&!c.direct&&(!hasShort||c.actions.products())){
                 postShort(c,s,q,budget,plan);
             }
             return true;
@@ -188,7 +188,19 @@ public final class ShadowEngine {
         double used=0;
         for(Position p:c.legs)if(!p.closed())used+=p.entry*p.qty;
         double cap=shortCash(c,budget);
-        if(cap<q.bid||used+Math.floor(cap/q.bid)*q.bid>Math.min(c.budget,budget)+1e-7)return false;
+        if(cap<q.bid||used+Math.floor(cap/q.bid)*q.bid>Math.min(c.budget,budget)*(c.actions.products()?3:1)+1e-7)return false;
+        if(c.actions.products()&&hasSide(s,Side.SHORT)){
+            Position first=c.initial;
+            if(first==null||first.closed()||first.stop()<=q.ask)return false;
+            var extra=open(c,s,Leg.BOOK_SHORT,Side.SHORT,q);
+            if(extra==null)return false;
+            var fills=new StepStop.Fills();fills.add(first.qty,first.entry);fills.add(extra.qty,extra.entry);
+            for(Position p:new Position[]{first,extra}){
+                p.ladder=new StepStop(fills.average(),false,plan.tick,plan.hard);
+                p.ladder.tightenShort(first.stop());p.stop=p.ladder.stop();p.tick(q);
+            }
+            return true;
+        }
         double old=c.budget;c.budget=cap;c.cfg=plan;
         try{return open(c,s,Leg.BOOK_SHORT,Side.SHORT,q)!=null;}
         finally{c.budget=old;}

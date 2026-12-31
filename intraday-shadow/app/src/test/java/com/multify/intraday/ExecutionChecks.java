@@ -154,13 +154,13 @@ public class ExecutionChecks {
         assertFalse(db.action(id).has("retryUntil"));assertTrue(db.action(id).getString("result").contains("above +3%"));
         process(sell,200,100,200);assertEquals(1,db.engine(true).positions().size());
     }
-    @Test public void dualSimulationKeepsHalfBudgetLongAndRemembersVeto()throws Exception{
+    @Test public void dualSimulationKeepsFullBudgetLongAndRemembersVeto()throws Exception{
         db.simpleSettings(true,false);
         JSONObject release=helper.capture(db,BULL,t);
         var q=quote(t,100,100).put("day_change_perc",4.1).put("bid_quantity",1);
         c.process("ABC",release,CASH,q,t+1,t+3);
         var positions=db.engine(true).positions();assertEquals(1,positions.size());
-        assertTrue(positions.get(0).isLong());assertEquals(100,positions.get(0).qty);
+        assertTrue(positions.get(0).isLong());assertEquals(200,positions.get(0).qty);
         Journal restored=new Journal(helper.ctx);
         assertTrue(restored.init());assertEquals(1,restored.engine(true).positions().size());
         assertFalse(restored.engine(true).hasSide("ABC",ShadowEngine.Side.SHORT));restored.close();

@@ -14,7 +14,7 @@ final class FillReview {
     static JSONObject check(JSONObject leg,String part,Read read)throws Exception{
         String owner=leg.getString("owner"),sym=leg.getString("symbol"),day=leg.getString("day");
         String ref=leg.getString("ref")+part,id=leg.optString("id"+part);
-        String side=leg.optBoolean("short")==part.equals("E")?"SELL":"BUY";
+        String side=leg.optBoolean("short")== (part.equals("E")||part.equals("A"))?"SELL":"BUY";
         if(id.isEmpty()){
             var status=read.fetch(owner,"status",ref,0);
             match(ref.equals(status.getString("order_reference_id")));
@@ -23,7 +23,7 @@ final class FillReview {
         var detail=read.fetch(owner,"details",id,0);
         match(id.equals(detail.getString("groww_order_id"))&&ref.equals(detail.getString("order_reference_id"))&&
             sym.equals(detail.getString("trading_symbol"))&&"NSE".equals(detail.getString("exchange"))&&
-            "CASH".equals(detail.getString("segment"))&&"MIS".equals(detail.getString("product"))&&
+            "CASH".equals(detail.getString("segment"))&&leg.optString("product","MIS").equals(detail.getString("product"))&&
             side.equals(detail.getString("transaction_type"))&&
             (part.equals("S")?"SL":"LIMIT").equals(detail.getString("order_type")));
         long expected=BrokerBook.integer(detail,"filled_quantity"),ordered=BrokerBook.integer(detail,"quantity");
@@ -41,7 +41,7 @@ final class FillReview {
                 String trade=fill.getString("groww_trade_id");
                 match(!trade.isEmpty()&&seen.add(trade)&&id.equals(fill.getString("groww_order_id"))&&
                     sym.equals(fill.getString("trading_symbol"))&&"NSE".equals(fill.getString("exchange"))&&
-                    "CASH".equals(fill.getString("segment"))&&"MIS".equals(fill.getString("product"))&&
+                    "CASH".equals(fill.getString("segment"))&&leg.optString("product","MIS").equals(fill.getString("product"))&&
                     side.equals(fill.getString("transaction_type"))&&"COMPLETED".equals(fill.getString("trade_status")));
                 long at=StudySource.time(fill.getString("trade_date_time"));
                 long n=BrokerBook.integer(fill,"quantity");double p=fill.getDouble("price");
@@ -66,19 +66,19 @@ final class FillReview {
     static JSONObject verify(Collector c,String day,List<JSONObject> legs,JSONObject cache,Read read)throws Exception{
         String owner=c.api.accountKey;
         if(owner.isEmpty()||!Rules.day(c.now()).equals(day)||c.now()<MarketStudy.stamp(day,MarketStudy.LENGTH+2)
-            ||c.real.operating()||c.signingOut||!c.logs.source.ready())return cache;
+            ||c.real.priority()||c.signingOut||!c.logs.source.ready())return cache;
         long expires=SystemClock.elapsedRealtime()+55000;
         boolean halt=false;
         Set<String> names=new TreeSet<>();
         for(var leg:legs){
             if(!day.equals(leg.optString("day"))||!owner.equals(leg.optString("owner")))continue;
             names.add(leg.getString("symbol"));
-            for(String part:new String[]{"E","S","X"}){
+            for(String part:new String[]{"E","A","S","X"}){
                 if(!leg.has("sent"+part))continue;
                 String key=key(leg,part);
                 var old=cache.optJSONObject(key);
                 if(old!=null&&"MATCH".equals(old.optString("status"))&&old.optLong("revision")==leg.optLong("updated"))continue;
-                if(halt||c.real.operating()||SystemClock.elapsedRealtime()>expires)break;
+                if(halt||c.real.priority()||SystemClock.elapsedRealtime()>expires)break;
                 JSONObject evidence;
                 try{evidence=check(leg,part,read);}
                 catch(Exception e){
@@ -90,7 +90,7 @@ final class FillReview {
                 cache.put(key,evidence.put("checked_ms",c.now()).put("revision",leg.optLong("updated")));
             }
         }
-        if(!names.isEmpty()&&!halt&&!c.real.operating()&&SystemClock.elapsedRealtime()<=expires){
+        if(!names.isEmpty()&&!halt&&!c.real.priority()&&SystemClock.elapsedRealtime()<=expires){
             try{
                 JSONArray positions=read.fetch(owner,"positions","MIS",0).getJSONArray("positions");
                 for(String sym:names){

@@ -120,7 +120,7 @@ final class DayReview {
     void run(boolean online)throws Exception{
         evidence=store.snapshot(day,"broker");
         sectors=store.snapshot(day,"sectors");
-        if(online&&completeDay&&!LiveFlow.inSession(now)&&!c.real.operating()){
+        if(online&&completeDay&&!LiveFlow.inSession(now)&&!c.real.priority()){
             evidence=FillReview.verify(c,day,live,evidence,logs.source::evidence);
             store.snapshot(day,"broker",evidence);
             if(!alerts.isEmpty()||!live.isEmpty())logs.store.sectors.refresh(c,day);

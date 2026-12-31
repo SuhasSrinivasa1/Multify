@@ -17,6 +17,13 @@ import java.util.function.BooleanSupplier;
  * for each authorization. The only other calls in the application remain read-only. */
 final class GrowwOrders implements LiveFlow.Market {
     private final ReadOnly api;
+    final Map<String,LiveFlow.Price> stream=new ConcurrentHashMap<>();
+    public boolean products(){return true;}
+    public JSONObject trigger(String id)throws Exception{return read(ReadOnly.Route.GTT,id,true);}
+    public long deliveryNet(String sym,boolean carried)throws Exception{
+        if(!carried)return BrokerReads.net(read(ReadOnly.Route.POSITIONS,null,true).getJSONArray("positions"),sym,"CNC");
+        return ProductBook.held(read(ReadOnly.Route.HOLDINGS,null,true).getJSONArray("holdings"),sym);
+    }
     final String account;
     final long epoch;
     private final BooleanSupplier entryAllowed;
@@ -130,26 +137,38 @@ final class GrowwOrders implements LiveFlow.Market {
         return new LiveFlow.Draft(q.bid(),quantity,Math.min(deadline,q.stamp()+3000),preview,q);
     }
     public LiveFlow.Plan plan(String sym,boolean sell,double cap,double low,double high,long until)throws Exception{
-        return complete(sym,sell,cap,low,high,null,until,false);
+        return routePlan(sym,sell,cap,low,high,until,ProductBook.expected(null,null));
+    }
+    public LiveFlow.Plan routePlan(String sym,boolean sell,double cap,double low,double high,long until,ProductBook expected)throws Exception{
+        return complete(sym,sell,cap,low,high,null,until,low==0&&high==0,expected);
     }
     public LiveFlow.Plan reversal(String sym,double cap,LiveFlow.Draft draft,long deadline)throws Exception{
-        return complete(sym,true,cap,0,0,draft,deadline,true);
+        return complete(sym,true,cap,0,0,draft,deadline,true,ProductBook.expected(null,null));
     }
     private LiveFlow.Plan complete(String sym,boolean sell,double cap,double low,double high,
-                                   LiveFlow.Draft draft,long until,boolean reversing)throws Exception{
+                                   LiveFlow.Draft draft,long until,boolean reversing,ProductBook expected)throws Exception{
         check();var ins=instrument(sym);
         long version=version(),at=now();
         need(at<until&&Rules.start(at),"Entry window closed");
-        var verified=BrokerReads.preflight(this::regular,sym,at,version);
+        need(sell||api.ddpi,"Delivery requires active Groww DDPI for the overnight GTT");
+        var verified=BrokerReads.products(this::regular,sym,at,version,expected);
         check();need(version==version(),"Account changed during checks");
         var funds=verified.snapshot();cached=funds;
-        var q=verified.quote();
+        var q=DepthBook.combine(verified.quote(),stream.get(sym),now());
+        for(int i=0;!q.usable(now())&&i<2&&now()+400<until&&now()-at<1600;i++){
+            if(api.logs!=null)api.logs.status("STALE_BOOK",sym+" · checking newer depth, age ms "+(now()-q.stamp()));
+            Thread.sleep(150);
+            q=DepthBook.combine(poll(sym),stream.get(sym),now());
+        }
+        need(q.usable(now()),"No fresh trade or timestamped bid and ask · no order sent");
+        if(api.logs!=null)api.logs.status("ENTRY_BOOK",sym+" · bid "+q.bid()+" × "+q.bids()+" · ask "+q.ask()+" × "+q.offers()+
+            " · age ms "+(now()-q.stamp()));
         if(reversing){
             if(draft!=null&&draft.deadline()>=now()&&draft.reference()>0)low=high=draft.reference();
             else low=high=q.bid();
         }
-        var plan=LiveFlow.plan(sym,sell,cap,low,high,until,ins.tick(),ins.limit(),q,funds.cash(),funds.funds(),
-            (price,units)->api.required(api.token(),sym,price,units,sell,network,epoch),this::now);
+        var plan=LiveFlow.plan(sym,sell,cap,low,high,until,ins.tick(),ins.limit(),q,funds.cash(),sell?funds.funds():funds.delivery(),
+            (price,units)->api.required(api.token(),sym,price,units,sell,network,epoch,sell?"MIS":"CNC"),this::now);
         need(same()&&version==version()&&now()>=at&&now()-at<2500,"Account snapshot changed or expired");
         return plan;
     }
@@ -157,20 +176,39 @@ final class GrowwOrders implements LiveFlow.Market {
         return tracked(operation,body,deadline,null);
     }
     public JSONObject tracked(String operation,JSONObject body,long deadline,LiveFlow.Timing mark)throws Exception{
+        boolean smart=operation.startsWith("gtt");
+        String smartId=body.optString("smart_order_id");
+        if(smart){
+            need(deadline==0&&mark!=null,"Invalid delivery protection request");
+            if(!operation.equals("gttCreate"))need(smartId.matches("[A-Za-z0-9_-]{1,80}"),"Invalid smart order identity");
+            if(!operation.equals("gttCancel"))DeliveryStop.validateBody(body,operation.equals("gttCreate"));
+        }
         String path=switch(operation){
+            case "gttCreate"->"order-advance/create";
+            case "gttModify"->"order-advance/modify/"+smartId;
+            case "gttCancel"->"order-advance/cancel/CASH/GTT/"+smartId;
             case "create"->"order/create";
             case "modify"->"order/modify";
             case "cancel"->"order/cancel";
             default->throw new IOException();
         };
         if(!"CASH".equals(body.getString("segment")))throw new IOException();
-        if(operation.equals("create")){
-            if(!"NSE".equals(body.getString("exchange"))||!"MIS".equals(body.getString("product"))||
+        if(smart){
+            body=new JSONObject(body.toString());body.remove("smart_order_id");
+        }else if(operation.equals("create")){
+            String ref=body.getString("order_reference_id");
+            boolean delivery="CNC".equals(body.getString("product"));
+            if(delivery){
+                need(ref.endsWith("E")&&deadline>0&&api.ddpi&&"BUY".equals(body.getString("transaction_type"))||
+                     ref.endsWith("X")&&deadline==0&&"SELL".equals(body.getString("transaction_type")),"Invalid CNC direction");
+            }else need(("E".equals(ref.substring(ref.length()-1))||ref.endsWith("A"))?
+                 deadline>0&&"SELL".equals(body.getString("transaction_type")):deadline==0&&"BUY".equals(body.getString("transaction_type")),"Invalid MIS direction");
+            if(!"NSE".equals(body.getString("exchange"))||!delivery&&!"MIS".equals(body.getString("product"))||
                 !"DAY".equals(body.getString("validity"))||!SignalParser.valid(body.getString("trading_symbol"))||
-                !body.getString("order_reference_id").matches("M[0-9a-f]{16}[ESX]")||
+                !body.getString("order_reference_id").matches("M[0-9a-f]{16}[EASX]")||
                 !body.getString("transaction_type").matches("BUY|SELL"))throw new IOException();
         }else if(!body.getString("groww_order_id").matches("[A-Za-z0-9_-]{1,80}"))throw new IOException();
-        if(!operation.equals("cancel")){
+        if(!smart&&!operation.equals("cancel")){
             if(!body.getString("order_type").matches("LIMIT|SL")||!(body.getDouble("price")>0)||body.getLong("quantity")<=0)
                 throw new IOException();
         }
@@ -179,12 +217,12 @@ final class GrowwOrders implements LiveFlow.Market {
         check();
         if(now()<api.until)throw new ReadOnly.Fault("Broker rate limit · check orders in Groww");
         String bearer=api.token();
-        byte[] raw=body.toString().getBytes(StandardCharsets.UTF_8);
+        byte[] raw=operation.equals("gttCancel")?new byte[0]:body.toString().getBytes(StandardCharsets.UTF_8);
         long began=SystemClock.elapsedRealtime();int httpStatus=-1;
         var c=(HttpsURLConnection)network.openConnection(new URL("https://api.groww.in/v1/"+path));
         try{
             c.setInstanceFollowRedirects(false);c.setUseCaches(false);
-            c.setConnectTimeout(2500);c.setReadTimeout(3000);c.setRequestMethod("POST");c.setDoOutput(true);
+            c.setConnectTimeout(2500);c.setReadTimeout(3000);c.setRequestMethod(operation.equals("gttModify")?"PUT":"POST");c.setDoOutput(true);
             c.setFixedLengthStreamingMode(raw.length);
             c.setRequestProperty("Authorization","Bearer "+bearer);c.setRequestProperty("X-API-VERSION","1.0");
             c.setRequestProperty("Content-Type","application/json");c.setRequestProperty("Accept","application/json");

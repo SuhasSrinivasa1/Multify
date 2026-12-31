@@ -238,7 +238,7 @@ final class DailyZip {
             if(review!=null)review.write(this);
             else{start("daily_review.txt");line("Study incomplete. Retry after close. Original logs included.");end();}
             start("manifest.json");
-            line(new JSONObject().put("format","multify-log-3.5.0").put("date_ist",day).put("timezone","Asia/Kolkata")
+            line(new JSONObject().put("format","multify-log-3.6.0").put("date_ist",day).put("timezone","Asia/Kolkata")
                 .put("review_status",reviewStatus).put("export_started",ist(asof)).put("history_check",status).put("alert_count",alerts.size())
                 .put("studied_alerts",count).put("alerts_with_prior_close",usable).put("alerts_with_full_session",complete)
                 .put("sample_rows",points.size()).put("features",new JSONArray(Arrays.asList(NAMES)))
@@ -250,12 +250,12 @@ final class DailyZip {
                 .put("daily_loss_limit_inr",2000).put("daily_full_size_only",true)
                 .put("real_daily_lock",c.real.loss.locked(day)).put("paper_daily_lock",c.db.prefs.contains("paperLoss."+day))
                 .put("real_lock_net_paise",c.real.ledger.contains(LiveRisk.key(day))?c.real.ledger.getLong(LiveRisk.key(day),0):JSONObject.NULL)
-                .put("max_short_day_gain_pct",3).put("stop_pct",2).put("trail_activation_pct",0.50).put("step_pct",0.10).toString(2));
+                .put("max_short_day_gain_pct",3).put("stop_pct",2).put("trail_activation_pct",0.30).put("step_pct",0.10).toString(2));
             end();start("README.txt");line(GUIDE);end();
         }
     }
     static final String GUIDE="""
-        Multify 3.5 daily research log
+        Multify 3.6 daily research log
         Times are IST or Unix milliseconds. Use date_ist and sample_key to join and deduplicate repeated exports.
         These files contain prices, quantities and trade results. Share only where appropriate.
 
@@ -271,7 +271,7 @@ final class DailyZip {
         book_pressure.csv uses the first available post-alert depth and later midpoint changes. Pressure uses +/-0.15 L1 imbalance.
         market_regimes.csv uses earlier complete bars. UP requires Nifty +0.10% over 5 minutes and 60% positive sample breadth.
         DOWN uses -0.10% and 40%. The rest are MIXED or INSUFFICIENT. These labels are descriptive only.
-        strategy_replay.csv treats each opportunity independently. CURRENT is a model of immediate entry and the 2%, 0.50%, 0.10% ladder.
+        strategy_replay.csv treats each opportunity independently. CURRENT is a model of immediate entry and the 2%, 0.30%, 0.10% ladder.
         WAIT needs a usable quote within two seconds of the target. Longer waits are research only, outside the live alert deadline.
         Momentum uses the same direction for the Nifty five-minute change and the stock excess return. Book pressure uses L1.
         ATR_STOP uses 1.5 times prior 14-minute ATR as a percentage, bounded from 0.5% to 2%. Trail variants change activation only.

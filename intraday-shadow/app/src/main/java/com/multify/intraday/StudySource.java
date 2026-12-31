@@ -35,7 +35,7 @@ class StudySource {
         return get(query(symbol,day,to),day!=null,"");
     }
     JSONObject evidence(String owner,String path,String id,int page)throws Exception{
-        if(owner.isEmpty()||!owner.equals(c.api.accountKey)||LiveFlow.inSession(c.now())||c.real.operating()||
+        if(owner.isEmpty()||!owner.equals(c.api.accountKey)||LiveFlow.inSession(c.now())||c.real.priority()||
             c.signingOut||!ready()||!c.api.valid())throw new Unavailable("PAUSED");
         if(!id.matches("[A-Za-z0-9_-]{1,80}")||page<0||page>=20)throw new Unavailable("BAD_KEY");
         String url=switch(path){
@@ -49,11 +49,11 @@ class StudySource {
     }
     private JSONObject get(String uri,boolean bars,String owner)throws Exception{
         if(!ready())throw new Unavailable("OFFLINE");
-        if(bars&&c.real.operating())throw new Unavailable("LIVE_PRIORITY");
+        if(bars&&c.real.priority())throw new Unavailable("LIVE_PRIORITY");
         long t=SystemClock.elapsedRealtime();
         if(t<blocked)throw new Unavailable("COOLDOWN");
         while(!calls.isEmpty()&&calls.peekFirst()<=t-60000)calls.removeFirst();
-        boolean concurrent=LiveFlow.inSession(c.now())||c.real.operating()||c.watching>0;
+        boolean concurrent=LiveFlow.inSession(c.now())||c.real.priority()||c.watching>0;
         if(concurrent&&calls.size()>=14)throw new Unavailable("DATA_BUDGET");
         long wait=last+(concurrent?1100:350)-t;
         if(last!=0&&wait>0)Thread.sleep(wait);
@@ -63,7 +63,7 @@ class StudySource {
             if(!api.researchAddress(net))throw new Unavailable("IP_UNVERIFIED");
             verified=net;verifiedEpoch=epoch;verifiedAt=t;
         }
-        if(!ready()||epoch!=api.epoch||!net.equals(api.network())||bars&&c.real.operating())throw new Unavailable("PAUSED");
+        if(!ready()||epoch!=api.epoch||!net.equals(api.network())||bars&&c.real.priority())throw new Unavailable("PAUSED");
         if(!owner.isEmpty()&&(!owner.equals(api.accountKey)||c.signingOut||LiveFlow.inSession(c.now())))throw new Unavailable("PAUSED");
         HttpsURLConnection h=(HttpsURLConnection)net.openConnection(new URL(uri));
         try{
@@ -71,7 +71,7 @@ class StudySource {
             h.setConnectTimeout(1800);h.setReadTimeout(bars?3500:1800);
             h.setRequestProperty("Accept","application/json");h.setRequestProperty("X-API-VERSION","1.0");
             h.setRequestProperty("Authorization","Bearer "+api.token());
-            if(epoch!=api.epoch||!net.equals(api.network())||!ready()||bars&&c.real.operating())throw new Unavailable("PAUSED");
+            if(epoch!=api.epoch||!net.equals(api.network())||!ready()||bars&&c.real.priority())throw new Unavailable("PAUSED");
             last=SystemClock.elapsedRealtime();calls.addLast(last);
             int status=h.getResponseCode();
             if(status!=200){
@@ -80,7 +80,7 @@ class StudySource {
             }
             JSONObject obj=new JSONObject(ReadOnly.read(h.getInputStream(),524288));
             if(epoch!=api.epoch||!net.equals(api.network())||!"SUCCESS".equalsIgnoreCase(obj.optString("status")))throw new Unavailable("RESPONSE");
-            if(!owner.isEmpty()&&(!owner.equals(api.accountKey)||c.signingOut||c.real.operating()))throw new Unavailable("PAUSED");
+            if(!owner.isEmpty()&&(!owner.equals(api.accountKey)||c.signingOut||c.real.priority()))throw new Unavailable("PAUSED");
             return obj.getJSONObject("payload");
         }finally{h.disconnect();}
     }

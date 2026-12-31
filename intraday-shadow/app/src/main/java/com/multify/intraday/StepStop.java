@@ -5,7 +5,7 @@ import java.math.RoundingMode;
 
 /** Fixed thresholds in basis points, applied to the quantity-weighted entry. */
 final class StepStop {
-    static final int ARM=50, STEP=10;
+    static final int ARM=30, STEP=10;
     static final double HARD=.02;
     static final class Fills {
         private BigDecimal amount=BigDecimal.ZERO;
@@ -34,6 +34,10 @@ final class StepStop {
         previous=average;
     }
     private double rounded(double raw){return Rules.quantize(raw,tick,!longSide);}
+    void tightenShort(double ceiling){
+        if(longSide||!(ceiling>0))throw new IllegalArgumentException();
+        stop=Math.min(stop,ceiling);
+    }
     boolean armed(){return locked>=ARM;}
     double stop(){return stop;}
     int lockedBps(){return locked;}

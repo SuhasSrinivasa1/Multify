@@ -82,7 +82,7 @@ final class DailySession {
         synchronized(c){
             if(!api.saved()||c.signingOut||connected())return Outcome.IDLE;
             if(c.busy)return Outcome.RETRY;
-            if(c.real.operating()){
+            if(!c.real.safeToConnect()){
                 if(c.real.exposed()&&scheduledRun){message=REVIEW;c.notice.login(REVIEW);c.db.revision++;}
                 return Outcome.IDLE;
             }
@@ -103,7 +103,7 @@ final class DailySession {
                 }
             }
             if(!api.valid()){
-                if(!api.saved()||c.signingOut||c.real.operating())return Outcome.IDLE;
+                if(!api.saved()||c.signingOut||!c.real.safeToConnect())return Outcome.IDLE;
                 if(!c.db.prefs.edit().putBoolean("pause",true).commit())throw new ReadOnly.Fault("Local storage");
                 api.signIn("","","",true,false,true);
             }

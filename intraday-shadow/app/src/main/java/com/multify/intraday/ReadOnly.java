@@ -22,7 +22,8 @@ class ReadOnly {
         COST("margins/detail/orders?segment=CASH"), QUOTE("live-data/quote?exchange=NSE&segment=CASH&trading_symbol="),
         DETAIL("order/detail/"), REFERENCE("order/status/reference/"), ORDERS("order/list?segment=CASH&page=0&page_size=100"),
         ACTIVE_OCO("order-advance/list?segment=CASH&smart_order_type=OCO&status=ACTIVE&page=0&page_size=50"),
-        POSITIONS("positions/user?segment=CASH"), HISTORY("historical/candles?exchange=NSE&segment=CASH&groww_symbol=NSE-");
+        HOLDINGS("holdings/user"), ACTIVE_GTT("order-advance/list?segment=CASH&smart_order_type=GTT&status=ACTIVE&page=0&page_size=50"),
+        GTT("order-advance/status/CASH/GTT/internal/"), POSITIONS("positions/user?segment=CASH"), HISTORY("historical/candles?exchange=NSE&segment=CASH&groww_symbol=NSE-");
         final String path;Route(String p){path=p;}
     }
     static class Fault extends Exception {
@@ -45,6 +46,7 @@ class ReadOnly {
     private volatile String expectedAddress="";
     private volatile long matchedAt;
     volatile long epoch;
+    volatile boolean ddpi;
     volatile int openMis=-1;
     volatile double clearCash=Double.NaN;
     volatile String orders="Not checked",accountKey="";
@@ -204,7 +206,7 @@ class ReadOnly {
     }
     synchronized void forget(){credentials.edit().clear().commit();clear();}
     synchronized void clear(){
-        invalidateAddress();epoch++;accountKey="";orders="Not checked";openMis=-1;clearCash=Double.NaN;
+        invalidateAddress();epoch++;ddpi=false;accountKey="";orders="Not checked";openMis=-1;clearCash=Double.NaN;
         store.edit().clear().commit();profile="Signed out";ip=data=exposure="Not checked";
         positions="";last="Offline";funds=Double.NaN;cost="No estimate";checked=0;
     }
@@ -226,6 +228,16 @@ class ReadOnly {
         return request(path,bearer,symbol,body,null,epoch,false);
     }
     JSONObject request(Route path,String bearer,String symbol,String body,Network pinned,long version,boolean urgent)throws Exception{
+        return request(path,bearer,symbol,body,pinned,version,urgent,false);
+    }
+    static final String STREAM_URL="https://api.groww.in/v1/"+Route.STREAM.path;
+    static boolean socketAlias(String location){
+        // Only the SDK endpoint with the final slash removed. Never follow a server-supplied URL.
+        if(location==null)return false;
+        String canonical=STREAM_URL.substring(0,STREAM_URL.length()-1);
+        return canonical.equals(location)||canonical.substring("https://api.groww.in".length()).equals(location);
+    }
+    private JSONObject request(Route path,String bearer,String symbol,String body,Network pinned,long version,boolean urgent,boolean alternate)throws Exception{
         long now=System.currentTimeMillis();
         if(now<until)throw new Fault("Cooling down");
         synchronized(this){
@@ -236,6 +248,11 @@ class ReadOnly {
         if(path==Route.QUOTE&&!SignalParser.valid(symbol))throw new Fault("Invalid symbol");
         if(bearer==null||bearer.isEmpty()||bearer.contains("\n")||bearer.contains("\r"))throw new Fault("Invalid credentials");
         String url="https://api.groww.in/v1/"+path.path+(path==Route.QUOTE?URLEncoder.encode(symbol,"UTF-8"):"");
+        if(path==Route.STREAM&&alternate)url=STREAM_URL.substring(0,STREAM_URL.length()-1);
+        if(path==Route.GTT){
+            if(symbol==null||!symbol.matches("[A-Za-z0-9_-]{1,80}"))throw new Fault("Invalid smart order ID");
+            url+=symbol;
+        }
         if(path==Route.DETAIL){
             if(symbol==null||!symbol.matches("[A-Za-z0-9_-]{1,80}"))throw new Fault("Invalid order ID");
             url+=symbol+"?segment=CASH";
@@ -275,6 +292,11 @@ class ReadOnly {
             }
             int code=c.getResponseCode();httpStatus=code;
             if(pinned!=null&&epoch!=version)throw new Fault("Session changed");
+            if(path==Route.STREAM&&!alternate&&(code==307||code==308)&&epoch==version){
+                boolean allowed=socketAlias(c.getHeaderField("Location"));
+                if(logs!=null)logs.status("STREAM",allowed?"Canonical socket path":"Unrecognized redirect · polling only");
+                if(allowed){c.disconnect();return request(path,bearer,symbol,body,pinned,version,urgent,true);}
+            }
             if(code>=300||code<200){
                 if(code==401&&path!=Route.STREAM)clear();
                 if(code==429)backoff(c.getHeaderField("Retry-After"));
@@ -288,6 +310,7 @@ class ReadOnly {
             if(!"SUCCESS".equalsIgnoreCase(r.optString("status")))throw new Fault("Broker rejected read");
             synchronized(this){if(System.currentTimeMillis()>=until)streak=0;}
             JSONObject payload=r.getJSONObject("payload");
+            if(path==Route.QUOTE)DepthBook.normalize(payload);
             if(path==Route.QUOTE&&logs!=null)try{logs.quote(symbol,payload,System.currentTimeMillis(),"REST");}
                 catch(RuntimeException ignored){}
             return payload;
@@ -362,6 +385,7 @@ class ReadOnly {
         JSONObject p=request(Route.PROFILE,t,null,null);boolean cash=false;
         JSONArray a=p.getJSONArray("active_segments");for(int i=0;i<a.length();i++)cash|="CASH".equalsIgnoreCase(a.optString(i));
         if(!p.optBoolean("nse_enabled")||!cash){profile="CASH unavailable";throw new Fault(profile);}
+        ddpi=Boolean.TRUE.equals(p.opt("ddpi_enabled"));
         String id=p.optString("ucc","").trim();
         accountKey=id.isEmpty()||id.equals("null")?"":Journal.hash("Groww/NSE/"+id);
         profile="NSE cash enabled";margin(t);
@@ -436,8 +460,11 @@ class ReadOnly {
         return required(t,sym,price,qty,sell,null,epoch);
     }
     double required(String t,String sym,double price,long qty,boolean sell,Network pinned,long version)throws Exception{
+        return required(t,sym,price,qty,sell,pinned,version,"MIS");
+    }
+    double required(String t,String sym,double price,long qty,boolean sell,Network pinned,long version,String product)throws Exception{
         JSONObject order=new JSONObject().put("trading_symbol",sym).put("quantity",qty).put("price",price)
-            .put("transaction_type",sell?"SELL":"BUY").put("order_type","LIMIT").put("product","MIS").put("exchange","NSE");
+            .put("transaction_type",sell?"SELL":"BUY").put("order_type","LIMIT").put("product",product).put("exchange","NSE");
         String body=new JSONArray().put(order).toString();
         double req=(pinned==null?request(Route.COST,t,null,body):request(Route.COST,t,null,body,pinned,version,false)).getDouble("total_requirement");
         if(!Double.isFinite(req)||req<=0)throw new Fault("Unknown requirement");return req;

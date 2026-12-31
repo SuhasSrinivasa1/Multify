@@ -26,7 +26,7 @@ final class ReviewChecks {
         check(simulate(setup,"WAIT_30S").entryAt()==t+30000);
         check(simulate(setup,"ATR_STOP").hardPct()==.75);
         check(simulate(setup,"CURRENT").hardPct()==2);
-        check(simulate(setup,"CURRENT").armPct()==.5);
+        check(simulate(setup,"CURRENT").armPct()==.3);
         check(simulate(setup,"TRAIL_75").armPct()==.75);
         var streamOnly=new Book(t,100,100,1000,1000,false,0,0,0,Double.NaN,10,"STREAM");
         var recovered=set(Arrays.asList(streamOnly,at(1,99.9,true),at(2,99.7,true)),true,2,EMPTY);

@@ -10,6 +10,7 @@ final class DayRisk {
     private double atStops;
     boolean incomplete,stale;
     int positions;
+    void reserve(double rupees){charges+=rupees;atStops-=rupees;}
     double net(){return realized+floating-charges;}
     double projected(){return Math.min(net(),atStops);}
     private static long down(double rupees){return (long)Math.floor(rupees*100+1e-7);}

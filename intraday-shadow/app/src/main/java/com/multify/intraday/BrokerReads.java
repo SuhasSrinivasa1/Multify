@@ -30,13 +30,13 @@ final class BrokerReads {
         catch(TimeoutException e){throw new ReadOnly.Fault("Broker read timed out · check Groww");}
     }
     interface Reader {JSONObject read(ReadOnly.Route route,String sym)throws Exception;}
-    record Account(JSONArray positions,double cash,double funds,long at,long generation){}
+    record Account(JSONArray positions,double cash,double funds,long at,long generation,double delivery){}
     record Bundle(Account snapshot,LiveFlow.Price quote){}
     static Account parse(JSONObject positions,JSONObject margin,long at,long generation)throws Exception{
         var rows=positions.getJSONArray("positions");double cash=margin.getDouble("clear_cash");
         double funds=margin.getJSONObject("equity_margin_details").getDouble("mis_balance_available");
         need(Double.isFinite(cash)&&Double.isFinite(funds),"Invalid broker margin");
-        return new Account(rows,cash,funds,at,generation);
+        return new Account(rows,cash,funds,at,generation,margin.getJSONObject("equity_margin_details").optDouble("cnc_balance_available"));
     }
     static Account snapshot(Reader reader,long at,long generation)throws Exception{
         var positions=submit(ACCOUNT,()->reader.read(ReadOnly.Route.POSITIONS,null));
@@ -62,11 +62,24 @@ final class BrokerReads {
         for(int i=0;i<oco.length();i++)if(sym==null||sym.equals(oco.getJSONObject(i).getString("trading_symbol")))
             throw new ReadOnly.Fault("An existing OCO order needs review");
     }
-    static long net(JSONArray rows,String symbol)throws Exception{
+    static Bundle products(Reader reader,String sym,long now,long generation,ProductBook expected)throws Exception{
+        var orders=submit(ACCOUNT,()->reader.read(ReadOnly.Route.ORDERS,null).getJSONArray("order_list"));
+        var oco=submit(ACCOUNT,()->reader.read(ReadOnly.Route.ACTIVE_OCO,null).getJSONArray("orders"));
+        var smart=submit(ACCOUNT,()->reader.read(ReadOnly.Route.ACTIVE_GTT,null).getJSONArray("orders"));
+        var held=submit(ACCOUNT,()->reader.read(ReadOnly.Route.HOLDINGS,null).getJSONArray("holdings"));
+        var price=submit(ACCOUNT,()->quote(reader.read(ReadOnly.Route.QUOTE,sym)));
+        try{
+            Account account=snapshot(reader,now,generation);
+            expected.verify(sym,account.positions,get(held),get(orders),get(oco),get(smart));
+            return new Bundle(account,get(price));
+        }catch(JSONException malformed){throw new ReadOnly.Fault("Groww preflight missing an account, order or quote field");}
+    }
+    static long net(JSONArray rows,String symbol)throws Exception{return net(rows,symbol,"MIS");}
+    static long net(JSONArray rows,String symbol,String product)throws Exception{
         long units=0;boolean seen=false;
         for(int i=0;i<rows.length();i++){
             var row=rows.getJSONObject(i);
-            if(!symbol.equals(row.getString("trading_symbol"))||!"MIS".equals(row.getString("product")))continue;
+            if(!symbol.equals(row.getString("trading_symbol"))||!product.equals(row.getString("product")))continue;
             double n=row.getDouble("quantity");
             if(seen||!"NSE".equals(row.getString("exchange"))||!Double.isFinite(n)||Math.rint(n)!=n||Math.abs(n)>Integer.MAX_VALUE)
                 throw new ReadOnly.Fault("Verify broker position in Groww");
@@ -75,9 +88,7 @@ final class BrokerReads {
         return units;
     }
     static LiveFlow.Price quote(JSONObject q)throws Exception{
-        return new LiveFlow.Price(q.getDouble("bid_price"),q.getDouble("offer_price"),
-            FeedWire.millis(q.getLong("last_trade_time")),q.getLong("bid_quantity"),q.getLong("offer_quantity"),
-            q.getDouble("lower_circuit_limit"),q.getDouble("upper_circuit_limit"),ShortRule.from(q));
+        return DepthBook.quote(q);
     }
     static LiveFlow.Inspection inspectStop(Callable<JSONObject> order,Callable<Long> net,long began)throws Exception{
         return inspectOn(RISK,order,net,began);

@@ -35,7 +35,7 @@ final class Collector {
     private Collector(Context c){
         this(c,new ReadOnly(c));
         api.monitorNetwork(()->{
-            if(real.operating())real.pause("Network changed · check Groww");
+            if(real.armed||real.starting||!real.safeToConnect())real.pause("Network changed · check Groww");
             desk.cancel("Network changed");notice.warn("Network changed. Reconnect Groww and check open trades.");
             db.prefs.edit().putBoolean("pause",true).apply();db.revision++;
         });
@@ -98,11 +98,12 @@ final class Collector {
             ReadOnly.Instrument info=api.symbols.get(s);
             if(info!=null&&!info.exchangeToken().isEmpty())symbols.put(s,info.exchangeToken());
         }
-        for(String s:real.symbols){
+        Set<String> liveNames=new HashSet<>(real.symbols);liveNames.addAll(real.preflight);
+        for(String s:liveNames){
             var i=api.symbols.get(s);
             if(i!=null&&!i.exchangeToken().isEmpty())symbols.put(s,i.exchangeToken());
         }
-        feed.sync((enabled()&&(allow()||!watch.isEmpty()))||real.operating(),symbols);
+        feed.sync((enabled()&&(allow()||!watch.isEmpty()))||real.priority(),symbols);
     }
     private void warm(){
         if(loading||!enabled()||Rules.day(now()).equals(api.tradingDay))return;
@@ -113,7 +114,7 @@ final class Collector {
         });
     }
     void resume(){
-        logs.resume();
+        logs.resume();real.standby.resume();
         lane.execute(()->{
             if(!db.init()){notice.warn("Cannot recover the trade journal");return;}
             long now=now();
@@ -381,7 +382,7 @@ final class Collector {
                         if(!choice.on(Actions.POST))block="Short switch off";
                         else if(!engine.direct(s)&&!veto.isEmpty()&&
                                 (block.isEmpty()||transientBlock(block)))block=veto;
-                        if(block.isEmpty()&&!engine.direct(s)&&!engine.hasSide(s,ShadowEngine.Side.SHORT)){
+                        if(block.isEmpty()&&!engine.direct(s)&&(choice.products()||!engine.hasSide(s,ShadowEngine.Side.SHORT))){
                             long next=engine.reversalUnits(s,b,cash);
                             if(!risk.permits(DayRisk.required(next,b,in.tick(),true)))
                                 block=risk.stale||risk.incomplete?DayRisk.WAIT:DayRisk.SKIP;

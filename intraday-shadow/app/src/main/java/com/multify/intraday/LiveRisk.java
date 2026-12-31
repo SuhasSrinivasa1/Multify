@@ -43,9 +43,14 @@ final class LiveRisk {
                 }
                 boolean sell=row.getBoolean("short");
                 double avg=row.getDouble("average"),limit=row.optDouble("priceS",0);
-                if(row.optBoolean("flat")&&s+x!=qty||row.optLong("fillE",qty)!=qty)r.incomplete=true;
+                if(row.optBoolean("flat")&&s+x!=qty||row.optLong("fillE",qty)+row.optLong("fillA")!=qty)r.incomplete=true;
                 if(qty>s+x&&limit<=0)limit=DayRisk.initial(avg,row.getDouble("tick"),sell);
                 long last=row.optLong("quoteStamp",row.optLong("fillAt"));
+                if(row.optLong("fillA")>0){
+                    double first=row.optLong("fillE")*row.optDouble("avgE"),extra=row.optLong("fillA")*row.optDouble("avgA");
+                    r.reserve(Math.max(0,Rules.fee(first)+Rules.fee(extra)-Rules.fee(first+extra))*1.18);
+                }
+                if("CNC".equals(row.optString("product")))r.reserve(qty*avg*.0022+25);
                 r.add(sell,qty,avg,s,row.optDouble("avgS",0),x,row.optDouble("avgX",0),
                     row.optDouble("last",avg),limit,now>=last&&now-last<=3000);
             }

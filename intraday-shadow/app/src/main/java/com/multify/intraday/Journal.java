@@ -140,9 +140,9 @@ final class Journal extends SQLiteOpenHelper {
     }
     Actions actions(){return Actions.parse(prefs.getString("actions",""+Actions.SIMPLE));}
     synchronized void simpleSettings(boolean dual,boolean shortOnSell)throws Exception{
-        int bits=(Actions.SIMPLE&~Actions.POST)|(dual?Actions.COUNTER:0)|(shortOnSell?Actions.POST:0);
+        int bits=Actions.PRODUCTS|(Actions.SIMPLE&~Actions.POST)|(dual?Actions.COUNTER:0)|(shortOnSell?Actions.POST:0);
         if(!prefs.edit().putString("actions",""+bits).putString("hard","2")
-             .putString("arm","0.50").putString("trail","0.10").putString("fast","1").commit())throw new IOException();
+             .putString("arm","0.30").putString("trail","0.10").putString("fast","1").commit())throw new IOException();
         revision++;
     }
     boolean fast(){return !"0".equals(prefs.getString("fast","1"));}
@@ -182,7 +182,7 @@ final class Journal extends SQLiteOpenHelper {
         switch(op){
             case "BUY":case "SHORT":return allow&&e.release(id,s,q,j.getDouble("budget"),new ShadowEngine.Plan(j.getDouble("tick"),j.getDouble("arm"),j.getDouble("trail"),j.getDouble("hard")),actions,op.equals("SHORT"),j.optBoolean("skipCounter"));
             case "BOOK":return e.book(id,s,q,allow,actions,j.getDouble("budget"),new ShadowEngine.Plan(j.getDouble("tick"),j.getDouble("arm"),j.getDouble("trail"),j.getDouble("hard")));
-            case "POST":return allow&&e.retryShort(id,s,j.getString("parent"),q,j.getDouble("budget"),new ShadowEngine.Plan(j.getDouble("tick"),.005,.001,StepStop.HARD));
+            case "POST":return allow&&e.retryShort(id,s,j.getString("parent"),q,j.getDouble("budget"),new ShadowEngine.Plan(j.getDouble("tick"),.003,.001,StepStop.HARD));
             case "TICK":e.tick(s,q,allow);return true;
             case "END":e.end(s,q);return true;
             case "LOSS":e.dailyExit(s,q);return true;
@@ -199,7 +199,7 @@ final class Journal extends SQLiteOpenHelper {
         if(!init()||!error.isEmpty()||has(id))return false;
         JSONObject row=new JSONObject().put("kind",forward?"SAMPLE":"MANUAL").put("at",at).put("id",id)
             .put("symbol",symbol).put("op",op).put("bid",bid).put("ask",ask).put("tick",tick).put("budget",budget(symbol)).put("actions",act.bits())
-            .put("arm",act.simple()?.005:pref("arm",.5)/100).put("trail",act.simple()?.001:pref("trail",.11)/100)
+            .put("arm",act.simple()?.003:pref("arm",.5)/100).put("trail",act.simple()?.001:pref("trail",.11)/100)
             .put("hard",act.simple()?StepStop.HARD:pref("hard",1)/100).put("allow",allow);
         if(op.equals("BUY")&&act.both()&&!why.isEmpty())row.put("skipCounter",true);
         if(!parent.isEmpty())row.put("parent",parent);

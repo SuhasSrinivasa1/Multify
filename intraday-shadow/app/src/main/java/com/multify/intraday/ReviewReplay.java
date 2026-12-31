@@ -25,7 +25,7 @@ final class ReviewReplay {
         while(lo<hi){int m=(lo+hi)>>>1;if(books.get(m).at<after)lo=m+1;else hi=m;}
         return lo;
     }
-    static final String[] CASES={"CURRENT","WAIT_5S","WAIT_15S","WAIT_30S","TRAIL_30","TRAIL_40",
+    static final String[] CASES={"CURRENT","WAIT_5S","WAIT_15S","WAIT_30S","TRAIL_50","TRAIL_40",
         "TRAIL_60","TRAIL_75","MOMENTUM","BOOK_PRESSURE","ATR_STOP"};
     record Setup(long start,long until,boolean bookExit,boolean shortSide,double cap,double tick,
                  double low,double high,double atr,double trend,double excess,boolean shortAtAlert,
@@ -79,7 +79,7 @@ final class ReviewReplay {
     }
     static Result simulate(Setup s,String test){
         int wait=switch(test){case "WAIT_5S"->5;case "WAIT_15S"->15;case "WAIT_30S"->30;default->0;};
-        double arm=switch(test){case "TRAIL_30"->.30;case "TRAIL_40"->.40;case "TRAIL_60"->.60;case "TRAIL_75"->.75;default->.50;};
+        double arm=switch(test){case "TRAIL_50"->.50;case "TRAIL_40"->.40;case "TRAIL_60"->.60;case "TRAIL_75"->.75;default->.30;};
         double hard=2;
         if(test.equals("ATR_STOP")){
             if(!(s.atr>0))return Result.skip(test,"NO_PRIOR_ATR");
