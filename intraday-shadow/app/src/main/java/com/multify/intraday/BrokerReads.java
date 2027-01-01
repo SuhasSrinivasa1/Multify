@@ -61,13 +61,25 @@ final class BrokerReads {
         var price=submit(ACCOUNT,()->quote(reader.read(ReadOnly.Route.QUOTE,sym)));
         try{
             Account account=snapshot(reader,now,generation);
-            inventory.verify(sym,account.positions,expected);
+            inventory.verify(sym,account.positions,expected,reader);
             return new Bundle(account,get(price));
         }catch(JSONException malformed){throw new ReadOnly.Fault("Groww preflight missing an account, order or quote field");}
     }
     record Inventory(Future<JSONArray> held,Future<JSONArray> orders,Future<JSONArray> oco,Future<JSONArray> gtt){
         void verify(String sym,JSONArray positions,ProductBook expected)throws Exception{
-            expected.verify(sym,positions,get(held),get(orders),get(oco),get(gtt));
+            verify(sym,positions,expected,null);
+        }
+        void verify(String sym,JSONArray positions,ProductBook expected,Reader reader)throws Exception{
+            JSONArray stops=get(gtt);
+            // Groww's default smart-order list window can omit an older, still-active GTT.
+            // Only the exact stored ID can supplement that list. No inference from a ticker.
+            if(reader!=null&&expected.carried()&&!expected.gtt().isEmpty()&&stops.length()==0){
+                var row=reader.read(ReadOnly.Route.GTT,expected.gtt());
+                need(expected.gtt().equals(row.getString("smart_order_id"))&&"GTT".equals(row.getString("smart_order_type"))&&
+                    sym.equals(row.getString("trading_symbol")),"Overnight stop identity mismatch");
+                stops=new JSONArray().put(row);
+            }
+            expected.verify(sym,positions,get(held),get(orders),get(oco),stops);
         }
     }
     static Inventory inventory(Reader reader,Set<String> names){

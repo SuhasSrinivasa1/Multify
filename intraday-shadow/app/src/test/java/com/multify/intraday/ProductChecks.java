@@ -296,6 +296,29 @@ public class ProductChecks {
         x.delivery=0;
         assertThrows(ReadOnly.Fault.class,()->DeliveryStop.verify(restored,x.gtt));
     }
+    @Test public void overnightSellAccountsForTodaysMoveAndOriginalGross()throws Exception{
+        paired();var f=holding();x.time+=86400000L;
+        var live=new JSONObject().put("last_price",98).put("day_change",-3);
+        DeliveryStop.beginDay(f,live,Rules.day(x.time));f.save();
+        var copy=LiveFlow.recover(x,c.real.ledger,f.key);
+        child(copy,200);DeliveryStop.verify(copy,x.gtt);
+        assertTrue(copy.flat());assertEquals(-400,copy.data.getDouble("gross"),.01);
+        var total=new LiveRisk(c.real.ledger).total(x.owner(),Rules.day(x.time),x.time,List.of(copy));
+        assertEquals(-600,total.realized,.01);assertFalse(total.incomplete);
+    }
+    @Test public void carryUsesExactGttStatusWhenListOmitsPriorDay()throws Exception{
+        paired();var f=holding();f.data.put("carried",true);
+        var expected=ProductBook.expected(f,null);var dt=new StockScopeChecks.Data(){
+            @Override public JSONObject read(ReadOnly.Route r,String key)throws Exception{
+                if(r==ReadOnly.Route.GTT){assertEquals("gtt_test",key);return x.gtt;}
+                return super.read(r,key);
+            }
+        };
+        dt.holdings.put(new JSONObject().put("trading_symbol","ABC").put("quantity",200));
+        BrokerReads.inventory(dt,StockScope.one("ABC")).verify("ABC",new JSONArray(),expected,dt);
+        x.gtt.put("smart_order_id","not_ours");
+        assertThrows(ReadOnly.Fault.class,()->BrokerReads.inventory(dt,StockScope.one("ABC")).verify("ABC",new JSONArray(),expected,dt));
+    }
     @Test public void firstShortAndAddedShortBothRespectRisk()throws Exception{
         c.db.limits(36000,"",0);pairedBudget();signal(SELL);
         assertEquals(-360,x.mis);assertEquals(360,x.delivery);

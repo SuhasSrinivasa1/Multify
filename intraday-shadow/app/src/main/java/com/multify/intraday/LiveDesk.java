@@ -225,7 +225,15 @@ final class LiveDesk {
                     if(f.data.has("gttId")){
                         var status=b.trigger(f.data.getString("gttId"));
                         if("TRIGGERED".equals(status.optString("status"))){
-                            f.data.put("carried",true);
+                            DeliveryStop.identity(f,status,f.data.getString("gttId"));
+                            long triggered=StudySource.time(status.optString("triggered_at",""));
+                            need(triggered>0&&triggered<=c.now(),"Check overnight GTT sale date in Groww");
+                            if(Rules.day(triggered).equals(Rules.day(c.now()))){
+                                need(ledger.edit().putString("history."+f.day+"."+f.ref,ledger.getString(f.key,"")).commit(),
+                                    "Cannot save prior session snapshot");
+                                DeliveryStop.beginDay(f,b.deliveryQuote(f.symbol),Rules.day(triggered));
+                                f.save();f=LiveFlow.recover(b,ledger,item.getKey());f.drain=this::drain;
+                            }else f.data.put("carried",true);
                             DeliveryStop.verify(f,status);
                             if(f.flat())continue;
                         }
@@ -754,6 +762,7 @@ final class LiveDesk {
                 LiveFlow.Price quote=quotes.get(s);
                 long elapsed=now-verified.getOrDefault(f.slot(),0L);
                 boolean due=elapsed>=BrokerWindow.monitorPeriod(active.size());
+                if(f.delivery()&&"TRIGGERED".equals(f.data.optString("gttState"))&&!due&&hotId.isEmpty())continue;
                 if(s.equals(fallback)&&f.protectedNow()&&!tightening(f)){
                     fallback=null;nextPrice=now+240;polled.put(s,now);
                     if(b.concurrent())fallback(b,f);
@@ -781,6 +790,7 @@ final class LiveDesk {
                 }
             }catch(Exception ex){
                 changed=true;
+                if(f.delivery()&&"TRIGGERED".equals(f.data.optString("gttState")))verified.put(f.slot(),c.now());
                 pause("Broker verification pending. Entries paused.");
                 warning(s+" · "+(f.remaining()>0&&!f.protectedNow()?"UNPROTECTED POSITION · ":"")+display(ex));
             }

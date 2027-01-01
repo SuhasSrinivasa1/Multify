@@ -87,13 +87,20 @@ final class DeliveryStop {
     static void carry(LiveFlow f,JSONObject q,String day)throws Exception{
         var d=f.data;
         double lower=q.optDouble("lower_circuit_limit"),upper=q.optDouble("upper_circuit_limit");
-        double close=q.optDouble("last_price")-q.optDouble("day_change");
+
         need(f.delivery()&&f.protectedNow()&&day.compareTo(f.day)>0&&lower>0&&upper>lower&&Double.isFinite(upper),
              "Check overnight GTT and delivery price bands");
+        d.put("lower",lower).put("upper",upper);
+        beginDay(f,q,day);
+    }
+    static void beginDay(LiveFlow f,JSONObject q,String day)throws Exception{
+        var d=f.data;
+        double close=q.optDouble("last_price")-q.optDouble("day_change");
+        need(f.delivery()&&day.compareTo(f.day)>0&&Double.isFinite(close)&&close>0,"Daily reference price unavailable");
         if(!d.has("entryDay"))d.put("entryDay",f.day);
-        d.put("day",day).put("carried",true).put("lower",lower).put("upper",upper);
+        d.put("day",day).put("carried",true);
         d.remove("dayBase");d.remove("quoteStamp");d.remove("last");
-        if(Double.isFinite(close)&&close>0)d.put("dayBase",close);
+        d.put("dayBase",close);
     }
     static void protect(LiveFlow f)throws Exception{
         var d=f.data;boolean create=!d.has("gttId");

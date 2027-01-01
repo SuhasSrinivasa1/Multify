@@ -124,7 +124,7 @@ final class GrowwOrders implements LiveFlow.Market {
     void checkManagedDelivery(LiveFlow f)throws Exception{
         var expected=ProductBook.expected(f,null);
         var inventory=BrokerReads.inventory(this::regular,StockScope.one(f.symbol));
-        inventory.verify(f.symbol,regular(ReadOnly.Route.POSITIONS,null).getJSONArray("positions"),expected);
+        inventory.verify(f.symbol,regular(ReadOnly.Route.POSITIONS,null).getJSONArray("positions"),expected,this::regular);
     }
     // Only routine monitoring shares snapshots. Orders, confirmations and exits use
     // independent reads. A write or a broker push invalidates the whole snapshot.

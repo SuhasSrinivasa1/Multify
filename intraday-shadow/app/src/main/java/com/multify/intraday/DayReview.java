@@ -169,7 +169,7 @@ final class DayReview {
             }
             if(leg.has("sentE"))net.merge(cnc?sym+"/CNC":sym,(shortSide?-1L:1L)*(qty-s-x),Long::sum);
             for(String part:new String[]{"E","A","S","X"}){
-                if(!leg.has("sent"+part))continue;
+                if(!leg.has("sent"+part)||leg.optBoolean("carried")&&part.equals("E"))continue;
                 var p=proof(leg,part);
                 String status=p.optString("status","UNVERIFIED");
                 if(status.equals("MATCH"))matched++;
@@ -187,7 +187,8 @@ final class DayReview {
             }
             if(!leg.optBoolean("flat")||leg.optBoolean("archived")||s+x!=qty||(qty>0&&(avg<=0||stop+exit<=0))){open++;continue;}
             if(qty<=0)continue;
-            gross+=(shortSide?-1:1)*(stop+exit-avg*qty);
+            double basis=leg.optBoolean("carried")?leg.getDouble("dayBase"):avg;
+            gross+=(shortSide?-1:1)*(stop+exit-basis*qty);
             estimatedCharges+=Rules.charges(shortSide?stop+exit:avg*qty,shortSide?avg*qty:stop+exit)
                 +Math.max(0,Rules.fee(stop)+Rules.fee(exit)-Rules.fee(stop+exit))*1.18;
             settled++;

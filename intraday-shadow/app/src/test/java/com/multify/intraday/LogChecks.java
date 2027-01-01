@@ -66,7 +66,10 @@ public class LogChecks {
         assertEquals(stamp(date,0),StudySource.time("2026-12-30 09:15:00"));
     }
     @Test public void dailyExportFiltersDatesAndSecrets()throws Exception{
-        var alert=helper.capture(c.db,AndroidChecks.BULL+"\nPRIVATE_FIXTURE",when);
+        var alert=helper.capture(c.db,AndroidChecks.BULL,when);
+        assertEquals("RELEASE",alert.getString("type"));
+        var malformed=helper.capture(c.db,AndroidChecks.BULL+"\nPRIVATE_FIXTURE",when+1500);
+        assertEquals("UNKNOWN",malformed.getString("type"));
         c.logs.alert(alert,true,"OFF");
         helper.capture(c.db,AndroidChecks.SELL,when-86400000);
         helper.capture(c.db,AndroidChecks.BULL,when+1000);
@@ -91,7 +94,7 @@ public class LogChecks {
         assertTrue(zip.containsKey("quotes.jsonl"));assertTrue(zip.containsKey("live_positions.jsonl"));
         assertFalse(zip.toString().contains("PRIVATE_FIXTURE"));assertFalse(zip.toString().contains("groww_order_id"));
         var meta=new JSONObject(zip.get("manifest.json"));
-        assertEquals(2,meta.getInt("alert_count"));assertEquals(1,meta.getInt("studied_alerts"));
+        assertEquals(3,meta.getInt("alert_count"));assertEquals(1,meta.getInt("studied_alerts"));
         assertEquals(1,meta.getInt("quote_rows"));assertEquals(1,meta.getInt("broker_checkpoints"));
         assertEquals(50,meta.getJSONArray("features").length());assertEquals(1,meta.getInt("alerts_with_full_session"));
         assertTrue(zip.get("features.csv").contains("\"CLOCK\""));assertTrue(zip.get("features.csv").contains("\"COMPARISON\""));
@@ -264,6 +267,15 @@ public class LogChecks {
         assertEquals("UNKNOWN",SectorBook.name(new JSONObject(),"ZZZ").name());
         assertEquals("Financial Services",SectorBook.name(new JSONObject(),"SBIN").name());
         try{SectorBook.parse("Symbol,Name\nABC,ABC");fail();}catch(IOException expected){}
+    }
+    @Test public void passiveStandbyCompletesDatedStudyAndClearsPendingMark()throws Exception{
+        helper.capture(c.db,AndroidChecks.BULL,when);
+        var field=Standby.class.getDeclaredField("consent");field.setAccessible(true);field.set(c.real.standby,"test");
+        assertTrue(c.real.operating());assertFalse(c.real.priority());
+        var dates=ReviewWorker.dates(helper.ctx);dates.edit().putBoolean(date,true).commit();
+        c.logs.afterClose(date).get(10,TimeUnit.SECONDS);
+        assertFalse(c.logs.store.report(date).isEmpty());assertFalse(dates.contains(date));
+        assertFalse(c.real.armed);assertTrue(c.real.standby.enabled());
     }
     @Test public void offlineWorkerSavesReviewWithoutTradingPermission()throws Exception{
         helper.capture(c.db,AndroidChecks.BULL,when);

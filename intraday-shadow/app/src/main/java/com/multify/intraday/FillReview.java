@@ -22,7 +22,8 @@ final class FillReview {
             id=status.getString("groww_order_id");
         }
         var detail=read.fetch(owner,"details",id,0);
-        match(id.equals(detail.getString("groww_order_id"))&&ref.equals(detail.getString("order_reference_id"))&&
+        match(id.equals(detail.getString("groww_order_id"))&&(ref.equals(detail.optString("order_reference_id"))||
+            child&&leg.optBoolean("linkedGttChild")&&detail.isNull("order_reference_id"))&&
             sym.equals(detail.getString("trading_symbol"))&&"NSE".equals(detail.getString("exchange"))&&
             "CASH".equals(detail.getString("segment"))&&leg.optString("product","MIS").equals(detail.getString("product"))&&
             side.equals(detail.getString("transaction_type"))&&
@@ -93,7 +94,7 @@ final class FillReview {
                 }catch(Exception ex){cache.remove(k);}
             }
             for(String part:new String[]{"E","A","S","X"}){
-                if(!leg.has("sent"+part))continue;
+                if(!leg.has("sent"+part)||leg.optBoolean("carried")&&part.equals("E"))continue;
                 String key=key(leg,part);
                 var old=cache.optJSONObject(key);
                 if(old!=null&&"MATCH".equals(old.optString("status"))&&old.optLong("revision")==leg.optLong("updated"))continue;

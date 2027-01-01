@@ -79,7 +79,7 @@ final class GttRecovery {
             (filled==0||Double.isFinite(avg)&&avg>0&&avg+1e-6>=limit)&&
             (!OrderReview.filledStatus(state)||filled==qty&&left==0)&&
             (!state.matches("FAILED|REJECTED")||filled==0),"Invalid GTT sell fills");
-        d.put("childGtt",true).put("idS",id).put("qtyS",qty).put("stateS",state).put("sentS",d.optLong("gttAt"))
+        d.put("childGtt",true).put("linkedGttChild",id.equals(linked)).put("idS",id).put("qtyS",qty).put("stateS",state).put("sentS",d.optLong("gttAt"))
             .put("fillS",filled).put("avgS",avg).put("priceS",limit).put("closed",filled).put("confirmed",0);
         d.put("gttQty",qty).put("triggeredPrice",row.getDouble("trigger_price"));
         d.remove("amend");d.remove("gttIntent");
