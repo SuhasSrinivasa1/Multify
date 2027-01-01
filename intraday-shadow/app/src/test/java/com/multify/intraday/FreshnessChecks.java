@@ -67,6 +67,32 @@ public class FreshnessChecks {
             ()->{polls.incrementAndGet();return stale;},()->clock+=120,events::add));
         assertEquals(2,polls.get());
     }
+    @Test public void marginPreviewOverlapsInventoryAndOnlyMatchesExactTerms()throws Exception{
+        var gate=new java.util.concurrent.CountDownLatch(1);
+        var calls=new AtomicInteger();
+        var cost=new EntryPrices.Cost((price,n)->{calls.incrementAndGet();gate.countDown();return price*n;});
+        var slow=new StockScopeChecks.Data(){
+            @Override public JSONObject read(ReadOnly.Route r,String key)throws Exception{
+                if(r==ReadOnly.Route.HOLDINGS&&!gate.await(3,java.util.concurrent.TimeUnit.SECONDS))
+                    throw new Exception("Estimate was serialized behind holdings");
+                return super.read(r,key);
+            }
+        };
+        var bundle=BrokerReads.products(slow,"ABC",opened,0L,ProductBook.expected(null,null),
+            q->cost.preview(q,opened,false,10000,.05,0));
+        assertEquals(0,gate.getCount());assertEquals(1,calls.get());
+        assertEquals(100.05,bundle.quote().ask(),.00001);
+        assertEquals(99*100.05,cost.required(100.05,99),.00001);assertEquals(1,calls.get());
+        assertEquals(99*100.1,cost.required(100.1,99),.00001);assertEquals(2,calls.get());
+        assertEquals(98*100.05,cost.required(100.05,98),.00001);assertEquals(3,calls.get());
+    }
+    @Test public void failedEstimateDoesNotAllowNewEntryOrRepeatRequest()throws Exception{
+        var calls=new AtomicInteger();
+        var cost=new EntryPrices.Cost((p,n)->{calls.incrementAndGet();throw new ReadOnly.Fault("Denied");});
+        cost.preview(quote(clock),clock,false,10000,.1,0);
+        assertThrows(ReadOnly.Fault.class,()->cost.required(1938.5,5));
+        assertEquals(1,calls.get());
+    }
     @Test public void marginCannotOutliveSnapshot()throws Exception{
         var p=quote(clock-150);
         assertThrows(EntryPrices.Refresh.class,()->LiveFlow.plan("ABC",false,10000,1935.9,1937.9,

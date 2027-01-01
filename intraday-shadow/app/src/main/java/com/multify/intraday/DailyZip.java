@@ -311,6 +311,11 @@ final class DailyZip {
         decisions.jsonl contains the simulation journal, decisions, diagnostics and quote observations.
         simulated_positions.csv is separate from the real ledger. Estimated net uses the app's existing fee model.
         quotes.jsonl contains numeric market snapshots, sampled up to once a second per source and symbol.
+        STREAM_AUTH records only the response layout and whether an order topic was usable.
+        STREAM_CHECK is a read-only test. HANDSHAKE_OK verifies the connection. FRESH_DEPTH verifies one stock.
+        STREAM_STAGE identifies a rejected response, quiet book, socket failure or fresh update. FEED records changes.
+        PRICE_CHECK records data age and elapsed account time. PREFLIGHT_REFRESH restarts reads under the original alert expiry.
+        book_time is the streamed bid and ask timestamp. last_trade_time comes from the REST trade record.
         REST and STREAM are observed data. ALERT_READ is a supplemental request. Compare at with post_ms.
         Quotes received later, including depth, may reflect reaction to the recommendation. Exclude them from a pre-alert model.
         HEALTH records sample the Android listener and session about every five minutes while the process can run.

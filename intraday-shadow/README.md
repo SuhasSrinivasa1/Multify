@@ -1,10 +1,10 @@
-# Multify Intraday 3.7.0
+# Multify Intraday 3.8.0
 
-Multify 3.7.0 supports NSE delivery and intraday orders. Real money and recurring authorization are off on installation. No account credentials or permission to trade transfer between installs.
+Multify 3.8.0 supports NSE delivery and intraday orders. Real money and recurring authorization are off on installation. No account credentials or permission to trade transfer between installs.
 
 ## Set up
 
-1. Install the signed Multify-Intraday-3.7.0.apk. The stable Android ID is com.multify.intraday.stable. Versions through 3.6.2 were separately signed. Pause old entries and check for open trades and pending orders in Groww. Keep the original monitor until those trades are settled. Disable its notification access before starting the new one. Use a single phone for this account.
+1. Install the signed Multify-Intraday-3.8.0.apk. This build has Android ID com.multify.intraday.release and installs separately from 3.7.0. Pause old entries and check for open trades and pending orders in Groww. Keep the original monitor until those trades are settled. Disable its notification access before starting the new one. Use a single phone for this account.
 2. Use Connect Groww on the phone. Enter the TOTP token, Base32 secret and registered fixed IP, or use the daily token option. Saved values are masked. Reconnect on the same network as needed. The IP comparison uses api.ipify.org without sending the Groww login there.
 3. Enable notification access and trade warnings. Set the wallet budget per order. Both short switches default on. Check the maximum combined exposure before enabling orders.
 4. Keep real money off until a broker-approved test validates separate same-symbol CNC and MIS quantities, partial fills, overnight GTT eligibility and expiry, stop resizing, cancellation, recovery and DDPI. The on-device confirmation requires your independent verification. CI uses test brokers.
@@ -32,6 +32,18 @@ Saved credentials permit daily authentication attempts. Groww may require approv
 
 Each new short requires a verified daily change no higher than +3.00%. Missing or inconsistent day change blocks shorts. This check also applies to the second MIS order. Protective exits remain available.
 
+## Check price streaming with trading off
+
+Keep Real money, 24/7 standby and Paper trading off. On Home, open **Groww → Check price stream** after signing in on the registered network. During market hours the check can subscribe to one stock from an eligible Multify release recorded today. It never routes a signal or changes positions. It closes the test connection when done.
+
+- **Stream handshake passed** means Groww accepted the connection. The app still needs a stock and a timely market update to verify prices.
+- **Price stream verified** requires an independently timed bid and ask for that stock. The result describes the test time.
+- **Stream check failed** shows a stage code. Export Logs for that date. Credentials, order topics and raw socket replies are excluded.
+
+During monitoring, a connected session can wait for an alert without an active stock subscription. The screen reports live prices only after fresh depth arrives. While a stream is down or quiet the app retains REST checks. A silent subscription is requested again after five seconds. A missing heartbeat or prolonged silence across subscriptions triggers a reconnect. Phone connectivity and Groww availability still matter.
+
+A slow preflight can restart the complete set of read checks up to twice. Every pass uses the original 10-second deadline. A quote must still be at most three seconds old and the account checks must be less than 2.5 seconds old through dispatch. Short eligibility uses the day change's own timestamp. A persistent delay can skip an entry. Order submissions are never retried by this process.
+
 ## Faster checks and trailing
 
 The app loads eligible instruments at activation. Concurrent reads check holdings, positions, ordinary and smart orders, prices and funds. The executable bid and ask come from the best valid price and size on each side. Missing top-level fields can be recovered from depth. A stale trade timestamp requires fresher evidence from a new quote or timestamped stream. Underlying depth is never dated using the phone's arrival time.
@@ -50,7 +62,7 @@ The review fetches a public industry list from NSE archives or Nifty Indices sep
 
 ## Daily Logs
 
-Multify 3.7.0 uses a separate installation and storage area. Sign in again and give Multify 3.7.0 notification access. Check open orders in the original app first. Once the original account is flat with no pending orders, keep earlier trading automation off. Never run two order senders together.
+Multify 3.8.0 uses a separate installation and storage area. Sign in again and give Multify 3.8.0 notification access. Check open orders in the original app first. Once the original account is flat with no pending orders, keep earlier trading automation off. Never run two order senders together.
 
 The **Logs** button is beside the budget icon. Alert capture starts when the notification listener is connected. You can log with both trading switches off. No data is shared automatically. Alerts are stored on this phone. To add price history, connect Groww on the verified network. With the app running, a background task tries to fetch completed minute data from 15:32 IST. Android can suspend the process. The next export can retrieve missing history.
 
@@ -84,11 +96,11 @@ Before each entry, the app checks that stock’s orders, active triggers, holdin
 
 With trading off and no positions under management, open Groww → Check broker orders. The read-only check covers today’s recognised Multify equity releases. With no releases, it does not fetch your order book. Personal trades in unrelated stocks are excluded from this report. Each entry uses fresh broker data even if the earlier report was clear. Incomplete account data can still prevent a specific order.
 
-Versions through 3.6.2 use separate storage. Confirm older builds have no open app trades before pausing their automation. Enable only one installation. Credentials, trade history and the daily loss counter do not move between installations. Account for earlier losses before using a new installation.
+Versions through 3.7.0 use separate storage. Confirm older builds have no open app trades before pausing their automation. Enable only one installation. Credentials, trade history and the daily loss counter do not move between installations. Account for earlier losses before using a new installation.
 
-## 3.7.0 reliability changes
+## 3.8.0 reliability changes
 
-Use the same signing key for each update. The GitHub build returns an unsigned APK for private signing. Verify the signed result with apksigner and require the release certificate SHA-256 fingerprint 524f9aadb5f82765ab6a5a945b06ab7a9d371e03f19750ef3730a0cd085df692. The private key and password stay outside GitHub. Preserve an encrypted backup with the release owner.
+For this package, verify the signing certificate SHA-256 digest 1f082fb4bec51edaa7d9df440bc9ced0520259579a2c54e5455d514cfb31ce4f before distribution. The workflow checks the package and produces an unsigned build for private signing. Never distribute an unsigned build. Keep all key material out of Git and preserve your signing key in a secure vault for future upgrades.
 
 The app checks enabled Multify listeners in this Android profile and checks for unknown Multify order references in today's broker book. This cannot coordinate simultaneous first orders on multiple devices. Use one installation per account. Previous app data is private to each installation. Start the new copy on a fresh trading day if earlier builds traded.
 

@@ -57,8 +57,15 @@ final class BrokerReads {
         OrderReview.inspect(orders,oco,sym).requireClear();
     }
     static Bundle products(Reader reader,String sym,long now,long generation,ProductBook expected)throws Exception{
+        return products(reader,sym,now,generation,expected,p->{});
+    }
+    static Bundle products(Reader reader,String sym,long now,long generation,ProductBook expected,
+                           java.util.function.Consumer<LiveFlow.Price> onQuote)throws Exception{
         var inventory=inventory(reader,StockScope.one(sym));
-        var price=submit(ACCOUNT,()->quote(reader.read(ReadOnly.Route.QUOTE,sym)));
+        var price=submit(ACCOUNT,()->{
+            var quote=quote(reader.read(ReadOnly.Route.QUOTE,sym));
+            onQuote.accept(quote);return quote;
+        });
         try{
             Account account=snapshot(reader,now,generation);
             inventory.verify(sym,account.positions,expected,reader);

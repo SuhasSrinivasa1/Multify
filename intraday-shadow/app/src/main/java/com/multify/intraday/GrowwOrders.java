@@ -207,7 +207,17 @@ final class GrowwOrders implements LiveFlow.Market {
         long version=version(),at=now();
         need(at<until&&Rules.start(at),"Entry window closed");
         need(sell||api.ddpi,"Delivery requires active Groww DDPI for the overnight GTT");
-        var verified=BrokerReads.products(this::preflight,sym,at,version,expected);
+        long entryUntil=Math.min(until,at+EntryPrices.ACCOUNT_MS-1);
+        var cost=new EntryPrices.Cost((price,units)->{
+            need(same()&&version==version(),"Account changed during margin check");
+            EntryPrices.validate(at,now(),until);
+            return api.required(api.token(),sym,price,units,sell,network,epoch,sell?"MIS":"CNC");
+        });
+        var verified=BrokerReads.products(this::preflight,sym,at,version,expected,rest->{
+            long stamp=now();
+            if(stamp<entryUntil&&same()&&version==version())
+                cost.preview(DepthBook.combine(rest,stream.get(sym),stamp),stamp,sell,cap,ins.tick(),ins.limit());
+        });
         check();need(version==version(),"Account changed during checks");
         var funds=verified.snapshot();cached=funds;
         var q=EntryPrices.select(verified.quote(),sell,at,until,this::now,()->stream.get(sym),()->{
@@ -223,9 +233,8 @@ final class GrowwOrders implements LiveFlow.Market {
             if(draft!=null&&draft.deadline()>=now()&&draft.reference()>0)low=high=draft.reference();
             else low=high=q.bid();
         }
-        long entryUntil=Math.min(until,at+EntryPrices.ACCOUNT_MS-1);
-        var plan=LiveFlow.plan(sym,sell,cap,low,high,entryUntil,ins.tick(),ins.limit(),q,funds.cash(),sell?funds.funds():funds.delivery(),
-            (price,units)->api.required(api.token(),sym,price,units,sell,network,epoch,sell?"MIS":"CNC"),this::now);
+        var plan=LiveFlow.plan(sym,sell,cap,low,high,entryUntil,ins.tick(),ins.limit(),q,funds.cash(),
+            sell?funds.funds():funds.delivery(),cost,this::now);
         need(same()&&version==version(),"Account snapshot changed");
         EntryPrices.validate(at,now(),until);
         return plan;

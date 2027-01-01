@@ -72,6 +72,7 @@ public class StreamChecks {
         @Override Network network(){return pin;}
         @Override boolean valid(){return matched;}
         @Override boolean sameNetwork(){return matched;}
+        @Override void master(){}
         @Override JSONObject socketTicket(String publicKey,Network network,long version)throws Exception{
             requests++;assertEquals(56,publicKey.length());assertEquals(pin,network);assertEquals(epoch,version);
             return ticket;
@@ -128,6 +129,30 @@ public class StreamChecks {
         assertTrue(wire.stopped);assertTrue(feed.checkResult.contains("passed"));
         assertFalse(wire.sent.contains("SUB "));assertFalse(c.real.operating());assertFalse(c.enabled());
         assertEquals(1,api.requests);
+    }
+    @Test public void diagnosticVerifiesOnlyAReleasedStockAndCannotRouteItsTicks()throws Exception{
+        setup(auth().put("subscriptionId","private-id"));
+        time=AndroidChecks.when();
+        api.symbols=Map.of("ABC",new ReadOnly.Instrument(.05,1,true,0,"42"),
+            "PERSONAL",new ReadOnly.Instrument(.05,1,true,0,"99"));
+        api.tradingDay=Rules.day(time);
+        new AndroidChecks().capture(c.db,AndroidChecks.BULL,time);
+        feed.checkConnection();settle();assertNotNull(wire);
+        wire.text("INFO {\"nonce\":\"abc\"}\r\nPONG\r\n");settle();
+        assertTrue(wire.sent.contains("SUB "+FeedWire.BOOK+"42 2"));
+        assertFalse(wire.sent.contains("book.99"));assertFalse(wire.sent.contains(FeedWire.ORDERS));
+        wire.book(2);settle();assertFalse(wire.stopped);
+        var buffer=new okio.Buffer().writeByte(42).writeByte(53).writeByte(9).writeLongLe(Double.doubleToLongBits((double)time));
+        for(int side:new int[]{18,26}){
+            buffer.writeByte(side).writeByte(20).writeByte(18).writeByte(18)
+                .writeByte(9).writeLongLe(Double.doubleToLongBits(side==18?99.9:100.0))
+                .writeByte(17).writeLongLe(Double.doubleToLongBits(100.0));
+        }
+        wire.binary(new okio.Buffer().writeUtf8("MSG "+FeedWire.BOOK+"42 2 "+buffer.size()+"\r\n")
+            .write(buffer.readByteString()).writeUtf8("\r\n").readByteString());settle();
+        assertTrue(wire.stopped);assertTrue(feed.diagnostic().contains("verified · ABC"));
+        assertFalse(c.real.operating());assertTrue(c.real.legs.isEmpty());assertFalse(c.enabled());
+        api.epoch++;assertEquals("",feed.diagnostic());
     }
     @Test public void connectedIsNotLiveUntilMatchingFreshBook()throws Exception{
         setup(new JSONObject().put("payload",auth().put("subscriptionId","ab.cd")));connect();

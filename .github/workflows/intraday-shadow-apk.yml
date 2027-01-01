@@ -64,31 +64,8 @@ jobs:
           mkdir -p dist
           cp "$APK" dist/Multify-Intraday-3.8.0-unsigned.apk
           cp apk-badging.txt dist/
-      - name: Sign only with the established Multify certificate when configured
-        env:
-          STORE_B64: ${{ secrets.MULTIFY_KEYSTORE_BASE64 }}
-          STORE_PASS: ${{ secrets.MULTIFY_KEYSTORE_PASSWORD }}
-        run: |
-          set -euo pipefail
-          umask 077
-          tools="$ANDROID_HOME/build-tools/35.0.0"
+          # Sign offline with the verified distribution identity. Never bring the key onto a runner.
           cd dist
-          if [[ -n "$STORE_B64" && -n "$STORE_PASS" ]]; then
-            keyfile="$(mktemp "$RUNNER_TEMP/keystore.XXXXXXXX")"
-            trap 'rm -f "$keyfile"' EXIT
-            printf '%s' "$STORE_B64" | base64 -d > "$keyfile"
-            unset STORE_B64
-            "$tools/apksigner" sign --ks "$keyfile" --ks-key-alias multifyv4 --ks-pass env:STORE_PASS --key-pass env:STORE_PASS \
-              --v4-signing-enabled false --out Multify-Intraday-3.8.0.apk Multify-Intraday-3.8.0-unsigned.apk
-            unset STORE_PASS
-            "$tools/apksigner" verify --verbose --print-certs Multify-Intraday-3.8.0.apk > signature.txt
-            grep -iF "certificate SHA-256 digest: 3f72d5c24e676c712d9e7e9feaa829960bfca9cdffc9ea4da6738372824e8755" signature.txt
-            "$tools/zipalign" -c -p 4 Multify-Intraday-3.8.0.apk
-            rm Multify-Intraday-3.8.0-unsigned.apk
-          else
-            echo "Unsigned build for private signing by release owner"
-            cp "$tools/lib/apksigner.jar" .
-          fi
           sha256sum *.apk | tee SHA256SUMS
           sha256sum -c SHA256SUMS
       - uses: actions/upload-artifact@v4

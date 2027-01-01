@@ -24,6 +24,9 @@ final class GrowwFeed {
     private long epoch=-1,retryAt,lastReset;
     private int failures;
     private boolean wantedSession,running,noOrderPush,probing;
+    private String probeSymbol="",probeToken="";
+    private long probeStart;
+    private volatile long probeEpoch=-1;
     volatile String state="Stream idle",checkResult="";
     volatile int reconnects;
     private final AtomicInteger backlog=new AtomicInteger();
@@ -42,10 +45,33 @@ final class GrowwFeed {
         }
         return client;
     }
-    // A one-shot diagnostic has no symbols and never requests account updates or enables trading.
+    // A diagnostic may check one paid release from today. Its data never reaches a trading queue.
+    private void checkSymbol(){
+        probeSymbol=probeToken="";
+        if(!LiveFlow.inSession(owner.now()))return;
+        try{
+            var names=owner.db.releasedToday(owner.now());
+            if(names.isEmpty())return;
+            api.master();
+            if(!Rules.day(owner.now()).equals(api.tradingDay))return;
+            for(String symbol:names){
+                var item=api.symbols.get(symbol);
+                if(item!=null&&item.exchangeToken()!=null&&item.exchangeToken().matches("[0-9]{1,16}")){
+                    probeSymbol=symbol;probeToken=item.exchangeToken();return;
+                }
+            }
+        }catch(Exception e){owner.logs.status("STREAM_CHECK","No verified stock for price check");}
+    }
+    private void finishCheck(String reason,String result){
+        probing=false;checkResult=result;owner.logs.status("STREAM_CHECK",reason);close();
+    }
+    String diagnostic(){
+        return probeEpoch==api.epoch?checkResult:"";
+    }
     void checkConnection(){
         io.execute(()->{
             if(probing)return;
+            probeEpoch=api.epoch;
             if(owner.real.operating()||owner.following()||wantedSession||owner.watching>0){
                 checkResult="Stream already in use";return;
             }
@@ -53,7 +79,11 @@ final class GrowwFeed {
             if(SystemClock.elapsedRealtime()<retryAt||owner.now()<Math.max(api.until,api.readStarts.retryUntil())){
                 checkResult="Stream check paused · try again shortly";return;
             }
-            probing=true;checkResult="Checking stream…";schedule();maintain();
+            probing=true;checkResult="Checking stream…";checkSymbol();
+            if(probeEpoch!=api.epoch||owner.real.operating()||owner.following()||owner.signingOut){
+                finishCheck("ABORTED","Stream check stopped · session changed");return;
+            }
+            probeStart=SystemClock.elapsedRealtime();schedule();maintain();
         });
     }
     void sync(boolean on,Map<String,String> subscriptions){
@@ -109,6 +139,10 @@ final class GrowwFeed {
             if(probing){probing=false;checkResult="Stream check stopped · verify Groww connection";}
             close();if(wantedSession)state="Stream paused · check Groww network";return;
         }
+        if(probing&&(probeEpoch!=api.epoch||owner.real.operating()||owner.following()||owner.signingOut)){
+            finishCheck("ABORTED","Stream check stopped · session changed");return;
+        }
+        if(probing&&now-probeStart>22000){failed(live,"CHECK_TIMEOUT");return;}
         if(epoch!=api.epoch){
             close();epoch=api.epoch;retryAt=0;failures=0;noOrderPush=false;lastReset=0;
         }
@@ -116,8 +150,13 @@ final class GrowwFeed {
         if(s!=null){
             try{
                 if(now-s.lastPong>(s.ready?25000:10000)){failed(s,s.ready?"PONG_TIMEOUT":stage+"_TIMEOUT");return;}
+                if(s.ready&&probing){
+                    if(now-probeStart>=10000)finishCheck("NO_FRESH_DEPTH","Stream connected · no fresh bid and ask for "+probeSymbol);
+                    return;
+                }
                 if(s.ready){
                     s.update(now);
+                    if(live!=s)return;
                     if(now-s.pingAt>=9000){s.send("PING\r\n");s.pingAt=now;}
                 }
             }catch(Exception e){failed(s,"SUBSCRIBE");}
@@ -219,8 +258,13 @@ final class GrowwFeed {
                 if(ready)return;
                 ready=true;retryAt=0;
                 if(probing){
-                    probing=false;failures=0;checkResult="Stream handshake passed · no prices or orders requested";
-                    owner.logs.status("STREAM_CHECK","HANDSHAKE_OK");close();return;
+                    failures=0;
+                    if(probeToken.isEmpty()||!LiveFlow.inSession(owner.now())){
+                        finishCheck("HANDSHAKE_OK","Stream handshake passed · prices still unverified");return;
+                    }
+                    stage="CHECK_DEPTH";probeStart=lastPong;
+                    checkResult="Stream connected · checking "+probeSymbol+" prices…";
+                    add(new Topic(probeSymbol,FeedWire.BOOK+probeToken,lastPong));return;
                 }
                 stage="SUBSCRIBE";owner.logs.status("FEED","CONNECTED");
                 update(lastPong);
@@ -237,7 +281,7 @@ final class GrowwFeed {
             }else if(!line.equals("+OK"))throw new IOException();
         }
         public void message(String topic,int sid,byte[] body)throws Exception{
-            if(!ready||live!=this||version!=api.epoch||probing)return;
+            if(!ready||live!=this||version!=api.epoch)return;
             if(sid==1){
                 if(orders==null||!orders.equals(topic))return;
                 try{
@@ -256,6 +300,10 @@ final class GrowwFeed {
                     invalidBook=true;owner.logs.status("STREAM_STAGE",d==null?"DEPTH_INVALID":"DEPTH_STALE");
                 }
                 return;
+            }
+            if(probing){
+                finishCheck("FRESH_DEPTH · "+sub.symbol+" · age ms "+(now-d.stamp()),
+                    "Price stream verified · "+sub.symbol+" · "+(now-d.stamp())+" ms old at check");return;
             }
             boolean first=sub.seen<0||sub.resubscribed||now-sub.stamp>3000;
             sub.seen=SystemClock.elapsedRealtime();sub.stamp=d.stamp();sub.resubscribed=false;

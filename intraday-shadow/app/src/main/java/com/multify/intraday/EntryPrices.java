@@ -26,6 +26,33 @@ final class EntryPrices {
         q.move().require();
         return true;
     }
+    /** One read-only margin estimate per preflight. It has no authority to create an order.
+     * The actual plan revalidates the quote and account and must match both arguments exactly. */
+    static final class Cost implements LiveFlow.Margin {
+        private final LiveFlow.Margin reader;
+        private java.util.concurrent.CompletableFuture<Double> estimate;
+        private double at;
+        private long quantity;
+        Cost(LiveFlow.Margin reader){this.reader=reader;}
+        void preview(LiveFlow.Price q,long now,boolean sell,double cap,double tick,long freeze){
+            if(!q.usable(now)||sell&&(!q.move().allowed()||q.move().observedAt()<=0||
+                q.move().observedAt()>now||now>q.move().validUntil(q.stamp())))return;
+            double price=sell?q.bid():q.ask();
+            if(!(cap>0&&cap<=1e12&&tick>0&&q.bid()>q.lower()&&q.ask()<q.upper())||
+               (q.ask()-q.bid())/q.bid()>.003||Math.abs(price/tick-Math.rint(price/tick))>=.00001)return;
+            long full=LiveFlow.size(cap,price,Long.MAX_VALUE,0);
+            if(full<1||full>Integer.MAX_VALUE||full>(sell?q.bids():q.offers())||freeze>0&&full>freeze)return;
+            at=price;quantity=full;
+            estimate=BrokerReads.submit(BrokerReads.DRAFT,()->reader.required(price,full));
+        }
+        public double required(double price,long units)throws Exception{
+            if(estimate!=null&&price==at&&units==quantity){
+                try{return BrokerReads.get(estimate);}
+                catch(java.util.concurrent.RejectedExecutionException busy){/* No request was started. */}
+            }
+            return reader.required(price,units);
+        }
+    }
     interface Wait {void pause()throws InterruptedException;}
     static LiveFlow.Price select(LiveFlow.Price rest,boolean sell,long at,long deadline,
             LongSupplier clock,Supplier<LiveFlow.Price> stream,Callable<LiveFlow.Price> poll,
