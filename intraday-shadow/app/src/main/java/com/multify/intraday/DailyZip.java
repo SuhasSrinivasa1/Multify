@@ -239,7 +239,7 @@ final class DailyZip {
             if(review!=null)review.write(this);
             else{start("daily_review.txt");line("Study incomplete. Retry after close. Original logs included.");end();}
             start("manifest.json");
-            line(new JSONObject().put("format","multify-log-3.8.0").put("date_ist",day).put("timezone","Asia/Kolkata")
+            line(new JSONObject().put("format","multify-log-3.8.1").put("date_ist",day).put("timezone","Asia/Kolkata")
                 .put("review_status",reviewStatus).put("export_started",ist(asof)).put("history_check",status).put("alert_count",alerts.size())
                 .put("studied_alerts",count).put("alerts_with_prior_close",usable).put("alerts_with_full_session",complete)
                 .put("sample_rows",points.size()).put("features",new JSONArray(Arrays.asList(NAMES)))
@@ -249,7 +249,8 @@ final class DailyZip {
                 .put("simulated_legs",sim).put("quote_rows",quotes).put("decision_rows",samples)
                 .put("diagnostic_drops_since_launch",logs.dropped.get())
                 .put("long_product","CNC").put("delivery_protection","GTT").put("short_product","MIS")
-                .put("full_budget_per_order",true).put("max_short_entries_per_release",2)
+                .put("full_budget_per_order",true).put("max_short_entries_per_release",1)
+                .put("short_on_buy",false).put("short_on_sell_at_export",c.db.actions().on(Actions.POST))
                 .put("daily_loss_limit_inr",2000).put("daily_full_size_only",true)
                 .put("real_daily_lock",c.real.loss.locked(day)).put("paper_daily_lock",c.db.prefs.contains("paperLoss."+day))
                 .put("real_lock_net_paise",c.real.ledger.contains(LiveRisk.key(day))?c.real.ledger.getLong(LiveRisk.key(day),0):JSONObject.NULL)
@@ -258,7 +259,7 @@ final class DailyZip {
         }
     }
     static final String GUIDE="""
-        Multify 3.8.0 daily research log
+        Multify 3.8.1 daily research log
         Times are IST or Unix milliseconds. Use date_ist and sample_key to join and deduplicate repeated exports.
         These files contain prices, quantities and trade results. Share only where appropriate.
 
@@ -290,7 +291,8 @@ final class DailyZip {
         Refresh replaces a local day. Historical exports use only earlier sessions and the selected date.
 
         signals.csv includes all captured Multify notifications, including skipped, stale, repeated and recovered alerts.
-        RELEASE is a bullish release. SHORT_OBSERVATION is a direct bearish release. BOOK_PROFIT is an exit signal.
+        RELEASE can only open a delivery long. A protective GTT sell is an exit.
+        SHORT_OBSERVATION is a bearish SELL. Matching BOOK_PROFIT can open an MIS short for a delivery trade or cover a direct short.
         Analyse those three groups separately. Delay is time to the recorded decision, which can follow several checks.
         Prices and suggested stops in the original alert are separate from the execution rules.
         The CSV event_key is E followed by the local signal ID. JSONL event and link use the bare local ID.
@@ -302,7 +304,7 @@ final class DailyZip {
         A coalesced jump uses the newest step time. firstTrailAt on the broker record preserves the first crossing.
         ORDER_CHECK covers Multify stocks only. ORDER_BLOCK records conflicts for those stocks.
         STOCK_SKIP records a conflict before entry. Unrelated personal orders and holdings are excluded.
-        activity.jsonl contains mode, warnings, HTTP timing and broker checkpoints. sentE/A/S/X are intent times. E is the first entry and A is one short addition.
+        activity.jsonl contains mode, warnings, HTTP timing and broker checkpoints. sentE/A/S/X are intent times. E is the first entry and A identifies additions to legacy positions.
         E means entry, S protection, X exit. A request alone never proves a fill. Timestamps are phone observations.
         SHORT_BLOCK records skipped real shorts. entryDayPct is the day move at entry when available.
         New shorts require a known day change of +3% or less. Compare skipped signals in outcomes.csv.

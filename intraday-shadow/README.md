@@ -1,12 +1,12 @@
-# Multify Intraday 3.8.0
+# Multify Intraday 3.8.1
 
-Multify 3.8.0 supports NSE delivery and intraday orders. Real money and recurring authorization are off on installation. No account credentials or permission to trade transfer between installs.
+Multify 3.8.1 supports NSE delivery and intraday orders. A fresh install starts with real money and recurring authorization off.
 
 ## Set up
 
-1. Install the signed Multify-Intraday-3.8.0.apk. This build has Android ID com.multify.intraday.release and installs separately from 3.7.0. Pause old entries and check for open trades and pending orders in Groww. Keep the original monitor until those trades are settled. Disable its notification access before starting the new one. Use a single phone for this account.
+1. Pause new entries. Check Groww and wait until it is safe to restart the monitor. Install Multify-Intraday-3.8.1.apk over the matching 3.8.0 release without clearing storage. Reopen the app and check existing positions and stops before confirming the revised rules. Earlier packages such as 3.7.0 install separately. Run only one order sender.
 2. Use Connect Groww on the phone. Enter the TOTP token, Base32 secret and registered fixed IP, or use the daily token option. Saved values are masked. Reconnect on the same network as needed. The IP comparison uses api.ipify.org without sending the Groww login there.
-3. Enable notification access and trade warnings. Set the wallet budget per order. Both short switches default on. Check the maximum combined exposure before enabling orders.
+3. Enable notification access and trade warnings. Set the wallet budget per order. The only short switch is **Open a short on SELL**. It defaults on for fresh installations. An existing off setting stays off.
 4. Keep real money off until a broker-approved test validates separate same-symbol CNC and MIS quantities, partial fills, overnight GTT eligibility and expiry, stop resizing, cancellation, recovery and DDPI. The on-device confirmation requires your independent verification. CI uses test brokers.
 5. After verification, use Real money on the registered network. Keep enabled 24/7 allows future sessions with the approved account, budget and rules. With it off, confirmation is for the current entry session only. Check the mode line for live status. Entries require fresh notifications during 09:15–15:00 IST on supported trading days. Older or recovered notifications cannot start a real order.
 
@@ -30,7 +30,7 @@ Saved credentials permit daily authentication attempts. Groww may require approv
 
 ## Short entry rule
 
-Each new short requires a verified daily change no higher than +3.00%. Missing or inconsistent day change blocks shorts. This check also applies to the second MIS order. Protective exits remain available.
+Each new short requires a verified daily change no higher than +3.00%. Missing or inconsistent day change blocks shorts. Protective exits remain available.
 
 ## Check price streaming with trading off
 
@@ -58,11 +58,11 @@ Open **Logs → Daily review**. Use **Choose day** for a previous session. The p
 
 Open daily_review.txt first in the exported ZIP. Compare execution and protection timing, missed decisions, concurrent industry exposure, order-book pressure, market conditions, independent strategy replays and Groww verification. The ZIP guide explains each file. The cumulative report replaces repeated dates and counts comparable cases separately from missing or ambiguous observations. Nothing automatically promotes a research result to an order. This version does not scan the full exchange.
 
-The review fetches a public industry list from NSE archives or Nifty Indices separately, without sending the trading symbols or authorization header. Missing coverage remains labelled. The app can verify only its own stored orders for the signed-in account. Same-day Groww data may be unavailable later, so save the ZIP after the trading day. This installation has a fresh local history. Keep older ZIPs for cross-version comparisons.
+The review fetches a public industry list from NSE archives or Nifty Indices separately, without sending the trading symbols or authorization header. Missing coverage remains labelled. The app can verify only its own stored orders for the signed-in account. Same-day Groww data may be unavailable later, so save the ZIP after the trading day. Keep older ZIPs for cross-version comparisons.
 
 ## Daily Logs
 
-Multify 3.8.0 uses a separate installation and storage area. Sign in again and give Multify 3.8.0 notification access. Check open orders in the original app first. Once the original account is flat with no pending orders, keep earlier trading automation off. Never run two order senders together.
+The 3.8.1 update preserves the 3.8.0 journal. Restored records may show older trades with both sides on BUY. These historical settings cannot enable new shorts. Changing the entry settings clears prior standby permission.
 
 The **Logs** button is beside the budget icon. Alert capture starts when the notification listener is connected. You can log with both trading switches off. No data is shared automatically. Alerts are stored on this phone. To add price history, connect Groww on the verified network. With the app running, a background task tries to fetch completed minute data from 15:32 IST. Android can suspend the process. The next export can retrieve missing history.
 
@@ -76,9 +76,9 @@ The ZIP includes a field guide. Look for signals.csv, features.csv, outcomes.csv
 
 ## Trading rules
 
-A paid bullish release starts a CNC purchase. Once execution and the sell GTT are confirmed, the optional short begins with a fresh MIS check. Book Profit keeps the CNC position and may add one short or reopen a closed short. An existing MIS short uses one aggregate stop sized from confirmed fills. An added fill uses the quantity-weighted price and cannot relax the previous stop. A standalone bearish release opens only an MIS short. Book Profit on that standalone short requests a cover.
+A paid bullish BUY release can only open a CNC long. Its protective sell GTT can close shares. Only a separate, qualifying SELL can initiate an MIS short. The SELL switch covers bearish releases and a matching Book Profit on a delivery trade. The CNC holding retains protection. Book Profit for a standalone bearish short requests a cover. Updating the app leaves existing orders and positions in place.
 
-Each order can use the full budget. At ₹20,000 per order, up to ₹60,000 in gross entry value can be submitted for a stock, plus fees. The two products can fill differently or one may be rejected. Check both independently in Groww.
+Each entry uses the full budget. At ₹20,000 per order, a new BUY followed by a qualifying SELL can use up to ₹40,000 in gross entry value, plus fees. Check both products independently in Groww.
 
 The initial stop is 2% from the average fill. Each side tries to protect +0.30% first, then +0.40%, +0.50% and so on, subject to tick size. The app advances a broker SL limit on MIS and a downward sell GTT on CNC. DAY is the triggered child order's duration. Verify GTT status, expiry, DDPI and held quantity daily. Activation, fills and net profit are never guaranteed. The phone must stay online to tighten stops. A trigger without evidence of a sale suspends entries for review.
 

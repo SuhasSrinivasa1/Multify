@@ -15,6 +15,15 @@ final class Standby {
     private volatile String consent;
     Standby(LiveDesk owner){
         desk=owner;c=desk.c;consent=desk.ledger.getString(KEY,"");
+        // Retire old dual-entry settings before any service can resume trading.
+        String raw=c.db.prefs.getString("actions",null);
+        if(raw!=null){
+            String safe=Integer.toString(c.db.actions().bits());
+            if(!raw.equals(safe)){
+                clear();
+                c.db.prefs.edit().putString("actions",safe).commit();
+            }
+        }
     }
     boolean enabled(){return !consent.isEmpty();}
     String configuration()throws Exception{

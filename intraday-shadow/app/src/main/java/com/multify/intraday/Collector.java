@@ -358,7 +358,7 @@ final class Collector {
                 finish(signal,receipt,"Price window expired");done=true;retry=false;
             }
             if(reason.isEmpty()){
-                ShortRule move=!done&&(book||direct||choice.on(Actions.COUNTER))?ShortRule.from(q):ShortRule.UNKNOWN;
+                ShortRule move=!done&&(book||direct)?ShortRule.from(q):ShortRule.UNKNOWN;
                 String veto=!move.known()&&q.optBoolean("stream")?ShortRule.WAIT:move.reason();
                 previous.put(s,trade);
                 DayRisk risk=DayRisk.paper(engine,receipt,s,b,a);
@@ -369,7 +369,7 @@ final class Collector {
                 }else if(active&&window.equals("Close studies")){
                     if(!done)finish(signal,receipt,"Session closing");
                     op="END";
-                }else if(book&&!done){
+                }else if(!done&&(book||direct&&choice.products()&&active&&!engine.direct(s)&&(!engine.booked(s)||retry))){
                     if(!active||engine.started(s)>signal.getLong("at")||engine.booked(s)&&!retry){
                         reason="No matching open call";skip=true;
                     }else if(start<signal.getLong("at")){
@@ -377,7 +377,8 @@ final class Collector {
                     }else{
                         String block=!latest?"Superseded alert":!allowed||signal.optBoolean("paused")||!afterStart(signal)?
                             "Paused, cutoff or MIS unavailable":wide?"Wide spread":shortBlock(engine,s,b,cash,buy);
-                        if(!choice.on(Actions.POST))block="Short switch off";
+                        if(direct&&block.isEmpty())block=choice.entryBlock(true,cash,signal.optDouble("low"),signal.optDouble("high"),b,a,buy,sell);
+                        if(!choice.on(Actions.POST)||direct&&!choice.on(Actions.DIRECT))block="Short switch off";
                         else if(!engine.direct(s)&&!veto.isEmpty()&&
                                 (block.isEmpty()||transientBlock(block)))block=veto;
                         if(block.isEmpty()&&!engine.direct(s)&&(choice.products()||!engine.hasSide(s,ShadowEngine.Side.SHORT))){
@@ -402,20 +403,18 @@ final class Collector {
                 }else if(!book&&!done&&(direct||kind.equals("RELEASE"))){
                     if(!latest)reason="Superseded alert";
                     else if(open||active&&!engine.booked(s))reason="Call already active";
-                    else if((direct||choice.on(Actions.COUNTER)&&!choice.on(Actions.BUY))&&!veto.isEmpty())reason=veto;
+                    else if(direct&&!veto.isEmpty())reason=veto;
                     else if(!permit)reason=wide&&allowed?"Wide spread":"Paused, cutoff or MIS unavailable";
-                    else reason=choice.entryBlock(direct,cash,signal.optDouble("low"),signal.optDouble("high"),b,a,buy,sell,
-                        !direct&&choice.both()&&!veto.isEmpty());
+                    else reason=choice.entryBlock(direct,cash,signal.optDouble("low"),signal.optDouble("high"),b,a,buy,sell);
                     if(reason.isEmpty()){
                         double cap=choice.allocation(cash,direct);
                         long buyRisk=!direct&&choice.on(Actions.BUY)?DayRisk.required((long)Math.floor(cap/a),a,in.tick(),false):0;
-                        long sellRisk=direct||choice.on(Actions.COUNTER)&&(!choice.both()||veto.isEmpty())?
+                        long sellRisk=direct?
                             DayRisk.required((long)Math.floor(cap/b),b,in.tick(),true):0;
                         if(!risk.permits(buyRisk+sellRisk))reason=risk.stale||risk.incomplete?DayRisk.WAIT:DayRisk.SKIP;
                     }
                     if(reason.isEmpty()){
                         op=direct?"SHORT":"BUY";
-                        if(!direct&&choice.both()&&!veto.isEmpty())reason=move.reason();
                     }
                     else if(transientBlock(reason)&&choice.eligible(direct)&&allowed&&!signal.optBoolean("paused")&&afterStart(signal)){
                         if(!delays.containsKey(link)){
@@ -431,7 +430,7 @@ final class Collector {
                     String event=alert?(op.equals("POST")?"post-":"event-")+link:UUID.randomUUID().toString();
                     // Distinct events may arrive in the same clock millisecond. Preserve arrival order.
                     long at=Math.max(receipt,applied.getOrDefault(s,0L)+1);
-                    if(!db.step(true,op,s,event,at,b,a,in.tick(),alert?permit:allowed&&!wide&&!current.on(Actions.EXTRA),
+                    if(!db.step(true,op,s,event,at,b,a,in.tick(),alert&&permit,
                             alert?choice:current,reason,deadline,parent)){
                         reason="Duplicate or missing campaign";
                         if(alert)finish(signal,receipt,reason);

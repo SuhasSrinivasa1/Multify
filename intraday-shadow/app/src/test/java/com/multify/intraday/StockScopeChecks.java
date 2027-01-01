@@ -68,7 +68,7 @@ public class StockScopeChecks {
         api.store.edit().putLong("expiry",when()+24*60*60*1000L).commit();
         var c=new Collector(ctx,api,AndroidChecks::when);
         try{
-            c.db.init();c.db.simpleSettings(true,true);
+            c.db.init();c.db.simpleSettings(true);
             SignalListener.connected=true;TradeService.active=true;
             c.real.arm();c.real.lane.submit(()->{}).get(5,TimeUnit.SECONDS);
             assertEquals(c.real.banner,expect,c.real.armed);

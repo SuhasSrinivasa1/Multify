@@ -153,9 +153,9 @@ final class Journal extends SQLiteOpenHelper {
         }catch(Exception ignored){}
         return budget();
     }
-    Actions actions(){return Actions.parse(prefs.getString("actions",""+Actions.SIMPLE));}
-    synchronized void simpleSettings(boolean dual,boolean shortOnSell)throws Exception{
-        int bits=Actions.PRODUCTS|(Actions.SIMPLE&~Actions.POST)|(dual?Actions.COUNTER:0)|(shortOnSell?Actions.POST:0);
+    Actions actions(){return Actions.parse(prefs.getString("actions",""+Actions.SIMPLE)).forNewOrders();}
+    synchronized void simpleSettings(boolean shortOnSell)throws Exception{
+        int bits=Actions.PRODUCTS|(shortOnSell?Actions.SIMPLE:Actions.SIMPLE&~(Actions.POST|Actions.DIRECT));
         if(!prefs.edit().putString("actions",""+bits).putString("hard","2")
              .putString("arm","0.30").putString("trail","0.10").putString("fast","1").commit())throw new IOException();
         revision++;
@@ -163,7 +163,7 @@ final class Journal extends SQLiteOpenHelper {
     boolean fast(){return !"0".equals(prefs.getString("fast","1"));}
     synchronized boolean configure(int bits,boolean fast){
         if(bits<0)return false;
-        new Actions(bits);
+        bits=new Actions(bits).forNewOrders().bits();
         boolean saved=prefs.edit().putString("actions",""+bits).putString("fast",fast?"1":"0").commit();
         revision++;return saved;
     }
@@ -212,11 +212,12 @@ final class Journal extends SQLiteOpenHelper {
     }
     synchronized boolean step(boolean forward,String op,String symbol,String id,long at,double bid,double ask,double tick,boolean allow,Actions act,String why,long retryUntil,String parent)throws Exception{
         if(!init()||!error.isEmpty()||has(id))return false;
+        act=act.forNewOrders();
+        if("TICK".equals(op))allow=false; // Never create a legacy counter-position from a new quote.
         JSONObject row=new JSONObject().put("kind",forward?"SAMPLE":"MANUAL").put("at",at).put("id",id)
             .put("symbol",symbol).put("op",op).put("bid",bid).put("ask",ask).put("tick",tick).put("budget",budget(symbol)).put("actions",act.bits())
             .put("arm",act.simple()?.003:pref("arm",.5)/100).put("trail",act.simple()?.001:pref("trail",.11)/100)
             .put("hard",act.simple()?StepStop.HARD:pref("hard",1)/100).put("allow",allow);
-        if(op.equals("BUY")&&act.both()&&!why.isEmpty())row.put("skipCounter",true);
         if(!parent.isEmpty())row.put("parent",parent);
         if(!apply(row)){ready=false;init();return false;}
         try{
@@ -229,7 +230,6 @@ final class Journal extends SQLiteOpenHelper {
                         summary+=" · Short waiting for price";
                     }else summary+=" · Short skipped · "+(why.isEmpty()?"Budget limit":why);
                 }
-                if(row.optBoolean("skipCounter"))summary+=" · "+why;
                 if(op.equals("POST"))summary="SELL processed · Short opened on next eligible quote";
                 row.put("result",summary);
             }
@@ -319,6 +319,7 @@ final class Journal extends SQLiteOpenHelper {
         var edit=prefs.edit().putBoolean("pause",true).putBoolean("sample",false);
         for(String name:CONFIG){
             String value=settings.optString(name);
+            if(name.equals("actions")&&!value.isEmpty())value=""+Actions.parse(value).forNewOrders().bits();
             if(value.isEmpty())edit.remove(name);else edit.putString(name,value);
         }
         edit.commit();

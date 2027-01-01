@@ -14,6 +14,13 @@ record Actions(int bits) {
     }
     boolean on(int option){return (bits&option)!=0;}
     boolean old(){return bits==-1;}
+    // Retired directions are decoded only for historical journal replay.
+    Actions forNewOrders(){
+        if(old())return new Actions(CLOSE|TRAILING);
+        int safe=bits&~(COUNTER|EXTRA);
+        if(products()&&!on(POST))safe&=~DIRECT;
+        return new Actions(safe);
+    }
     boolean eligible(boolean bearish){return bearish?on(DIRECT):on(BUY)||on(COUNTER);}
     boolean both(){return on(BUY)&&on(COUNTER);}
     double allocation(double budget,boolean bearish){return !products()&&!old()&&!bearish&&(both()||simple()&&on(POST))?budget/2:budget;}

@@ -154,8 +154,8 @@ public class ExecutionChecks {
         assertFalse(db.action(id).has("retryUntil"));assertTrue(db.action(id).getString("result").contains("above +3%"));
         process(sell,200,100,200);assertEquals(1,db.engine(true).positions().size());
     }
-    @Test public void dualSimulationKeepsFullBudgetLongAndRemembersVeto()throws Exception{
-        db.simpleSettings(true,false);
+    @Test public void buyIgnoresBidSizeAndShortVeto()throws Exception{
+        db.simpleSettings(false);
         JSONObject release=helper.capture(db,BULL,t);
         var q=quote(t,100,100).put("day_change_perc",4.1).put("bid_quantity",1);
         c.process("ABC",release,CASH,q,t+1,t+3);
@@ -174,14 +174,34 @@ public class ExecutionChecks {
         assertEquals(1,db.engine(true).positions().size());assertFalse(db.engine(true).open("ABC"));
         assertFalse(db.action(sell.getString("id")).has("retryUntil"));
     }
-    @Test public void stoppedSimulatedShortCannotReopenOnTheSameHighSell()throws Exception{
-        db.simpleSettings(true,true);
-        JSONObject sell=opened();assertEquals(2,db.engine(true).positions().size());
+    @Test public void priorSettingsCannotOpenAShortOnBuyOrTick()throws Exception{
+        int old=Actions.SIMPLE|Actions.PRODUCTS|Actions.COUNTER|Actions.EXTRA;
+        db.prefs.edit().putString("actions",""+old).commit();
+        var buy=helper.capture(db,BULL,t).put("actions",old);
+        c.process("ABC",buy,CASH,quote(t,100,100),t+1,t+3);
+        process(buy,30,99.60,500);
+        var ps=db.engine(true).positions();assertEquals(1,ps.size());
+        assertTrue(ps.get(0).isLong());assertEquals(200,ps.get(0).qty);
+        var sell=helper.capture(db,SELL,t+50);process(sell,80,100,500);
+        assertEquals(2,ps.size());assertFalse(ps.get(0).closed());assertFalse(ps.get(1).isLong());
+        assertEquals(200,ps.get(1).qty);process(sell,100,100,500);assertEquals(2,ps.size());
+    }
+    @Test public void bearishReleaseCanShortAlongsidePaperDelivery()throws Exception{
+        db.simpleSettings(true);
+        c.process("ABC",helper.capture(db,BULL,t),CASH,quote(t,100,100),t+1,t+3);
+        var sell=helper.capture(db,BULL.replace("105","96").replace("97","104"),t+50);
+        process(sell,80,100,500);
+        var ps=db.engine(true).positions();assertEquals(2,ps.size());
+        assertFalse(ps.get(0).closed());assertFalse(ps.get(1).isLong());
+    }
+    @Test public void highSellRetainsDeliveryWithoutAnyShort()throws Exception{
+        db.simpleSettings(true);
+        JSONObject sell=opened();assertEquals(1,db.engine(true).positions().size());
         var q=quote(t+85,102.10,102.15).put("day_change_perc",4.4);
         c.process("ABC",sell,CASH,q,t+85,t+87);
-        assertEquals(2,db.engine(true).positions().size());
+        assertEquals(1,db.engine(true).positions().size());
         assertFalse(db.engine(true).hasSide("ABC",ShadowEngine.Side.SHORT));
-        assertTrue(db.engine(true).positions().get(1).closed());
+        assertFalse(db.engine(true).positions().get(0).closed());
         assertTrue(db.action(sell.getString("id")).getString("result").contains("above +3%"));
     }
     @Test public void dailyVetoCanStopAPendingDepthRetry()throws Exception{

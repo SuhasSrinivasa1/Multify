@@ -114,12 +114,12 @@ public class AndroidChecks {
         var c=Collector.get(ctx);long t=when();var j=c.db;j.configure(Actions.DEFAULT|Actions.COUNTER|Actions.POST,true);
         j.limits(20000,"ABC",5000);var signal=capture(j,BULL,t);
         c.process("ABC",signal,CASH,quote(t,100,100),t+1,t+2);
-        assertEquals(2,j.engine(true).positions().size());
-        for(var p:j.engine(true).positions())assertEquals(25,p.qty);
+        assertEquals(1,j.engine(true).positions().size());
+        for(var p:j.engine(true).positions()){assertTrue(p.isLong());assertEquals(50,p.qty);}
         j.prefs.edit().putBoolean("pause",true).commit();
         var sell=capture(j,SELL,t+200);
         c.process("ABC",sell,CASH,quote(t+220,99.6,100.5),t+211,t+330);
-        assertEquals(2,j.engine(true).positions().size());
+        assertEquals(1,j.engine(true).positions().size());
         for(var p:j.engine(true).positions())assertEquals(ShadowEngine.Exit.BOOK_PROFIT,p.reason());
         assertEquals(130,c.lastActionMs);
     }
@@ -157,15 +157,18 @@ public class AndroidChecks {
         assertEquals(1,j.engine(true).positions().size());assertFalse(j.engine(true).open("ABC"));
     }
     @Test public void settingsRoundTripAndOldJournal()throws Exception{
-        var j=new Journal(ctx);j.init();j.limits(15000,"ABC",3000);j.configure(Actions.COUNTER|Actions.CLOSE,false);
+        var j=new Journal(ctx);j.init();j.limits(15000,"ABC",3000);j.configure(Actions.DEFAULT|Actions.COUNTER,false);
         assertTrue(j.step(false,"BUY","ABC","single",1,100,100,.05,true));
-        assertTrue(j.step(true,"BUY","ABC","legacy",1,100,100,.05,true,Actions.LEGACY));
+        assertEquals(Actions.DEFAULT,j.actions().bits());
+        // Construct a pre-upgrade row, bypassing the new-entry policy for history only.
+        j.save(j.latest("MANUAL",1).get(0).put("kind","SAMPLE").put("id","legacy").put("actions",-1));
+        j.prefs.edit().putString("actions",""+(Actions.DEFAULT|Actions.COUNTER)).commit();
         var out=new ByteArrayOutputStream();String pass="test password 12";
         j.backup(out,pass.toCharArray());j.close();ctx.deleteDatabase("study.db");
         ctx.getSharedPreferences("intraday_shadow",0).edit().clear().commit();
         var k=new Journal(ctx);k.init();k.restore(new ByteArrayInputStream(out.toByteArray()),pass.toCharArray());
         assertFalse(k.fast());assertEquals(3000,k.budget("ABC"),.001);assertEquals(15000,k.budget("XYZ"),.001);
-        assertEquals(Actions.COUNTER|Actions.CLOSE,k.actions().bits());
+        assertEquals(Actions.DEFAULT,k.actions().bits());
         assertEquals(30,k.engine(false).positions().get(0).qty);
         assertEquals(1,k.engine(false).positions().size());
         assertEquals(2,k.engine(true).positions().size());
@@ -182,13 +185,13 @@ public class AndroidChecks {
     @Test @Config(sdk=35,qualifiers="w360dp-h800dp-night") public void editSwitches()throws Exception{
         try(var controller=Robolectric.buildActivity(MainActivity.class).setup()){
             var a=controller.get();var d=a.actions();View panel=d.getWindow().getDecorView();
-            var counter=switchFor(panel,"Also open a short on BUY");assertTrue(counter.isChecked());counter.performClick();assertFalse(counter.isChecked());counter.performClick();
+            assertNull(switchFor(panel,"Also open a short on BUY"));
             var post=switchFor(panel,"Open a short on SELL");assertTrue(post.isChecked());post.performClick();
             assertTrue(label(panel,"2% stop from average entry"));
             assertNull(switchFor(panel,"Fast quote checks"));
             d.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick();
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
-            var j=Journal.get(ctx);assertTrue(j.actions().both());assertTrue(j.actions().on(Actions.CLOSE));assertTrue(j.fast());
+            var j=Journal.get(ctx);assertFalse(j.actions().both());assertFalse(j.actions().on(Actions.DIRECT));assertTrue(j.actions().on(Actions.CLOSE));assertTrue(j.fast());
             assertFalse(j.actions().on(Actions.POST));assertEquals(2,j.pref("hard",1),0);
         }
     }

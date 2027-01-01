@@ -101,7 +101,7 @@ public class ProductChecks {
     @Before public void init()throws Exception{
         h=new AndroidChecks();h.init();x=new Exchange();
         h.ctx.getSharedPreferences("live_mis_3",0).edit().clear().commit();
-        c=new Collector(h.ctx,new ReadOnly(h.ctx),x::now);c.db.init();c.db.simpleSettings(true,true);
+        c=new Collector(h.ctx,new ReadOnly(h.ctx),x::now);c.db.init();c.db.simpleSettings(true);
         TradeService.active=true;SignalListener.connected=true;
         set("broker",x);set("armedAt",x.time-5000);set("flags",c.db.actions().bits());c.real.armed=true;
     }
@@ -116,8 +116,64 @@ public class ProductChecks {
     }
     LiveFlow shortLeg(){return c.real.legs.get("ABC");}
     LiveFlow holding(){return c.real.legs.get("ABC/CNC");}
-    void paired()throws Exception{
-        signal(BULL);assertEquals(c.real.last,200,x.delivery);assertEquals(c.real.last,-200,x.mis);
+    static final String BEAR=BULL.replace("105","96").replace("97","104");
+    void longOnly()throws Exception{
+        signal(BULL);assertEquals(c.real.last,200,x.delivery);assertEquals(c.real.last,0,x.mis);
+        assertEquals(Arrays.asList("CNCE","gttCreate"),x.operations);
+        assertNull(shortLeg());assertTrue(holding().protectedNow());
+    }
+    @Test public void buyCannotShortOnConfirmationOrRecovery()throws Exception{
+        longOnly();
+        for(int i=0;i<3;i++){x.time+=500;c.real.orderUpdate();settle();}
+        var copy=LiveFlow.recover(x,c.real.ledger,holding().key);
+        copy.reconcile(null);assertTrue(copy.protectedNow());assertEquals(0,x.mis);
+        assertEquals(Arrays.asList("CNCE","gttCreate"),x.operations);
+    }
+    @Test public void matchingSellOpensExactlyOneProtectedShort()throws Exception{
+        longOnly();signal(SELL);signal(SELL);c.real.orderUpdate();settle();
+        assertEquals(c.real.last,-200,x.mis);assertEquals(200,x.delivery);
+        assertTrue(shortLeg().protectedNow());assertTrue(holding().protectedNow());
+        assertTrue(shortLeg().data.optBoolean("fromSell"));
+        assertEquals(Arrays.asList("CNCE","gttCreate","MISE","MISS"),x.operations);
+    }
+    @Test public void bearishReleaseBesideDeliveryRequiresSeparateSignal()throws Exception{
+        longOnly();signal(BEAR);
+        assertEquals(c.real.last,-200,x.mis);assertEquals(200,x.delivery);
+        assertTrue(shortLeg().protectedNow());assertTrue(holding().protectedNow());
+        signal(SELL);assertEquals(-200,x.mis);assertFalse(x.operations.contains("MISA"));
+    }
+    @Test public void directBearishShortAndCover()throws Exception{
+        signal(BEAR);assertEquals(c.real.last,-200,x.mis);assertEquals(0,x.delivery);
+        assertTrue(shortLeg().protectedNow());assertTrue(shortLeg().data.optBoolean("direct"));
+        signal(SELL);c.real.orderUpdate();settle();
+        assertEquals(0,x.mis);assertEquals(1,Collections.frequency(x.operations,"MISE"));
+    }
+    @Test public void offSwitchBlocksBothKindsOfShort()throws Exception{
+        c.db.simpleSettings(false);set("flags",c.db.actions().bits());
+        signal(BEAR);assertTrue(x.operations.isEmpty());
+        longOnly();signal(SELL);assertEquals(0,x.mis);assertTrue(holding().protectedNow());
+    }
+    @Test public void dualSettingsRevokedOnUpgrade()throws Exception{
+        int dual=Actions.PRODUCTS|Actions.SIMPLE|Actions.COUNTER;
+        c.db.prefs.edit().putString("actions",""+dual).commit();
+        c.real.ledger.edit().putString("continuous36","old").commit();
+        var migrated=new Standby(c.real);
+        assertFalse(migrated.enabled());assertFalse(c.real.ledger.contains("continuous36"));
+        assertEquals(""+(Actions.PRODUCTS|Actions.SIMPLE),c.db.prefs.getString("actions",""));
+        longOnly();signal(SELL);assertEquals(-200,x.mis);
+    }
+    @Test public void blockedSellKeepsLongAndStop()throws Exception{
+        longOnly();x.change=new ShortRule(3.1,true);signal(SELL);
+        assertEquals(0,x.mis);assertEquals(200,x.delivery);assertTrue(holding().protectedNow());
+    }
+    /** A pre-3.8.1 short already exists at the broker. Keep coverage and recovery tests. */
+    void legacyPair()throws Exception{
+        longOnly();
+        String event=holding().data.getString("event");
+        var f=LiveFlow.prepare(x,c.real.ledger,x.plan("ABC",true,20000,99,101,x.time+6000),event+"-MIS",false);
+        f.data.put("signal",event).put("direct",false).put("fromSell",false).put("receivedAt",x.time);
+        f.save();f.enter();c.real.legs.put("ABC",f);
+        c.real.orderUpdate();settle();assertEquals(-200,x.mis);
         assertEquals(Arrays.asList("CNCE","gttCreate","MISE","MISS"),x.operations);
         assertTrue(holding().protectedNow());assertTrue(shortLeg().protectedNow());
     }
@@ -128,13 +184,13 @@ public class ProductChecks {
         assertTrue(c.real.last,c.real.last.contains("Stock conflict"));
         assertTrue(c.real.armed);assertTrue(x.operations.isEmpty());
         assertFalse(c.real.legs.containsKey("CUPID/CNC"));assertFalse(c.real.legs.containsKey("CUPID"));
-        paired();x.price=101;signal(SELL);
+        legacyPair();x.price=101;signal(SELL);
         assertEquals(200,x.delivery);assertEquals(-398,x.mis);
         assertTrue(holding().protectedNow());assertTrue(shortLeg().protectedNow());
         assertEquals(original,x.book.get("manual").toString());assertTrue(c.real.armed);
     }
     @Test public void personalTriggerCanNeverBeAdoptedAsOurStop()throws Exception{
-        paired();var proof=ProductBook.expected(holding(),shortLeg());
+        legacyPair();var proof=ProductBook.expected(holding(),shortLeg());
         var positions=new JSONArray();
         for(String p:new String[]{"CNC","MIS"})positions.put(new JSONObject().put("trading_symbol","ABC")
             .put("product",p).put("exchange","NSE").put("quantity",p.equals("CNC")?200:-200));
@@ -144,13 +200,13 @@ public class ProductChecks {
              new JSONArray().put(manual),new JSONArray(),new JSONArray().put(x.gtt)));
         assertTrue(err.label.contains("Stock conflict"));
     }
-    @Test public void deliveryAwaitedIsFullFillBeforeGttAndFirstShort()throws Exception{
-        x.awaiting=true;paired();
+    @Test public void deliveryAwaitedIsFullFillWithOnlyGtt()throws Exception{
+        x.awaiting=true;longOnly();
         assertEquals("DELIVERY_AWAITED",holding().data.getString("stateE"));
         assertTrue(holding().protectedNow());
     }
     @Test public void initialThenAdditionalFillAndWeightedTrail()throws Exception{
-        paired();x.price=101;signal(SELL);
+        legacyPair();x.price=101;signal(SELL);
         assertEquals(c.real.last,-398,x.mis);assertEquals(200,x.delivery);
         var f=shortLeg();assertTrue(f.protectedNow());assertEquals(398,f.data.getLong("covered"));
         double basis=(200*100+198*101)/398.0;
@@ -164,21 +220,21 @@ public class ProductChecks {
         copy.reconcile(null);assertTrue(copy.protectedNow());assertEquals(1,Collections.frequency(x.operations,"MISA"));
     }
     @Test public void stoppedShortReopensWithoutSellingDelivery()throws Exception{
-        paired();var first=shortLeg();x.price=99.7;first.reconcile(x.quote("ABC"));
+        legacyPair();var first=shortLeg();x.price=99.7;first.reconcile(x.quote("ABC"));
         assertEquals(30,first.data.getInt("locked"));x.price=99.75;first.reconcile(x.quote("ABC"));
         assertTrue(first.flat());assertEquals(0,x.mis);
         signal(SELL);assertNotSame(first,shortLeg());assertTrue(shortLeg().protectedNow());
         assertEquals(-200,x.mis);assertEquals(200,x.delivery);assertFalse(holding().data.optBoolean("exit"));
     }
     @Test public void partialAddProtectsConfirmedQuantityOnly()throws Exception{
-        paired();x.partial=true;x.price=101;signal(SELL);
+        legacyPair();x.partial=true;x.price=101;signal(SELL);
         assertEquals(-203,x.mis);
         shortLeg().reconcile(null);
         assertEquals(203,shortLeg().data.getLong("covered"));
         assertEquals(1,Collections.frequency(x.operations,"MISA"));assertTrue(shortLeg().protectedNow());
     }
     @Test public void ambiguousAdditionNeverResends()throws Exception{
-        paired();x.lossOnAdd=true;x.price=101;signal(SELL);assertFalse(c.real.armed);
+        legacyPair();x.lossOnAdd=true;x.price=101;signal(SELL);assertFalse(c.real.armed);
         var f=LiveFlow.recover(x,c.real.ledger,shortLeg().key);f.reconcile(null);
         assertTrue(f.protectedNow());assertEquals(1,Collections.frequency(x.operations,"MISA"));
     }
@@ -233,7 +289,7 @@ public class ProductChecks {
         x.book.put("child123",row);return row;
     }
     @Test public void triggeredChildMustFillBeforeFlatEvenAfterRestart()throws Exception{
-        paired();var f=holding();child(f,75);
+        legacyPair();var f=holding();child(f,75);
         assertThrows(ReadOnly.Fault.class,()->f.reconcile(null));assertEquals(125,f.remaining());
         assertFalse(f.protectedNow());assertFalse(f.flat());assertTrue(f.data.getBoolean("risk"));
         var copy=LiveFlow.recover(x,c.real.ledger,f.key);child(copy,200);copy.reconcile(null);
@@ -241,14 +297,14 @@ public class ProductChecks {
         assertFalse(x.operations.contains("CNCX"));assertFalse(x.operations.contains("gttCancel"));
     }
     @Test public void triggeredForeignOrRejectedOrderNeverMarksFlat()throws Exception{
-        paired();var f=holding();child(f,200).put("product","MIS");
+        legacyPair();var f=holding();child(f,200).put("product","MIS");
         assertThrows(ReadOnly.Fault.class,()->f.reconcile(null));assertFalse(f.flat());
         child(f,0).put("order_status","REJECTED").put("remaining_quantity",0);
         assertThrows(ReadOnly.Fault.class,()->f.reconcile(null));assertFalse(f.flat());
         assertFalse(x.operations.contains("CNCX"));
     }
     @Test public void oneTickTrailOnBothSides()throws Exception{
-        paired();var f=holding();x.price=100.3;f.reconcile(x.quote("ABC"));
+        legacyPair();var f=holding();x.price=100.3;f.reconcile(x.quote("ABC"));
         assertEquals(100.25,x.gtt.getJSONObject("order").getDouble("price"),.00001);
         x.price=99.70;var s=shortLeg();s.reconcile(x.quote("ABC"));
         assertEquals(99.70,s.data.getDouble("confirmed"),.0001);
@@ -266,11 +322,11 @@ public class ProductChecks {
             50000,50000,(v,n)->{x.time+=51;return v*n;},x::now));
     }
     @Test public void extraShortBlockedByDayChange()throws Exception{
-        paired();x.change=new ShortRule(3.1,true);signal(SELL);
+        legacyPair();x.change=new ShortRule(3.1,true);signal(SELL);
         assertEquals(-200,x.mis);assertEquals(200,x.delivery);assertTrue(shortLeg().protectedNow());
     }
     @Test public void cncHoldsThroughCutoffAndValidatesExistingProtection()throws Exception{
-        paired();x.price=100.3;var f=holding();f.reconcile(x.quote("ABC"));
+        legacyPair();x.price=100.3;var f=holding();f.reconcile(x.quote("ABC"));
         assertEquals(30,f.data.getInt("locked"));assertEquals(100.30,x.gtt.getDouble("trigger_price"),.00001);
         x.time=Rules.time(x.time).withHour(15).withMinute(12).toInstant().toEpochMilli();
         f.reconcile(x.quote("ABC"));shortLeg().reconcile(x.quote("ABC"));
@@ -280,7 +336,7 @@ public class ProductChecks {
         assertFalse(x.operations.contains("CNCX"));
     }
     @Test public void protectedHoldingCarriesWithPreviousCloseAsDailyBasis()throws Exception{
-        paired();var f=holding();x.price=101;f.reconcile(x.quote("ABC"));
+        legacyPair();var f=holding();x.price=101;f.reconcile(x.quote("ABC"));
         double before=f.data.getDouble("confirmed");
         x.time+=86400000L;
         var q=new JSONObject().put("last_price",100).put("day_change",-1.25)
@@ -297,7 +353,7 @@ public class ProductChecks {
         assertThrows(ReadOnly.Fault.class,()->DeliveryStop.verify(restored,x.gtt));
     }
     @Test public void overnightSellAccountsForTodaysMoveAndOriginalGross()throws Exception{
-        paired();var f=holding();x.time+=86400000L;
+        legacyPair();var f=holding();x.time+=86400000L;
         var live=new JSONObject().put("last_price",98).put("day_change",-3);
         DeliveryStop.beginDay(f,live,Rules.day(x.time));f.save();
         var copy=LiveFlow.recover(x,c.real.ledger,f.key);
@@ -307,7 +363,7 @@ public class ProductChecks {
         assertEquals(-600,total.realized,.01);assertFalse(total.incomplete);
     }
     @Test public void carryUsesExactGttStatusWhenListOmitsPriorDay()throws Exception{
-        paired();var f=holding();f.data.put("carried",true);
+        legacyPair();var f=holding();f.data.put("carried",true);
         var expected=ProductBook.expected(f,null);var dt=new StockScopeChecks.Data(){
             @Override public JSONObject read(ReadOnly.Route r,String key)throws Exception{
                 if(r==ReadOnly.Route.GTT){assertEquals("gtt_test",key);return x.gtt;}
@@ -319,16 +375,18 @@ public class ProductChecks {
         x.gtt.put("smart_order_id","not_ours");
         assertThrows(ReadOnly.Fault.class,()->BrokerReads.inventory(dt,StockScope.one("ABC")).verify("ABC",new JSONArray(),expected,dt));
     }
-    @Test public void firstShortAndAddedShortBothRespectRisk()throws Exception{
-        c.db.limits(36000,"",0);pairedBudget();signal(SELL);
+    @Test public void sellGetsFullBudgetOnlyAfterBuy()throws Exception{
+        c.db.limits(36000,"",0);signal(BULL);assertEquals(360,x.delivery);assertEquals(0,x.mis);signal(SELL);
         assertEquals(-360,x.mis);assertEquals(360,x.delivery);
         assertFalse(x.operations.contains("MISA"));assertTrue(shortLeg().protectedNow());
     }
-    private void pairedBudget()throws Exception{
-        signal(BULL);assertEquals(360,x.delivery);assertEquals(-360,x.mis);
+    @Test public void sellSkippedIfCombinedRiskTooHigh()throws Exception{
+        c.db.limits(50000,"",0);signal(BULL);assertEquals(500,x.delivery);signal(SELL);
+        assertEquals(0,x.mis);assertTrue(holding().protectedNow());
+        assertTrue(c.real.last,c.real.last.contains(DayRisk.SKIP));
     }
     @Test public void cncTriggerFailurePreventsDuplicateSale()throws Exception{
-        paired();x.gtt.put("status","TRIGGERED");holding().requestExit("User exit");
+        legacyPair();x.gtt.put("status","TRIGGERED");holding().requestExit("User exit");
         assertThrows(ReadOnly.Fault.class,()->holding().reconcile(x.quote("ABC")));
         assertFalse(x.operations.contains("CNCX"));assertFalse(x.operations.contains("gttCancel"));
     }

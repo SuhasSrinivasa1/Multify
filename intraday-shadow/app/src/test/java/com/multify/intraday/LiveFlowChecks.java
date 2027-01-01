@@ -409,7 +409,7 @@ public class LiveFlowChecks {
         assertEquals(0,g.net);assertEquals(1,g.closes);assertEquals(1,g.entries);
     }
     @Test public void rulesNeverForceShortOnWhenSwitchOff()throws Exception{
-        c.db.simpleSettings(false,false);startDesk();set("flags",c.db.actions().bits());
+        c.db.simpleSettings(false);startDesk();set("flags",c.db.actions().bits());
         notifyTrade(AndroidChecks.BULL);g.move=new ShortRule(2.99,false);notifyTrade(AndroidChecks.SELL);
         assertEquals(1,g.entries);assertEquals(0,g.net);assertEquals(1,g.closes);
     }

@@ -116,7 +116,7 @@ public class LoginChecks {
         long early=Rules.time(AndroidChecks.when()).withHour(7).toInstant().toEpochMilli();
         var c=new Collector(ctx,api,()->early);
         try{
-            SignalListener.connected=true;TradeService.active=true;c.db.init();c.db.simpleSettings(true,true);
+            SignalListener.connected=true;TradeService.active=true;c.db.init();c.db.simpleSettings(true);
             assertEquals(DailySession.Outcome.CONNECTED,c.daily.refresh(true));
             assertThrows(ReadOnly.Fault.class,()->c.real.standby.activate());
             api.ddpi=true;c.real.standby.activate();

@@ -66,12 +66,12 @@ public final class MainActivity extends AppCompatActivity {
         ink=getColor(R.color.ink);fg=getColor(R.color.text);muted=getColor(R.color.dim);wash=getColor(R.color.wash);line=getColor(R.color.line);warn=getColor(R.color.warn);
         if(state!=null){tab=Math.min(2,state.getInt("tab"));exportDay=state.getString("exportDay","");}
         j=Journal.get(this);collector=Collector.get(this);api=collector.api;
-        if(!j.prefs.contains("actions"))try{j.simpleSettings(true,true);}catch(Exception e){toast("Check trade settings");}
+        if(!j.prefs.contains("actions"))try{j.simpleSettings(true);}catch(Exception e){toast("Check trade settings");}
         var root=layout(false);root.setBackgroundColor(getColor(R.color.paper));setContentView(root);
         if(Build.VERSION.SDK_INT>=35)root.setOnApplyWindowInsetsListener((v,i)->{
             var b=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(b.left,b.top,b.right,b.bottom);return i;});
         LinearLayout top=layout(true),title=layout(false);top.setPadding(dp(18),dp(7),dp(9),dp(7));
-        add(title,text("Multify 3.8.0",23,fg,true));modeLine=text("REAL MONEY OFF",11,warn,true);add(title,modeLine);weight(top,title,1);
+        add(title,text("Multify 3.8.1",23,fg,true));modeLine=text("REAL MONEY OFF",11,warn,true);add(title,modeLine);weight(top,title,1);
         var logs=new MaterialButton(this,null,com.google.android.material.R.attr.materialButtonOutlinedStyle);
         logs.setText("Logs");logs.setTextColor(ink);logs.setTextSize(14);logs.setAllCaps(false);logs.setMinWidth(0);
         logs.setPadding(dp(8),0,dp(8),0);logs.setOnClickListener(v->logs());
@@ -219,10 +219,10 @@ public final class MainActivity extends AppCompatActivity {
         note(box,"Only Multify alerts can open trades. A personal order or position in the same stock can block that stock.");
         note(box,"Budget per order  "+money(j.budget()));
         if(!j.overrides().isEmpty())note(box,j.overrides());
-        int count=1+(j.actions().both()?1:0)+(flip?1:0);
+        int count=1+(flip?1:0);
         note(box,"Up to "+count+" orders per stock · "+money(j.budget()*count)+" at this budget. Each stock override applies per order.");
-        note(box,j.actions().both()?"BUY requests a CNC long, then an MIS short after verified GTT protection. A short can fail independently.":"BUY requests a CNC long with an overnight GTT.");
-        note(box,flip?"Book Profit keeps the delivery holding and adds one MIS short or reopens it after an exit.":"Book Profit keeps the delivery holding. No extra short.");
+        note(box,"BUY opens delivery only, with an overnight GTT sell stop.");
+        note(box,flip?"A bearish release or matching Book Profit can open an MIS short. Delivery stays protected.":"New shorts are off. Delivery stays protected.");
         note(box,"Trailing limits allow one tick beyond the trigger. A triggered order can remain unfilled. Verify DDPI, GTT status and holdings in Groww each day. MIS exits start at 15:10 IST.");
         var continuous=toggle(box,"Keep enabled 24/7",!Rules.start(collector.now()));
         note(box,"Standby remembers this account and budget across days. New orders require a verified session and fresh alerts from 09:15 to 15:00 IST. Groww may require daily approval.");
@@ -335,8 +335,8 @@ public final class MainActivity extends AppCompatActivity {
         button(status,ready?"Groww · Connected":api.saved()?"Groww · Saved":"Groww setup",this::login);
         button(status,listening?"Alerts · Connected":"Allow alerts",this::permission);add(body,status);
         Actions a=j.actions();
-        note(body,(a.both()?"BUY → Delivery + MIS short":"BUY → Delivery")+(a.on(Actions.POST)?"    SELL → Add or reopen short":"    SELL → Keep delivery"));
-        note(body,"Up to "+(1+(a.both()?1:0)+(a.on(Actions.POST)?1:0))+"× per stock · delivery GTT overnight");
+        note(body,"BUY → Delivery only"+(a.on(Actions.POST)?"    SELL → MIS short":"    Shorts off"));
+        note(body,"Up to "+(1+(a.on(Actions.POST)?1:0))+"× per stock · delivery GTT overnight");
         note(body,"Stop 2%   ·   Trail at +0.30% in 0.10% steps");
         heading("Open positions");
         if(real.operating()||!active&&!hasOpen())actualPositions(false);else positions(false);
@@ -444,7 +444,7 @@ public final class MainActivity extends AppCompatActivity {
         if(collector.real.operating()){toast("Finish live trading before changing the budget");return null;}
         var c=layout(false);
         var base=field(c,"Budget per order (₹)",Double.toString(j.budget()),true);
-        note(c,"The amount applies to each order. With both shorts enabled, a stock can use up to three times this amount.");
+        note(c,"Each order uses this budget. A delivery BUY and a later SELL short can use up to twice this amount.");
         if(!j.overrides().isEmpty())note(c,j.overrides());
         var s=field(c,"Stock symbol (optional)","",false);
         var custom=field(c,"Amount for this stock (₹)","",true);
@@ -459,17 +459,17 @@ public final class MainActivity extends AppCompatActivity {
         if(collector.real.operating()){toast("Finish live trading before changing rules");return null;}
         var c=layout(false);var a=j.actions();
         add(c,text("BUY opens a long",16,ink,true));
-        var both=toggle(c,"Also open a short on BUY",a.both());
+        note(c,"BUY opens delivery only, with a protective GTT sell stop.");
         var post=toggle(c,"Open a short on SELL",a.on(Actions.POST));
-        note(c,"Book Profit keeps delivery shares. If enabled, one new MIS short opens or adds to the existing short at a combined average.");
-        note(c,"Each order uses the full budget. Both switches allow up to 3× per stock. The first short waits for verified delivery protection.");
+        note(c,"SELL means a bearish equity intraday release or Book Profit for a matching delivery trade. Delivery shares stay protected.");
+        note(c,"Each order uses the full budget, up to 2× per stock.");
         note(c,"Above +3% from the previous close, new shorts are blocked even with the switch on. A missing day change also blocks shorts. Exits and stops stay active.");
         note(c,"Book Profit on a direct short covers it. Delivery stays overnight with an active GTT. Simulation ends each session.");
         add(c,text("2% stop from average entry",16,ink,true));
         note(c,"For each side, the stop moves to +0.30%, then +0.40%, +0.50% and so on.");
         note(c,"Changes apply to new entries. A price gap can move past a stop.");
         return dialog("Trade rules",c,"Save",()->{
-            try{j.simpleSettings(both.isChecked(),post.isChecked());}
+            try{j.simpleSettings(post.isChecked());}
             catch(Exception e){throw new IllegalArgumentException();}
             feedback="Rules saved";draw();
         });

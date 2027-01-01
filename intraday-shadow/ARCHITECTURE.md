@@ -1,4 +1,4 @@
-# Multify 3.8.0 execution and recovery
+# Multify 3.8.1 execution and recovery
 
 ## Local review
 
@@ -14,7 +14,9 @@ SignalListener accepts notifications from com.multyfi.invest. SignalParser recog
 
 LiveDesk serializes writes. One-session authorization lives in memory. Standby persists only an explicit opt-in bound to an account and configuration hash. A new session requires a fresh Groww verification. Manual pause, changed identity and safety faults revoke authorization. Notification recovery cannot send orders.
 
-Simulation uses a separate ledger. Old journal flags retain their original budget semantics. New settings use the full amount per order, model the third entry from the combined average and close simulated studies for the day.
+An entry carries the originating notification ID and direction. The final dispatch gate checks both against the latest eligible alert for this symbol. A BUY can only open delivery. There is no deferred short after a fill, GTT confirmation, restart or price update. A new short requires a separate bearish release or matching Book Profit with the SELL switch on. A Book Profit on a direct short covers it.
+
+Simulation uses a separate ledger. Historical flags retain their original sizing for journal replay. The controller strips the old counter-entry and extra-position bits from settings and new decisions. Migration clears recurring authorization for changed settings. New trades use one full budget for each eligible order.
 
 ## Daily authentication
 
@@ -30,11 +32,11 @@ ShortRule uses Groww daily change and the last price to verify the previous clos
 
 GrowwOrders is the only production writer. It pins the Android network, account and login generation and restricts writes to the declared ordinary orders and [Groww smart orders](https://groww.in/trade-api/docs/curl/smart-orders). Credentials never follow an arbitrary redirect. Only the socket token request supports a single 307 or 308 to the exact alternate same-host path with a trailing slash. The initial request uses the canonical path without a trailing slash.
 
-ProductBook compares intraday and delivery quantities separately, checks overnight holdings, and matches app-owned pending protection. StockScope filters broker rows to the alert or managed stock and follows full pages before using the evidence. Unrelated open orders, positions and holdings do not veto activation. A conflict in the requested stock prevents that entry. Missing identities, incomplete or changing pages and unknown ownership fail closed. Every cash entry, initial intraday short and subsequent intraday addition is checked separately. Startup reconciles any existing app delivery against the journal and its active GTT. The read-only review uses today’s recognised releases solely for display, never to initiate an order. Paper trading does not audit or manage personal orders. A delivery purchase requires DDPI and CNC margin. Any new short needs fresh MIS margin.
+ProductBook compares intraday and delivery quantities separately, checks overnight holdings, and matches app-owned pending protection. StockScope filters broker rows to the alert or managed stock and follows full pages before using the evidence. Unrelated open orders, positions and holdings do not veto activation. A conflict in the requested stock prevents that entry. Missing identities, incomplete or changing pages and unknown ownership fail closed. Each delivery BUY and independent SELL short is checked separately. Previously opened positions retain their protection and reconciliation history. Startup reconciles any existing app delivery against the journal and its active GTT. The read-only review uses today’s recognised releases solely for display, never to initiate an order. Paper trading does not audit or manage personal orders. A delivery purchase requires DDPI and CNC margin. Any new short needs fresh MIS margin.
 
 ## Latency and ordering
 
-Independent reads run concurrently. DepthBook uses the maximum valid bid and minimum valid offer with their own quantities. A stale last trade may be superseded by an independently timestamped stream book. No timestamp is synthesized. The original alert deadline bounds subsequent reads, entries and the second leg.
+Independent reads run concurrently. DepthBook uses the maximum valid bid and minimum valid offer with their own quantities. A stale last trade may be superseded by an independently timestamped stream book. No timestamp is synthesized. The original alert deadline bounds subsequent reads and the entry for that signal.
 
 FeedAuth handles the SDK socket token layout and equivalent wrappers without logging values. An unavailable or malformed account subject disables order pushes. Broker confirmation reads remain authoritative. Both control text and binary frames pass through the same bounded decoder. An authenticated PONG establishes a session. Only a fresh, correctly addressed depth update establishes per-symbol price availability. The read-only connection check is isolated from entry and stop processing.
 
@@ -70,7 +72,7 @@ Android tests exercise the controller through a fake Market implementation. They
 
 The interfaces follow [Groww orders](https://groww.in/trade-api/docs/curl/orders), [margin](https://groww.in/trade-api/docs/curl/margin), [portfolio](https://groww.in/trade-api/docs/curl/portfolio), [smart orders](https://groww.in/trade-api/docs/curl/smart-orders) and [quotes](https://groww.in/trade-api/docs/curl/live-data).
 
-## Regression requirements for 3.8.0
+## Regression requirements for 3.8.1
 
 Use the 3.6.2 audit fixtures for late fills, unknown GTT replies, broker child orders, strict action headings and stale day changes. Store each order intent before writing. Acknowledgement recovery uses the saved reference, contract, side and terms. Triggered GTT sells must have exact identity and fill evidence in addition to flat inventory. Leave ambiguous or partially completed exits for review, with no replacement sale. Use sparse smart-order IDs for status reads before deciding stock conflicts.
 

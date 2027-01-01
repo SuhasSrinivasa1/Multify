@@ -16,7 +16,14 @@ final class LiveDesk {
     private long dispatchRisk;
     final ScheduledThreadPoolExecutor lane=new ScheduledThreadPoolExecutor(1);
     final Map<String,LiveFlow> legs=new LinkedHashMap<>();
-    private final Map<String,String> latest=new ConcurrentHashMap<>();
+    // Bind order direction to the source alert through async planning and the final write.
+    private record Alert(String id,String kind){}
+    private final Map<String,Alert> latest=new ConcurrentHashMap<>();
+    private boolean matches(String s,String id,boolean sell){
+        Alert a=latest.get(s);
+        return a!=null&&a.id.equals(id)&&(sell?("BOOK_PROFIT".equals(a.kind)||"SHORT_OBSERVATION".equals(a.kind)):
+            "RELEASE".equals(a.kind));
+    }
     record Tick(LiveFlow.Price price,long received,String source){}
     private final Map<String,LiveFlow> reading=new HashMap<>(),checking=new HashMap<>();
     private final ConcurrentLinkedQueue<Runnable> exits=new ConcurrentLinkedQueue<>();
@@ -25,7 +32,6 @@ final class LiveDesk {
     private final Map<String,CompletableFuture<LiveFlow.Draft>> stages=new HashMap<>();
     private volatile long dispatchVersion;
     private LiveFlow preparing;
-    private final Map<String,Entry> paired=new LinkedHashMap<>();
     final Set<String> preflight=ConcurrentHashMap.newKeySet();
     private String historyOwner="";
     private final Map<String,ArrayDeque<QuoteEvent>> books=new ConcurrentHashMap<>();
@@ -33,20 +39,21 @@ final class LiveDesk {
     private final AtomicBoolean wake=new AtomicBoolean();
     private final AtomicLong session=new AtomicLong();
     private volatile long armedAt,dispatchSession;
+    private volatile boolean dispatchSell;
     private volatile String dispatchSymbol="",dispatchEvent="";
     private boolean mayDispatch(){
         if(!InstallGuard.single(context)){
             pause(InstallGuard.MESSAGE);warning(InstallGuard.MESSAGE);return false;
         }
         if(!exits.isEmpty()||!validEntry()||dispatchVersion!=broker.version()||dispatchSession!=session.get()||
-            dispatchEvent.isEmpty()||!dispatchEvent.equals(latest.get(dispatchSymbol)))return false;
+            dispatchEvent.isEmpty()||!matches(dispatchSymbol,dispatchEvent,dispatchSell))return false;
         try{
             drainAll(null);
         }catch(Exception e){return false;}
         if(preparing!=null&&(preparing.data.optBoolean("exit")||preparing.data.optBoolean("risk")||
             preparing.remaining()>0&&tightening(preparing)))return false;
         return portfolio().permits(dispatchRisk)&&!locked()&&readyForRisk()&&validEntry()&&exits.isEmpty()
-            &&dispatchSession==session.get()&&dispatchVersion==broker.version()&&dispatchEvent.equals(latest.get(dispatchSymbol));
+            &&dispatchSession==session.get()&&dispatchVersion==broker.version()&&matches(dispatchSymbol,dispatchEvent,dispatchSell);
     }
     private volatile int flags;
     volatile boolean starting,armed,needsRecovery;
@@ -106,7 +113,7 @@ final class LiveDesk {
             warning(durable?"Daily loss limit reached · verify exits in Groww":"Daily lock storage failed · verify Groww immediately");
         }
         if(loss.locked(day)){
-            reversals.clear();reverseBy.clear();stages.clear();paired.clear();
+            reversals.clear();reverseBy.clear();stages.clear();
             if(armed||starting||standby.enabled())pause(DayRisk.LOCK);
             boolean requested=false;
             for(LiveFlow f:legs.values())if(f.day.equals(day)&&!f.flat()&&!f.data.optBoolean("exit")){
@@ -139,7 +146,7 @@ final class LiveDesk {
         if(!why.equals(banner))c.logs.status("REAL_OFF",why);
         banner=why;changed();
         lane.execute(()->{
-            reversals.clear();reverseBy.clear();stages.clear();paired.clear();
+            reversals.clear();reverseBy.clear();stages.clear();
             for(var f:legs.values())if(!f.flat()&&(!f.data.optBoolean("entryFinal")||f.adding())){
                 try{f.data.put("cancelRemainder",true);f.save();}catch(Exception e){warning("Order journal unavailable");}
             }
@@ -166,7 +173,7 @@ final class LiveDesk {
                 need(InstallGuard.single(context),InstallGuard.MESSAGE);
                 Actions a=c.db.actions();
                 need(a.simple()&&a.on(Actions.BUY)&&a.on(Actions.CLOSE)&&a.on(Actions.TRAILING)&&
-                        (!a.on(Actions.COUNTER)||a.both()),"Review the entry rules");
+                        !a.on(Actions.COUNTER)&&!a.on(Actions.EXTRA),"Review the entry rules");
                 need(SignalListener.connected&&api.valid()&&api.sameNetwork()&&c.db.init()&&c.db.error.isEmpty(),
                      "Connect Groww and allow Multify alerts");
                 need(!c.busy,"Finish the current login first");
@@ -394,11 +401,6 @@ final class LiveDesk {
         try{
             if(!id.isEmpty()&&SignalParser.valid(sym)){
                 c.logs.status("LIVE_DECISION",sym+" · "+text);
-                for(JSONObject row:open)if("CNC".equals(row.optString("product"))&&id.equals(row.optString("event"))&&
-                    "ACTIVE".equals(row.optString("gttState"))&&!row.has("amend")&&!row.has("cancelS")&&
-                    !text.startsWith("CNC")&&!text.startsWith("BUY")){
-                    text="CNC protected · short check · "+text;break;
-                }
             }
             if(text.contains("Stock conflict ·")&&SignalParser.valid(sym))c.logs.status("STOCK_SKIP",sym+" · "+text);
             if(!id.isEmpty()&&!ledger.edit().putString("outcome."+id,"Real · "+text)
@@ -418,7 +420,7 @@ final class LiveDesk {
         if(!armed||event.optLong("at")<=armedAt||event.optLong("post")<=armedAt||!LiveFlow.inSession(event.optLong("post"))){
             result(id,s,"No new live orders · paused or earlier alert");return true;
         }
-        latest.put(s,id);
+        latest.put(s,new Alert(id,type));
         if(broker!=null&&broker.products()&&preflight.add(s)){
             c.liveSubscriptions();
             lane.schedule(()->{if(preflight.remove(s))c.liveSubscriptions();},Ticket.ALERT_AGE+1000,TimeUnit.MILLISECONDS);
@@ -459,7 +461,7 @@ final class LiveDesk {
                 result(id,s,"SELL received · checking fills and closing");
                 dirty.set(true);runCycle();return;
             }
-            need(id.equals(latest.get(s)),"A newer notification arrived");
+            need(matches(s,id,direct),"A newer notification arrived");
             need(f==null||f.flat(),"Already managing a position in this stock");
             need(new Actions(flags).eligible(direct),"Entry switch off");
             double allocation=new Actions(flags).allocation(c.db.budget(s),direct);
@@ -480,7 +482,6 @@ final class LiveDesk {
         boolean separateSell=direct&&longLeg!=null&&longLeg.day.equals(Rules.day(at))&&!longLeg.data.optBoolean("carried")
             &&longLeg.data.optLong("filled")>0&&!longLeg.data.has("sellEvent");
         if(book||separateSell){
-            paired.remove(s);
             if(mis!=null&&!mis.flat()&&mis.data.optBoolean("direct")){
                 need(mis.data.getLong("start")<=at,"Earlier alert");
                 mis.requestExit("Multify cover");dirty.set(true);runCycle();result(id,s,"Direct short cover requested");return;
@@ -501,37 +502,20 @@ final class LiveDesk {
         start(new Entry(s,direct,budget,event.getDouble("low"),event.getDouble("high"),deadline,id,false,
             key,at,null,direct?mis:longLeg),0);
     }
-    private void nextShort(String s)throws Exception{
-        Entry e=paired.get(s);if(e==null)return;
-        LiveFlow longLeg=legs.get(s+"/CNC");
-        if(!validEntry()||!e.event.equals(latest.get(s))||c.now()>=e.deadline||longLeg==null||longLeg.flat()||
-                longLeg.data.optBoolean("exit")||longLeg.data.optBoolean("risk")){
-            paired.remove(s);
-            String why=c.now()>=e.deadline?"alert expired":!e.event.equals(latest.get(s))?"newer signal":
-                !validEntry()?"entries paused":"delivery protection unavailable";
-            result(e.event,s,"First short skipped · "+why);return;
-        }
-        if(!longLeg.protectedNow()||tightening(longLeg))return;
-        paired.remove(s);
-        c.logs.status("PAIR",s+" · MIS checks started · remaining ms "+(e.deadline-c.now()));
-        try{start(e,0);}catch(ShortRule.Held held){blocked(e.event,s,held);}
-        catch(Exception ex){result(e.event,s,"Delivery confirmed · first short skipped · "+display(ex));}
-    }
     private boolean adding(Entry e){return broker.products()&&e.reversal&&e.previous!=null&&!e.previous.flat();}
     private boolean tightening(LiveFlow f){
         return Math.abs(f.data.optDouble("desired",0)-f.data.optDouble("confirmed",0))>f.tick*.5;
     }
     private void current(Entry e)throws Exception{
-        need(validEntry()&&e.key==session.get()&&c.now()<e.deadline&&e.event.equals(latest.get(e.sym)),
+        need(validEntry()&&e.key==session.get()&&c.now()<e.deadline&&matches(e.sym,e.event,e.sell),
              "Alert expired or session changed");
+        if(broker.products()&&e.sell)need(new Actions(flags).on(Actions.POST),"SELL short switch off");
         String slot=broker.products()&&!e.sell?e.sym+"/CNC":e.sym;
         need(legs.get(slot)==e.previous&&(e.previous==null||e.previous.flat()||
             adding(e)&&e.previous.protectedNow()&&!e.previous.data.has("addEvent")),"Check existing position");
         if(broker.products()&&e.sell&&!e.reversal){
             LiveFlow d=legs.get(e.sym+"/CNC");
-            if(d!=null&&e.event.equals(d.data.optString("event")))
-                need(!d.flat()&&d.protectedNow(),"First short skipped · delivery no longer protected");
-            else need(d==null||d.flat(),"Check delivery order before direct short");
+            need(d==null||d.flat(),"Check delivery order before direct short");
         }
     }
     private boolean readyForRisk(){
@@ -628,7 +612,7 @@ final class LiveDesk {
             var old=e.previous;
             need(!old.data.optBoolean("risk")&&old.protectedNow()&&!tightening(old),"Check existing MIS protection");
             try{
-                dispatchSession=e.key;dispatchVersion=version;dispatchSymbol=sym;dispatchEvent=event;dispatchRisk=risk;
+                dispatchSession=e.key;dispatchVersion=version;dispatchSymbol=sym;dispatchEvent=event;dispatchSell=e.sell;dispatchRisk=risk;
                 need(mayDispatch(),"New short disarmed before dispatch");
                 // Once the A intent is written, only this position is in transition.
                 preparing=old;old.addShort(plan,event,e.received);
@@ -641,22 +625,20 @@ final class LiveDesk {
             return;
         }
         boolean delivery=b.products()&&!e.sell;
-        boolean firstShort=b.products()&&e.sell&&!e.reversal&&legs.get(sym+"/CNC")!=null&&
-            event.equals(legs.get(sym+"/CNC").data.optString("event"));
-        LiveFlow f=LiveFlow.prepare(b,ledger,plan,firstShort?event+"-MIS":event,delivery);f.drain=this::drain;
-        f.data.put("signal",event).put("direct",b.products()&&e.sell&&!e.reversal&&!firstShort);
+        LiveFlow f=LiveFlow.prepare(b,ledger,plan,event,delivery);f.drain=this::drain;
+        f.data.put("signal",event).put("direct",b.products()&&e.sell&&!e.reversal);
         f.data.put("fromSell",e.reversal).put("receivedAt",e.received)
             .put("riskPaise",risk).put("roomPaise",day.room());f.save();
         legs.put(f.slot(),f);if(!symbols.contains(sym))books.remove(sym);
         polled.remove(sym);verified.remove(f.slot());
         publish();
         try{
-            dispatchSession=e.key;dispatchVersion=version;dispatchSymbol=sym;dispatchEvent=event;dispatchRisk=risk;
+            dispatchSession=e.key;dispatchVersion=version;dispatchSymbol=sym;dispatchEvent=event;dispatchSell=e.sell;dispatchRisk=risk;
             preparing=f;
             if(!mayDispatch()){f.data.put("flat",true);f.phase("Entry cancelled before dispatch");}
             else f.enter();
             verified.put(f.slot(),c.now());if(!f.flat()&&!f.protectedNow())dirty.set(true);
-            result(event,sym,(firstShort?"CNC protected · MIS short":e.sell?"SHORT":"BUY")+" · "+f.data.optString("phase"));publish();
+            result(event,sym,(e.sell?"SHORT":"BUY")+" · "+f.data.optString("phase"));publish();
             if(f.data.optBoolean("risk")){
                 pause("Broker risk alert · new entries off");
                 warning(sym+" · Check Groww now · "+f.data.optString("why","Protection problem"));
@@ -665,11 +647,6 @@ final class LiveDesk {
             portfolio();pause("Order status uncertain. New orders off.");
             warning(sym+" · Check Groww now · "+display(ex));dirty.set(true);throw ex;
         }finally{preparing=null;dispatchSymbol="";dispatchRisk=0;}
-        if(delivery&&new Actions(flags).both()&&!f.flat()&&armed){
-            paired.put(sym,new Entry(sym,true,e.cap,e.lo,e.hi,e.deadline,event,false,e.key,e.received,null,legs.get(sym)));
-            c.logs.status("PAIR",sym+" · delivery "+(f.protectedNow()?"confirmed":"pending")+" · remaining ms "+Math.max(0,e.deadline-c.now()));
-            nextShort(sym);
-        }
     }
     /** Routine quote and confirmation reads never hold the order writer. */
     private void fallback(LiveFlow.Market b,LiveFlow f){
@@ -804,10 +781,9 @@ final class LiveDesk {
             }
         }
         if(changed)try{publish();}catch(Exception e){pause("Journal error");warning("Check Groww for live orders");}
-        for(String s:new ArrayList<>(paired.keySet()))try{nextShort(s);}catch(Exception ex){warning(s+" · Check paired entry");}
         for(String s:new ArrayList<>(reversals)){
             var f=legs.get(s);long deadline=reverseBy.getOrDefault(s,0L);
-            if(f==null||!armed||c.now()>=deadline||!f.data.optString("sellEvent").equals(latest.get(s))){
+            if(f==null||!armed||c.now()>=deadline||!matches(s,f.data.optString("sellEvent"),true)){
                 reversals.remove(s);stages.remove(s);reverseBy.remove(s);
                 if(f!=null)result(f.data.optString("sellEvent"),s,"No short · interrupted or expired SELL");
                 continue;

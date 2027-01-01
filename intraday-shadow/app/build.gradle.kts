@@ -6,9 +6,9 @@ android {
         applicationId = "com.multify.intraday.release"
         minSdk = 26
         targetSdk = 35
-        versionCode = 18
-        versionName = "3.8.0"
-        resValue("string", "app_name", "Multify 3.8.0")
+        versionCode = 19
+        versionName = "3.8.1"
+        resValue("string", "app_name", "Multify 3.8.1")
     }
     signingConfigs {
         if (System.getenv("MULTIFY_STORE") != null) {

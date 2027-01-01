@@ -58,11 +58,11 @@ jobs:
           APK=app/build/outputs/apk/release/app-release-unsigned.apk
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -p 4 "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" > apk-badging.txt
-          grep -F "package: name='com.multify.intraday.release' versionCode='18' versionName='3.8.0'" apk-badging.txt
+          grep -F "package: name='com.multify.intraday.release' versionCode='19' versionName='3.8.1'" apk-badging.txt
           grep -E "^(sdkVersion|targetSdkVersion)" apk-badging.txt
           if grep -q "^application-debuggable" apk-badging.txt; then exit 1; fi
           mkdir -p dist
-          cp "$APK" dist/Multify-Intraday-3.8.0-unsigned.apk
+          cp "$APK" dist/Multify-Intraday-3.8.1-unsigned.apk
           cp apk-badging.txt dist/
           # Sign offline with the verified distribution identity. Never bring the key onto a runner.
           cd dist
@@ -70,7 +70,7 @@ jobs:
           sha256sum -c SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: Multify-Intraday-3.8.0
+          name: Multify-Intraday-3.8.1
           path: intraday-shadow/dist/
           if-no-files-found: error
       - if: failure()
