@@ -26,11 +26,35 @@ final class Standby {
         }
     }
     boolean enabled(){return !consent.isEmpty();}
-    String configuration()throws Exception{
-        return Journal.hash(c.api.accountKey+"|"+c.db.actions().bits()+"|"+c.db.budget()+"|"+
-            c.db.prefs.getString("overrides","{}")+"|CNC-MIS-30-10");
+    private String configuration(String account,int startBps)throws Exception{
+        return Journal.hash(account+"|"+c.db.actions().bits()+"|"+c.db.budget()+"|"+
+            c.db.prefs.getString("overrides","{}")+"|CNC-MIS-"+startBps+"-"+StepStop.STEP);
     }
-    boolean matches(){try{return enabled()&&!c.api.accountKey.isEmpty()&&configuration().equals(consent);}catch(Exception e){return false;}}
+    String configuration()throws Exception{return configuration(c.api.accountKey,c.db.trailStartBps());}
+    // The same monitor guards the start of live preflight. Saving cannot launch or resume a session.
+    synchronized void saveRules(boolean shortOnSell,int startBps,boolean keepStandby)throws Exception{
+        StepStop.validateStart(startBps);
+        need(!desk.armed&&!desk.starting&&enabled()==keepStandby,"Trading status changed. Reopen Trade rules.");
+        synchronized(c.db){
+            boolean sameSwitch=shortOnSell==c.db.actions().on(Actions.POST);
+            need(sameSwitch||!enabled()&&!desk.exposed(),"Pause live trading to change the SELL switch.");
+            if(!enabled()){c.db.simpleSettings(shortOnSell,startBps);return;}
+            // Before daily login we may have only the previously verified account. Live arming
+            // still needs fresh authentication. Never grant permission for a changed account or budget.
+            String account=c.api.credentials.getString("verifiedAccount","");
+            need(!account.isEmpty()&&(c.api.accountKey.isEmpty()||account.equals(c.api.accountKey))&&
+                consent.equals(configuration(account,c.db.trailStartBps()))&&c.db.actions().products(),
+                "Account or rules changed. Pause standby and confirm again.");
+            String next=configuration(account,startBps);
+            try{
+                c.db.simpleSettings(shortOnSell,startBps);
+                need(configuration(account,startBps).equals(next)&&desk.ledger.edit().putString(KEY,next).commit(),
+                     "Check saved rules and confirm standby again.");
+                consent=next;
+            }catch(Exception failed){clear();throw failed;}
+        }
+    }
+    synchronized boolean matches(){try{return enabled()&&!c.api.accountKey.isEmpty()&&configuration().equals(consent);}catch(Exception e){return false;}}
     synchronized void clear(){
         if(!enabled())return;
         consent="";desk.ledger.edit().remove(KEY).commit();

@@ -1,10 +1,10 @@
-# Multify Intraday 3.8.1
+# Multify Intraday 3.9.0
 
-Multify 3.8.1 supports NSE delivery and intraday orders. A fresh install starts with real money and recurring authorization off.
+Multify 3.9.0 supports NSE delivery and intraday orders. A fresh install starts with real money and recurring authorization off.
 
 ## Set up
 
-1. Pause new entries. Check Groww and wait until it is safe to restart the monitor. Install Multify-Intraday-3.8.1.apk over the matching 3.8.0 release without clearing storage. Reopen the app and check existing positions and stops before confirming the revised rules. Earlier packages such as 3.7.0 install separately. Run only one order sender.
+1. This release installs separately from 3.8.1. Pause new entries and verify positions, triggers and pending orders in Groww. Keep the old monitor until all its positions and orders are settled. Save the old logs, then disable the old alert listener. Enable only the new listener on a fresh trading day. The apps do not share login, permission, trades or the daily loss lock.
 2. Use Connect Groww on the phone. Enter the TOTP token, Base32 secret and registered fixed IP, or use the daily token option. Saved values are masked. Reconnect on the same network as needed. The IP comparison uses api.ipify.org without sending the Groww login there.
 3. Enable notification access and trade warnings. Set the wallet budget per order. The only short switch is **Open a short on SELL**. It defaults on for fresh installations. An existing off setting stays off.
 4. Keep real money off until a broker-approved test validates separate same-symbol CNC and MIS quantities, partial fills, overnight GTT eligibility and expiry, stop resizing, cancellation, recovery and DDPI. The on-device confirmation requires your independent verification. CI uses test brokers.
@@ -62,7 +62,7 @@ The review fetches a public industry list from NSE archives or Nifty Indices sep
 
 ## Daily Logs
 
-The 3.8.1 update preserves the 3.8.0 journal. Restored records may show older trades with both sides on BUY. These historical settings cannot enable new shorts. Changing the entry settings clears prior standby permission.
+The new installation has a separate journal. Logs record the first trailing level at signal capture and on the position. The manifest records the current setting when the ZIP is exported.
 
 The **Logs** button is beside the budget icon. Alert capture starts when the notification listener is connected. You can log with both trading switches off. No data is shared automatically. Alerts are stored on this phone. To add price history, connect Groww on the verified network. With the app running, a background task tries to fetch completed minute data from 15:32 IST. Android can suspend the process. The next export can retrieve missing history.
 
@@ -80,7 +80,7 @@ A paid bullish BUY release can only open a CNC long. Its protective sell GTT can
 
 Each entry uses the full budget. At ₹20,000 per order, a new BUY followed by a qualifying SELL can use up to ₹40,000 in gross entry value, plus fees. Check both products independently in Groww.
 
-The initial stop is 2% from the average fill. Each side tries to protect +0.30% first, then +0.40%, +0.50% and so on, subject to tick size. The app advances a broker SL limit on MIS and a downward sell GTT on CNC. DAY is the triggered child order's duration. Verify GTT status, expiry, DDPI and held quantity daily. Activation, fills and net profit are never guaranteed. The phone must stay online to tighten stops. A trigger without evidence of a sale suspends entries for review.
+The initial stop is 2% from the average fill. In **Trade rules → Start trailing at (%)**, enter 0.01 to 10.00 with up to two decimals. The default is 0.30. The first trigger uses that gain. Each later trigger advances by 0.10 percentage point, subject to tick size. For example, 0.45 gives +0.45%, +0.55%, +0.65%. Both directions use the saved value. Existing positions retain their own setting across restarts. Before the market opens, **Save & keep 24/7** updates an existing standby authorization for the same account and budget. Pause new entries if live checks are in progress. The app advances a broker SL limit on MIS and a downward sell GTT on CNC. DAY is the triggered child order's duration. Verify GTT status, expiry, DDPI and held quantity daily. Activation, fills and net profit are never guaranteed. The phone must stay online to tighten stops. A trigger without evidence of a sale suspends entries for review.
 
 After 15:00 IST the session allows only exits. At 15:10 the monitor requests MIS closure. Delivery is retained with a verified active GTT. Check holdings in Groww, including on the next trading day. Disabling Real money pauses new entries. Exit all requests exits during the market session for app-owned trades only. Check the broker after any error or disconnection. Never run competing order automation in the same account. Simulation is a session model and cannot validate overnight custody.
 

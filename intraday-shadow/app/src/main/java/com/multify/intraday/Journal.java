@@ -154,10 +154,21 @@ final class Journal extends SQLiteOpenHelper {
         return budget();
     }
     Actions actions(){return Actions.parse(prefs.getString("actions",""+Actions.SIMPLE)).forNewOrders();}
+    private record Start(String raw,int bps){}
+    private volatile Start cachedStart=new Start("0.30",StepStop.ARM);
+    int trailStartBps(){
+        String raw=prefs.getString("arm","0.30");Start saved=cachedStart;
+        if(!saved.raw.equals(raw))cachedStart=saved=new Start(raw,StepStop.parseStart(raw));
+        return saved.bps;
+    }
     synchronized void simpleSettings(boolean shortOnSell)throws Exception{
+        simpleSettings(shortOnSell,trailStartBps());
+    }
+    synchronized void simpleSettings(boolean shortOnSell,int startBps)throws Exception{
+        StepStop.validateStart(startBps);
         int bits=Actions.PRODUCTS|(shortOnSell?Actions.SIMPLE:Actions.SIMPLE&~(Actions.POST|Actions.DIRECT));
         if(!prefs.edit().putString("actions",""+bits).putString("hard","2")
-             .putString("arm","0.30").putString("trail","0.10").putString("fast","1").commit())throw new IOException();
+             .putString("arm",StepStop.percent(startBps)).putString("trail","0.10").putString("fast","1").commit())throw new IOException();
         revision++;
     }
     boolean fast(){return !"0".equals(prefs.getString("fast","1"));}
@@ -197,7 +208,7 @@ final class Journal extends SQLiteOpenHelper {
         switch(op){
             case "BUY":case "SHORT":return allow&&e.release(id,s,q,j.getDouble("budget"),new ShadowEngine.Plan(j.getDouble("tick"),j.getDouble("arm"),j.getDouble("trail"),j.getDouble("hard")),actions,op.equals("SHORT"),j.optBoolean("skipCounter"));
             case "BOOK":return e.book(id,s,q,allow,actions,j.getDouble("budget"),new ShadowEngine.Plan(j.getDouble("tick"),j.getDouble("arm"),j.getDouble("trail"),j.getDouble("hard")));
-            case "POST":return allow&&e.retryShort(id,s,j.getString("parent"),q,j.getDouble("budget"),new ShadowEngine.Plan(j.getDouble("tick"),.003,.001,StepStop.HARD));
+            case "POST":return allow&&e.retryShort(id,s,j.getString("parent"),q,j.getDouble("budget"),new ShadowEngine.Plan(j.getDouble("tick"),j.optDouble("arm",.003),.001,StepStop.HARD));
             case "TICK":e.tick(s,q,allow);return true;
             case "END":e.end(s,q);return true;
             case "LOSS":e.dailyExit(s,q);return true;
@@ -211,12 +222,15 @@ final class Journal extends SQLiteOpenHelper {
         return step(forward,op,symbol,id,at,bid,ask,tick,allow,act,"",0,"");
     }
     synchronized boolean step(boolean forward,String op,String symbol,String id,long at,double bid,double ask,double tick,boolean allow,Actions act,String why,long retryUntil,String parent)throws Exception{
+        return step(forward,op,symbol,id,at,bid,ask,tick,allow,act,why,retryUntil,parent,trailStartBps());
+    }
+    synchronized boolean step(boolean forward,String op,String symbol,String id,long at,double bid,double ask,double tick,boolean allow,Actions act,String why,long retryUntil,String parent,int startBps)throws Exception{
         if(!init()||!error.isEmpty()||has(id))return false;
         act=act.forNewOrders();
         if("TICK".equals(op))allow=false; // Never create a legacy counter-position from a new quote.
         JSONObject row=new JSONObject().put("kind",forward?"SAMPLE":"MANUAL").put("at",at).put("id",id)
             .put("symbol",symbol).put("op",op).put("bid",bid).put("ask",ask).put("tick",tick).put("budget",budget(symbol)).put("actions",act.bits())
-            .put("arm",act.simple()?.003:pref("arm",.5)/100).put("trail",act.simple()?.001:pref("trail",.11)/100)
+            .put("arm",act.simple()?StepStop.validateStart(startBps)/10000.:pref("arm",.5)/100).put("trail",act.simple()?.001:pref("trail",.11)/100)
             .put("hard",act.simple()?StepStop.HARD:pref("hard",1)/100).put("allow",allow);
         if(!parent.isEmpty())row.put("parent",parent);
         if(!apply(row)){ready=false;init();return false;}
@@ -257,7 +271,7 @@ final class Journal extends SQLiteOpenHelper {
         JSONObject row=new JSONObject().put("kind","SIGNAL").put("id",id).put("fingerprint",fp).put("symbol",s)
             .put("at",now).put("post",post).put("lag",now-post).put("raw",text).put("type",ev.type().name())
             .put("low",ev.low()).put("high",ev.high()).put("target",ev.target()).put("sl",ev.stop()).put("exit",ev.exit())
-            .put("state",state).put("receivedWhileOn",prefs.getBoolean("sample",false)).put("actions",actions().bits()).put("paused",prefs.getBoolean("pause",false)).put("processed",System.currentTimeMillis());
+            .put("trailStartBps",trailStartBps()).put("state",state).put("receivedWhileOn",prefs.getBoolean("sample",false)).put("actions",actions().bits()).put("paused",prefs.getBoolean("pause",false)).put("processed",System.currentTimeMillis());
         if(SignalParser.valid(s)){
             Actions a=actions();
             double cap=ev.type()==SignalParser.Type.BOOK_PROFIT&&!a.products()?budget(s)/2:
@@ -310,7 +324,12 @@ final class Journal extends SQLiteOpenHelper {
                 byte[] b=new byte[n];in.readFully(b);byte[] plain=chunk(k,prefix,i,Cipher.DECRYPT_MODE).doFinal(b);
                 if(plain.length==0){if(i==0||in.read()!=-1)throw new IOException();break;}
                 JSONObject row=new JSONObject(new String(plain,StandardCharsets.UTF_8));
-                if(i==0){settings=row;continue;}
+                if(i==0){
+                    settings=row;
+                    if(!settings.optString("arm").isEmpty())
+                        settings.put("arm",StepStop.percent(StepStop.parseStart(settings.getString("arm"))));
+                    continue;
+                }
                 insert(db,row);
                 if((row.getString("kind").equals("SAMPLE")||row.getString("kind").equals("MANUAL"))&&!apply(row))throw new IOException();
             }

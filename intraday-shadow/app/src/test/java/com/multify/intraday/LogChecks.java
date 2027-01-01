@@ -66,8 +66,10 @@ public class LogChecks {
         assertEquals(stamp(date,0),StudySource.time("2026-12-30 09:15:00"));
     }
     @Test public void dailyExportFiltersDatesAndSecrets()throws Exception{
+        c.db.simpleSettings(true,45);
         var alert=helper.capture(c.db,AndroidChecks.BULL,when);
         assertEquals("RELEASE",alert.getString("type"));
+        assertEquals(45,alert.getInt("trailStartBps"));c.db.simpleSettings(true,65);
         var malformed=helper.capture(c.db,AndroidChecks.BULL+"\nPRIVATE_FIXTURE",when+1500);
         assertEquals("UNKNOWN",malformed.getString("type"));
         c.logs.alert(alert,true,"OFF");
@@ -94,6 +96,9 @@ public class LogChecks {
         assertTrue(zip.containsKey("quotes.jsonl"));assertTrue(zip.containsKey("live_positions.jsonl"));
         assertFalse(zip.toString().contains("PRIVATE_FIXTURE"));assertFalse(zip.toString().contains("groww_order_id"));
         var meta=new JSONObject(zip.get("manifest.json"));
+        assertEquals(.65,meta.getDouble("trail_activation_pct"),.0001);
+        assertTrue(zip.get("signals.csv").contains("trail_start_pct"));
+        assertTrue(zip.get("signals.csv").contains(",0.45"));
         assertEquals(3,meta.getInt("alert_count"));assertEquals(1,meta.getInt("studied_alerts"));
         assertEquals(1,meta.getInt("quote_rows"));assertEquals(1,meta.getInt("broker_checkpoints"));
         assertEquals(50,meta.getJSONArray("features").length());assertEquals(1,meta.getInt("alerts_with_full_session"));

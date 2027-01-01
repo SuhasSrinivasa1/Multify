@@ -29,7 +29,7 @@ public final class ShadowEngine {
             campaign=id;symbol=sym;leg=kind;side=dir;enteredAt=q.at();plan=cfg;
             StepStop.Fills fills=new StepStop.Fills();fills.add(n,q.entry(side));
             entry=fills.average();qty=fills.units();
-            ladder=simple?new StepStop(entry,isLong(),cfg.tick,plan.hard):null;
+            ladder=simple?new StepStop(entry,isLong(),cfg.tick,plan.hard,(int)Math.round(plan.arm*10000)):null;
             extreme=entry;stop=simple?ladder.stop():round(entry*(isLong()?1-plan.hard:1+plan.hard));observe(q);
             if(ladder!=null&&ladder.update(mark))close(q,Exit.HARD_STOP);
         }
@@ -196,7 +196,7 @@ public final class ShadowEngine {
             if(extra==null)return false;
             var fills=new StepStop.Fills();fills.add(first.qty,first.entry);fills.add(extra.qty,extra.entry);
             for(Position p:new Position[]{first,extra}){
-                p.ladder=new StepStop(fills.average(),false,plan.tick,plan.hard);
+                p.ladder=new StepStop(fills.average(),false,plan.tick,plan.hard,first.ladder.startBps);
                 p.ladder.tightenShort(first.stop());p.stop=p.ladder.stop();p.tick(q);
             }
             return true;

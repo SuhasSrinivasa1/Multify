@@ -40,7 +40,7 @@ final class FeedWire {
         try{
             byte[] sig=new Ed25519Sign(secret).sign(nonce.getBytes(UTF_8));
             var data=new JSONObject().put("verbose",false).put("pedantic",false).put("tls_required",true)
-                .put("lang","java").put("version","3.8.1").put("protocol",1).put("echo",false)
+                .put("lang","java").put("version","3.9.0").put("protocol",1).put("echo",false)
                 .put("jwt",jwt).put("sig",Base64.getUrlEncoder().withoutPadding().encodeToString(sig));
             return "CONNECT "+data+"\r\n";
         }finally{Arrays.fill(secret,(byte)0);}

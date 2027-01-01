@@ -1,4 +1,4 @@
-# Multify 3.8.1 execution and recovery
+# Multify 3.9.0 execution and recovery
 
 ## Local review
 
@@ -54,7 +54,7 @@ The writer drains fresh depth before dispatch and totals the ledger after marks 
 
 LiveFlow records each write before dispatch. Standard orders use a unique reference per E, A, S or X operation. Unconfirmed GTT creation is never replayed. A GTT trigger is distinct from a fill. A separate sale requires proof of cancellation and net shares. Unresolved status requires review in Groww.
 
-StepStop calculates a 2% initial trigger from the broker average and advances to +30 basis points and then every +10 basis points on both sides. LiveFlow modifies the existing SL order. A desired trigger is distinct from the last confirmed stop. If the stop is rejected, the controller requests an exit where ownership and net shares can be verified, warns the user and pauses new entries. A partial stop fill during an amendment must match the original or requested terms and the same order ID. Only a terminal stop and fresh net quantity allow a residual exit. An uncertain order, stalled cancellation, partial exit or mismatched net quantity requires broker review. No automated order is guaranteed to fill.
+StepStop calculates a 2% initial trigger from the broker average. The first profit step is a configurable 1 to 1,000 basis points with a default of 30. Both sides advance in increments of 10 basis points relative to that first level. A fresh alert captures the percentage before entry. The live writer checks it against the authorized session and persists it with the order intent. Existing and carried positions read their original value on recovery. The simulation journal records the fraction for each decision, including a delayed post-SELL entry. Historical review reads the order or alert value. A standby edit keeps the same authorized account, budget and direction flags. Live arming and rule edits use the same lock. LiveFlow modifies the existing SL order. A desired trigger is distinct from the last confirmed stop. If the stop is rejected, the controller requests an exit where ownership and net shares can be verified, warns the user and pauses new entries. A partial stop fill during an amendment must match the original or requested terms and the same order ID. Only a terminal stop and fresh net quantity allow a residual exit. An uncertain order, stalled cancellation, partial exit or mismatched net quantity requires broker review. No automated order is guaranteed to fill.
 
 An initial MIS short waits for the CNC fill and active GTT. Book Profit keeps delivery shares and adds at most one MIS sell, using a fresh short when the earlier one is flat. Multiple fills share a weighted price and a single non-loosening stop sized to confirmed quantity. MIS exits start at 15:10. DeliveryStop verifies expiry and holdings across sessions, retaining historical snapshots and marking carried daily risk from the prior close. The live journal does not assert a fill from a zero holdings balance alone.
 
@@ -72,7 +72,7 @@ Android tests exercise the controller through a fake Market implementation. They
 
 The interfaces follow [Groww orders](https://groww.in/trade-api/docs/curl/orders), [margin](https://groww.in/trade-api/docs/curl/margin), [portfolio](https://groww.in/trade-api/docs/curl/portfolio), [smart orders](https://groww.in/trade-api/docs/curl/smart-orders) and [quotes](https://groww.in/trade-api/docs/curl/live-data).
 
-## Regression requirements for 3.8.1
+## Regression requirements for 3.9.0
 
 Use the 3.6.2 audit fixtures for late fills, unknown GTT replies, broker child orders, strict action headings and stale day changes. Store each order intent before writing. Acknowledgement recovery uses the saved reference, contract, side and terms. Triggered GTT sells must have exact identity and fill evidence in addition to flat inventory. Leave ambiguous or partially completed exits for review, with no replacement sale. Use sparse smart-order IDs for status reads before deciding stock conflicts.
 

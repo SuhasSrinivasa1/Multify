@@ -45,7 +45,7 @@ final class DayReview {
     final Table totals=table("daily_costs","day closed_legs pending_legs gross_closed_inr estimated_fees_inr estimated_net_inr entered_fees_inr fee_difference_inr net_after_entered_fees_inr orders_matched unverified discrepancies");
     final Table variants=table("paired_comparisons","period opportunity variant comparison_days pairs entry_count filtered_count net_inr reference_net_inr difference_inr");
     final Table conditions=table("condition_summary","period opportunity regime pressure sample_days observations mean_five_minute_directional_pct favourable_count");
-    final Table trails=table("protection_latency","event_key symbol direction filled_qty average_entry initial_cover_ms first_trail_request_ms first_trail_verified_ms first_trail_delay_ms requested_stop confirmed_stop exit_reason");
+    final Table trails=table("protection_latency","event_key symbol direction filled_qty average_entry initial_cover_ms first_trail_request_ms first_trail_verified_ms first_trail_delay_ms requested_stop confirmed_stop exit_reason trail_start_pct");
     DayReview(MarketLogs logs,String day,List<JSONObject> alerts)throws Exception{
         this.logs=logs;this.day=day;c=logs.c;store=logs.store;now=c.now();this.alerts=alerts;
         completeDay=now>=stamp(day,LENGTH+2)&&Rules.start(stamp(day,0));
@@ -104,7 +104,7 @@ final class DayReview {
                     case "TIMING" -> {
                         String action=x.optString("action"),stage=x.optString("stage");
                         clocks.merge(key+"/"+action+"/"+stage,at,Math::min);
-                        if(action.equals("TRAIL")&&stage.equals("CONFIRMED")&&x.optInt("bps")>=StepStop.ARM)
+                        if(action.equals("TRAIL")&&stage.equals("CONFIRMED")&&x.optInt("bps")>0)
                             clocks.merge(key+"/trail/first",at,Math::min);
                     }
                     case "BROKER" -> {
@@ -183,7 +183,7 @@ final class DayReview {
                 if(first>0&&verified>=first)trailTimes.add(verified-first);
                 trails.add(id(key),sym,shortSide?"SHORT":"LONG",qty,avg,duration(clock(key,"INITIAL_STOP","CONFIRMED"),
                     clock(key,shortSide?"SHORT":"BUY","CONFIRMED")),time(first),time(verified),duration(verified,first),
-                    leg.opt("desired"),leg.opt("confirmed"),leg.opt("why"));
+                    leg.opt("desired"),leg.opt("confirmed"),leg.opt("why"),leg.optInt("trailStartBps",StepStop.ARM)/100.);
             }
             if(!leg.optBoolean("flat")||leg.optBoolean("archived")||s+x!=qty||(qty>0&&(avg<=0||stop+exit<=0))){open++;continue;}
             if(qty<=0)continue;
@@ -422,7 +422,8 @@ final class DayReview {
             var setup=new Setup(target,until,until<cutoff,bearish,cap,tick,
                 book?0:a.optDouble("low",0),book?0:a.optDouble("high",0),x[26],x[12],x[44],
                 q!=null&&(!Double.isFinite(q.dayPct())||q.permittedShort())&&
-                (original==null||!original.has("sellVetoPct"))&&!why.contains(ShortRule.LIMIT),qs,s);
+                (original==null||!original.has("sellVetoPct"))&&!why.contains(ShortRule.LIMIT),qs,s,
+                (leg==null?a:leg).optInt("trailStartBps",StepStop.ARM));
             replay(key,sym,side,setup,book);
         }
     }

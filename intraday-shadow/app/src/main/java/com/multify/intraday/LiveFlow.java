@@ -110,7 +110,7 @@ final class LiveFlow {
     final SharedPreferences store;
     final JSONObject data;
     final String key,symbol,ref,day;
-    final int sign;
+    final int sign,trailStartBps;
     final double tick;
     boolean delivery(){return "CNC".equals(data.optString("product"));}
     String slot(){return delivery()?symbol+"/CNC":symbol;}
@@ -147,6 +147,7 @@ final class LiveFlow {
     }
     private LiveFlow(Port port,SharedPreferences store,JSONObject data)throws Exception{
         this.port=port;this.store=store;this.data=data;
+        trailStartBps=StepStop.validateStart(data.has("trailStartBps")?data.getInt("trailStartBps"):StepStop.ARM);
         symbol=data.getString("symbol");ref=data.getString("ref");day=data.getString("day");key="leg."+ref;
         tick=data.getDouble("tick");sign=data.getBoolean("short")?-1:1;
         need((!delivery()||sign==1)&&SignalParser.valid(symbol)&&ref.matches("M[0-9a-f]{16}")&&tick>0&&
@@ -160,6 +161,9 @@ final class LiveFlow {
         return prepare(port,store,p,event,false);
     }
     static LiveFlow prepare(Port port,SharedPreferences store,Plan p,String event,boolean delivery)throws Exception{
+        return prepare(port,store,p,event,delivery,StepStop.ARM);
+    }
+    static LiveFlow prepare(Port port,SharedPreferences store,Plan p,String event,boolean delivery,int startBps)throws Exception{
         need(!delivery||!p.shortSide,"Delivery shorts prohibited");
         need(Rules.start(port.now())&&port.now()<=p.deadline&&p.qty>0&&p.price>0&&p.cap>0&&p.margin>0&&
              p.price*p.qty<=p.cap+.00001&&p.margin<=p.cap,"Entry expired or exceeds allocation");
@@ -167,7 +171,7 @@ final class LiveFlow {
         String ref="M"+UUID.randomUUID().toString().replace("-","").substring(0,16);
         JSONObject row=new JSONObject().put("symbol",p.symbol).put("short",p.shortSide).put("tick",p.tick)
             .put("day",Rules.day(port.now())).put("owner",port.owner()).put("ref",ref).put("quantity",p.qty)
-            .put("event",event).put("start",port.now()).put("lower",p.lower).put("upper",p.upper)
+            .put("event",event).put("trailStartBps",StepStop.validateStart(startBps)).put("start",port.now()).put("lower",p.lower).put("upper",p.upper)
             .put("cap",p.cap).put("margin",p.margin).put("limit",p.price).put("deadline",p.deadline)
             .put("product",delivery?"CNC":"MIS").put("phase","Prepared");
         if(p.move.known())row.put("entryDayPct",p.move.percent());
@@ -346,7 +350,7 @@ final class LiveFlow {
     double protectiveLimit(double trigger)throws Exception{
         // A profit step uses the nearest distinct executable tick. Keep the initial
         // emergency buffer for the hard stop. The trigger never guarantees a fill.
-        double pad=data.optInt("locked")>=StepStop.ARM?tick:Math.max(tick,trigger*.003);
+        double pad=data.optInt("locked")>=trailStartBps?tick:Math.max(tick,trigger*.003);
         return bounded(trigger-sign*pad,sign<0);
     }
     void checkNet(long units)throws Exception{
@@ -397,7 +401,7 @@ final class LiveFlow {
             (data.optInt("locked")==0||sign*(last-desired)>tick*1e-6)){
             requestExit("Stop reached");return true;
         }
-        StepStop ladder=new StepStop(avg,sign>0,tick,.02);
+        StepStop ladder=new StepStop(avg,sign>0,tick,StepStop.HARD,trailStartBps);
         ladder.update(price);
         if(ladder.armed()&&sign*(ladder.stop()-desired)>tick*1e-6){
             if(!data.has("firstTrailAt"))data.put("firstTrailAt",arrived);

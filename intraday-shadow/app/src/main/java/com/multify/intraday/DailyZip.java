@@ -117,7 +117,7 @@ final class DailyZip {
     }
     void signals()throws Exception{
         start("signals.csv");
-        csv("event_key","post_ist","received_ist","post_ms","received_ms","lag_ms","symbol","alert","state","mode","low","high","target","suggested_stop","exit_indication","decision","decision_ms","delay_ms","actions","eligible_for_study");
+        csv("event_key","post_ist","received_ist","post_ms","received_ms","lag_ms","symbol","alert","state","mode","low","high","target","suggested_stop","exit_indication","decision","decision_ms","delay_ms","actions","eligible_for_study","trail_start_pct");
         for(var e:alerts){
             String id=e.optString("id"),sym=e.optString("symbol"),kind=e.optString("type");
             long at=e.optLong("at"),post=e.optLong("post");var outcome=c.db.action(id);
@@ -140,7 +140,7 @@ final class DailyZip {
             }
             csv(sid(id),post>0?ist(post):"",ist(at),post,at,e.opt("lag"),sym,kind,e.opt("state"),modes.get(id),
                 positive(e,"low"),positive(e,"high"),positive(e,"target"),positive(e,"sl"),positive(e,"exit"),
-                decision,decided>0?decided:null,decided>0?decided-at:null,e.opt("actions"),study);
+                decision,decided>0?decided:null,decided>0?decided-at:null,e.opt("actions"),study,e.optInt("trailStartBps",StepStop.ARM)/100.);
         }
         end();
     }
@@ -153,13 +153,13 @@ final class DailyZip {
         }
         end();
         start("simulated_positions.csv");
-        csv("campaign","symbol","side","leg","qty","entry_ms","entry","stop","trail_active","first_trail_ms","exit_ms","exit","reason","mfe_pct","mae_pct","gross","estimated_net");
+        csv("campaign","symbol","side","leg","qty","entry_ms","entry","stop","trail_active","first_trail_ms","exit_ms","exit","reason","mfe_pct","mae_pct","gross","estimated_net","trail_start_pct");
         List<ShadowEngine.Position> rows;
         synchronized(c.db){rows=new ArrayList<>(c.db.engine(true).positions());}
         for(var p:rows)if(day.equals(Rules.day(p.enteredAt))){
             boolean done=p.closed()&&p.reason()!=ShadowEngine.Exit.UNRESOLVED;
             csv(p.campaign,p.symbol,p.side,p.leg,p.qty,p.enteredAt,p.entry,p.stop(),p.armed(),p.activation>0?p.activation:null,
-                p.exitedAt()>0?p.exitedAt():null,done?p.exitPrice():null,p.reason(),p.mfe*100,p.mae*100,done?p.gross():null,done?p.net():null);
+                p.exitedAt()>0?p.exitedAt():null,done?p.exitPrice():null,p.reason(),p.mfe*100,p.mae*100,done?p.gross():null,done?p.net():null,p.ladder==null?p.plan.arm()*100:p.ladder.startBps/100.);
             sim++;
         }
         end();
@@ -239,7 +239,7 @@ final class DailyZip {
             if(review!=null)review.write(this);
             else{start("daily_review.txt");line("Study incomplete. Retry after close. Original logs included.");end();}
             start("manifest.json");
-            line(new JSONObject().put("format","multify-log-3.8.1").put("date_ist",day).put("timezone","Asia/Kolkata")
+            line(new JSONObject().put("format","multify-log-3.9.0").put("date_ist",day).put("timezone","Asia/Kolkata")
                 .put("review_status",reviewStatus).put("export_started",ist(asof)).put("history_check",status).put("alert_count",alerts.size())
                 .put("studied_alerts",count).put("alerts_with_prior_close",usable).put("alerts_with_full_session",complete)
                 .put("sample_rows",points.size()).put("features",new JSONArray(Arrays.asList(NAMES)))
@@ -254,12 +254,12 @@ final class DailyZip {
                 .put("daily_loss_limit_inr",2000).put("daily_full_size_only",true)
                 .put("real_daily_lock",c.real.loss.locked(day)).put("paper_daily_lock",c.db.prefs.contains("paperLoss."+day))
                 .put("real_lock_net_paise",c.real.ledger.contains(LiveRisk.key(day))?c.real.ledger.getLong(LiveRisk.key(day),0):JSONObject.NULL)
-                .put("max_short_day_gain_pct",3).put("stop_pct",2).put("trail_activation_pct",0.30).put("step_pct",0.10).toString(2));
+                .put("max_short_day_gain_pct",3).put("stop_pct",2).put("trail_activation_pct",c.db.trailStartBps()/100.).put("trail_setting_as_of","export").put("step_pct",0.10).toString(2));
             end();start("README.txt");line(GUIDE);end();
         }
     }
     static final String GUIDE="""
-        Multify 3.8.1 daily research log
+        Multify 3.9.0 daily research log
         Times are IST or Unix milliseconds. Use date_ist and sample_key to join and deduplicate repeated exports.
         These files contain prices, quantities and trade results. Share only where appropriate.
 
@@ -275,7 +275,9 @@ final class DailyZip {
         book_pressure.csv uses the first available post-alert depth and later midpoint changes. Pressure uses +/-0.15 L1 imbalance.
         market_regimes.csv uses earlier complete bars. UP requires Nifty +0.10% over 5 minutes and 60% positive sample breadth.
         DOWN uses -0.10% and 40%. The rest are MIXED or INSUFFICIENT. These labels are descriptive only.
-        strategy_replay.csv treats each opportunity independently. CURRENT is a model of immediate entry and the 2%, 0.30%, 0.10% ladder.
+        strategy_replay.csv treats each opportunity independently. CURRENT uses the recorded first step, a 2% initial stop and 0.10% increments.
+        trail_start_pct on each signal or position is the first profit step. Broker trailStartBps is in basis points.
+        The manifest shows the setting at export. Older positions without a recorded start use 0.30%.
         WAIT needs a usable quote within two seconds of the target. Longer waits are research only, outside the live alert deadline.
         Momentum uses the same direction for the Nifty five-minute change and the stock excess return. Book pressure uses L1.
         ATR_STOP uses 1.5 times prior 14-minute ATR as a percentage, bounded from 0.5% to 2%. Trail variants change activation only.

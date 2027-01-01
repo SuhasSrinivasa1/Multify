@@ -4,7 +4,7 @@ import static com.multify.intraday.Actions.*;
 import static com.multify.intraday.ShadowEngine.*;
 
 public final class StepChecks {
-    static final Plan plan=new Plan(.05,.005,.001,StepStop.HARD);
+    static final Plan plan=new Plan(.05,StepStop.ARM/10000.,.001,StepStop.HARD);
     static final Actions cfg=new Actions(SIMPLE);
     static ShadowEngine open(Actions flags){
         var e=new ShadowEngine();
@@ -15,6 +15,24 @@ public final class StepChecks {
         check(e.book("book","ABC",q(at,price),allow,flags,20000,plan),"matched sell");
     }
     public static void main(String[] args){
+        check(StepStop.parseStart(".35")==35&&StepStop.parseStart("0,15")==15,"decimal entry");
+        check(StepStop.percent(30).equals("0.30"),"two decimal places");
+        for(String bad:new String[]{"","0","-1","0.305","10.01","3e1","NaN","1%"}) {
+            boolean rejected=false;
+            try{StepStop.parseStart(bad);}catch(IllegalArgumentException e){rejected=true;}
+            check(rejected,"invalid percentage "+bad);
+        }
+        for(int start:new int[]{1,15,20,30,35,50,75,100,1000})for(int direction:new int[]{1,-1}){
+            StepStop custom=new StepStop(100,direction>0,.01,.02,start);
+            check(!custom.update(100+direction*(start-1)/100.)&&!custom.armed(),"before custom start");
+            eq(custom.stop(),100-direction*2,"initial 2% stop");
+            for(int offset:new int[]{0,1,9,10,11,29,39,65}){
+                check(!custom.update(100+direction*(start+offset)/100.),"custom forward");
+                check(custom.lockedBps()==start+offset/10*10,"steps relative to start");
+                eq(custom.stop(),100+direction*(start+offset/10*10)/100.,"custom trigger");
+            }
+            check(custom.update(100+direction*(start+59)/100.),"retracement");
+        }
         var avg=new StepStop.Fills();
         avg.add(2,98);avg.add(1,104);eq(avg.average(),100,"volume weighted average");check(avg.units()==3,"fill units");
         for(boolean buy:new boolean[]{true,false}){

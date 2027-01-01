@@ -431,7 +431,7 @@ final class Collector {
                     // Distinct events may arrive in the same clock millisecond. Preserve arrival order.
                     long at=Math.max(receipt,applied.getOrDefault(s,0L)+1);
                     if(!db.step(true,op,s,event,at,b,a,in.tick(),alert&&permit,
-                            alert?choice:current,reason,deadline,parent)){
+                            alert?choice:current,reason,deadline,parent,signal.optInt("trailStartBps",StepStop.ARM))){
                         reason="Duplicate or missing campaign";
                         if(alert)finish(signal,receipt,reason);
                     }else{

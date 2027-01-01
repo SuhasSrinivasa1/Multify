@@ -303,6 +303,37 @@ public class ProductChecks {
         assertThrows(ReadOnly.Fault.class,()->f.reconcile(null));assertFalse(f.flat());
         assertFalse(x.operations.contains("CNCX"));
     }
+    @Test public void customStartSurvivesRecoveryAndDoesNotChangeAnExistingLong()throws Exception{
+        c.db.simpleSettings(true,55);set("sessionStartBps",55);longOnly();
+        var f=holding();assertEquals(55,f.trailStartBps);assertEquals(55,LogBook.trade(f.data).getInt("trailStartBps"));
+        x.price=100.50;f.reconcile(x.quote("ABC"));
+        assertEquals(98,x.gtt.getDouble("trigger_price"),.00001);assertFalse(x.operations.contains("gttModify"));
+        assertThrows(ReadOnly.Fault.class,()->c.real.standby.saveRules(true,10,false));
+        c.real.armed=false;c.real.standby.saveRules(true,15,false);
+        f=LiveFlow.recover(x,c.real.ledger,f.key);
+        assertEquals(55,f.trailStartBps);assertEquals(15,c.db.trailStartBps());
+        x.price=100.55;f.reconcile(x.quote("ABC"));
+        assertEquals(100.55,x.gtt.getDouble("trigger_price"),.00001);
+        x.price=100.75;f.reconcile(x.quote("ABC"));
+        assertEquals(100.75,x.gtt.getDouble("trigger_price"),.00001);
+        assertEquals(100.70,x.gtt.getJSONObject("order").getDouble("price"),.00001);
+        assertEquals(0,x.mis);
+    }
+    @Test public void shortBelowOldThresholdUsesOneTickAndConfiguredIncrements()throws Exception{
+        c.db.simpleSettings(true,15);set("sessionStartBps",15);
+        signal(BEAR);var f=shortLeg();assertEquals(15,f.trailStartBps);
+        x.price=99.90;f.reconcile(x.quote("ABC"));assertEquals(102,f.data.getDouble("confirmed"),.0001);
+        x.price=99.85;f.reconcile(x.quote("ABC"));
+        assertEquals(99.85,f.data.getDouble("confirmed"),.0001);
+        assertEquals(99.90,f.data.getDouble("priceS"),.0001);
+        x.price=99.75;f.reconcile(x.quote("ABC"));assertEquals(25,f.data.getInt("locked"));
+        assertEquals(99.75,f.data.getDouble("confirmed"),.0001);
+    }
+    @Test public void mismatchedAlertCannotEnterUnderNewSettings()throws Exception{
+        var old=h.capture(c.db,BULL,x.time);
+        c.db.simpleSettings(true,60);set("sessionStartBps",60);
+        assertTrue(c.real.route(old,true));settle();assertTrue(x.operations.isEmpty());
+    }
     @Test public void oneTickTrailOnBothSides()throws Exception{
         legacyPair();var f=holding();x.price=100.3;f.reconcile(x.quote("ABC"));
         assertEquals(100.25,x.gtt.getJSONObject("order").getDouble("price"),.00001);

@@ -122,9 +122,20 @@ public class LoginChecks {
             api.ddpi=true;c.real.standby.activate();
             assertTrue(c.real.standby.matches());assertFalse(c.real.armed);assertFalse(c.real.starting);
             assertTrue(new Standby(c.real).matches());
-            String original=api.accountKey;api.accountKey="other";
+            c.real.standby.saveRules(true,55,true);
+            assertTrue(new Standby(c.real).matches());assertEquals(55,c.db.trailStartBps());
+            assertThrows(ReadOnly.Fault.class,()->c.real.standby.saveRules(false,45,true));
+            assertEquals(55,c.db.trailStartBps());
+            String original=api.accountKey;api.accountKey="";
+            c.real.standby.saveRules(true,25,true);
+            assertFalse(c.real.standby.matches());
+            api.accountKey=original;assertTrue(new Standby(c.real).matches());
+            api.accountKey="other";
+            assertThrows(ReadOnly.Fault.class,()->c.real.standby.saveRules(true,75,true));
             assertFalse(c.real.standby.matches());api.accountKey=original;
             c.db.limits(25000,"",0);assertFalse(c.real.standby.matches());
+            assertThrows(ReadOnly.Fault.class,()->c.real.standby.saveRules(true,40,true));
+            assertEquals(25,c.db.trailStartBps());
             c.real.pause("User off");assertFalse(new Standby(c.real).enabled());
             assertTrue(c.real.legs.isEmpty());
         }finally{SignalListener.connected=false;TradeService.active=false;close(c);}

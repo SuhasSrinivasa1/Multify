@@ -71,7 +71,7 @@ public final class MainActivity extends AppCompatActivity {
         if(Build.VERSION.SDK_INT>=35)root.setOnApplyWindowInsetsListener((v,i)->{
             var b=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(b.left,b.top,b.right,b.bottom);return i;});
         LinearLayout top=layout(true),title=layout(false);top.setPadding(dp(18),dp(7),dp(9),dp(7));
-        add(title,text("Multify 3.8.1",23,fg,true));modeLine=text("REAL MONEY OFF",11,warn,true);add(title,modeLine);weight(top,title,1);
+        add(title,text("Multify 3.9.0",23,fg,true));modeLine=text("REAL MONEY OFF",11,warn,true);add(title,modeLine);weight(top,title,1);
         var logs=new MaterialButton(this,null,com.google.android.material.R.attr.materialButtonOutlinedStyle);
         logs.setText("Logs");logs.setTextColor(ink);logs.setTextSize(14);logs.setAllCaps(false);logs.setMinWidth(0);
         logs.setPadding(dp(8),0,dp(8),0);logs.setOnClickListener(v->logs());
@@ -228,6 +228,7 @@ public final class MainActivity extends AppCompatActivity {
         note(box,"Standby remembers this account and budget across days. New orders require a verified session and fresh alerts from 09:15 to 15:00 IST. Groww may require daily approval.");
         note(box,"Across app trades, skip orders that exceed the ₹2,000 daily allowance. At an estimated ₹2,000 net loss, request exits and lock new entries for the day. Fills and final losses can be worse.");
         note(box,"No new shorts above +3% today or without a verified daily change. Exits stay available.");
+        note(box,"New trades start trailing at +"+StepStop.percent(j.trailStartBps())+"% in 0.10% steps.");
         note(box,"The 2% stop uses a broker stop-limit. Orders may stay unfilled. A disconnected phone cannot advance the trail or guarantee an exit.");
         note(box,"Use only your approved account and fixed network. Avoid other order apps. Switch off to stop future entries. Check positions directly in Groww.");
         var verified=toggle(box,"I verified separate CNC and MIS fills, GTT, stop resizing, cancellations and recovery with Groww",false);
@@ -263,7 +264,9 @@ public final class MainActivity extends AppCompatActivity {
                 boolean checked=x.optLong("covered")==qty&&qty>0&&!x.has("cancelS")&&!x.has("amend")&&!x.optBoolean("risk");
                 note(cell,checked?"Broker trigger "+money(x.optDouble("confirmed"))+" · Limit "+money(x.optDouble("priceS")):"Broker stop · verify in Groww");
                 if(!checked&&qty>0)note(cell,"Last verified coverage "+x.optLong("covered")+" of "+qty);
-                if(x.has("desired"))note(cell,"Desired stop "+money(x.optDouble("desired"))+" · "+x.optInt("locked")/100.0+"% step");
+                if(x.has("desired"))note(cell,"Desired stop "+money(x.optDouble("desired"))+
+                    (x.optInt("locked")>0?" · Trail +"+StepStop.percent(x.optInt("locked"))+"%":
+                    " · Trail starts at +"+StepStop.percent(x.optInt("trailStartBps",StepStop.ARM))+"%"));
                 if("CNC".equals(x.optString("product")))note(cell,"GTT · "+x.optString("gttState","Awaiting verification")+
                     (x.optLong("gttExpiry")>0?" · expires "+Rules.day(x.optLong("gttExpiry")):""));
                 if(qty>0&&!checked)add(cell,text("Verify protection in Groww now",14,warn,true));
@@ -337,7 +340,7 @@ public final class MainActivity extends AppCompatActivity {
         Actions a=j.actions();
         note(body,"BUY → Delivery only"+(a.on(Actions.POST)?"    SELL → MIS short":"    Shorts off"));
         note(body,"Up to "+(1+(a.on(Actions.POST)?1:0))+"× per stock · delivery GTT overnight");
-        note(body,"Stop 2%   ·   Trail at +0.30% in 0.10% steps");
+        note(body,"New trades · 2% stop · Trail at +"+StepStop.percent(j.trailStartBps())+"% in 0.10% steps");
         heading("Open positions");
         if(real.operating()||!active&&!hasOpen())actualPositions(false);else positions(false);
         if(!real.last.isEmpty())note(body,"Real · "+real.last);
@@ -455,24 +458,64 @@ public final class MainActivity extends AppCompatActivity {
             feedback="Budget saved";draw();
         });
     }
+    private void adjustStart(EditText input,int delta){
+        try{
+            int bps=delta==0?StepStop.ARM:StepStop.parseStart(value(input))+delta;
+            input.setText(StepStop.percent(StepStop.validateStart(bps)));
+            input.setSelection(input.length());
+        }catch(IllegalArgumentException e){input.setError("Use 0.01 to 10.00");}
+    }
     AlertDialog actions(){
-        if(collector.real.operating()){toast("Finish live trading before changing rules");return null;}
+        var real=collector.real;
+        if(real.armed||real.starting){toast("Pause new live entries to edit Trade rules");return null;}
+        boolean keep=real.standby.enabled();
         var c=layout(false);var a=j.actions();
-        add(c,text("BUY opens a long",16,ink,true));
-        note(c,"BUY opens delivery only, with a protective GTT sell stop.");
-        var post=toggle(c,"Open a short on SELL",a.on(Actions.POST));
-        note(c,"SELL means a bearish equity intraday release or Book Profit for a matching delivery trade. Delivery shares stay protected.");
-        note(c,"Each order uses the full budget, up to 2× per stock.");
-        note(c,"Above +3% from the previous close, new shorts are blocked even with the switch on. A missing day change also blocks shorts. Exits and stops stay active.");
-        note(c,"Book Profit on a direct short covers it. Delivery stays overnight with an active GTT. Simulation ends each session.");
+        add(c,text("Trailing stop",17,ink,true));
+        var start=field(c,"Start trailing at (%)",StepStop.percent(j.trailStartBps()),true);
+        start.setSelectAllOnFocus(true);
+        var row=layout(true);add(c,row);
+        button(row,"−0.10",()->adjustStart(start,-StepStop.STEP));
+        button(row,"0.30%",()->adjustStart(start,0));
+        button(row,"+0.10",()->adjustStart(start,StepStop.STEP));
+        var preview=text("",15,ink,true);add(c,preview);
+        Runnable update=()->{
+            try{
+                int n=StepStop.parseStart(value(start));
+                preview.setText("+"+StepStop.percent(n)+"%  →  +"+StepStop.percent(n+StepStop.STEP)+
+                    "%  →  +"+StepStop.percent(n+2*StepStop.STEP)+"%");
+                preview.setTextColor(ink);
+            }catch(IllegalArgumentException invalid){
+                preview.setText("Enter 0.01 to 10.00 with up to two decimals.");preview.setTextColor(warn);
+            }
+        };
+        start.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int st,int count,int after){}
+            public void onTextChanged(CharSequence s,int st,int before,int count){}
+            public void afterTextChanged(android.text.Editable e){update.run();}
+        });update.run();
         add(c,text("2% stop from average entry",16,ink,true));
-        note(c,"For each side, the stop moves to +0.30%, then +0.40%, +0.50% and so on.");
-        note(c,"Changes apply to new entries. A price gap can move past a stop.");
-        return dialog("Trade rules",c,"Save",()->{
-            try{j.simpleSettings(post.isChecked());}
-            catch(Exception e){throw new IllegalArgumentException();}
-            feedback="Rules saved";draw();
+        note(c,"New longs and shorts trail in 0.10% steps. Open positions keep their original settings. A stop can fill beyond its trigger.");
+        if(keep)note(c,"Saving keeps 24/7 standby on for the same account and budget.");
+        add(c,text("BUY opens delivery only",16,ink,true));
+        note(c,"A GTT sell stop protects delivery shares.");
+        var post=toggle(c,"Open a short on SELL",a.on(Actions.POST));
+        post.setEnabled(!keep&&!real.exposed());
+        if(!post.isEnabled())note(c,"The SELL switch stays fixed while standby or trade monitoring is active.");
+        note(c,"A bearish equity intraday release or matching Book Profit can open one intraday short. Book Profit on a direct short covers it.");
+        note(c,"Each entry uses the full budget, up to 2× per stock. New shorts require a verified day change of +3% or less.");
+        var panel=dialog("Trade rules",c,keep?"Save & keep 24/7":"Save",()->{});
+        panel.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(v->{
+            int n;
+            try{n=StepStop.parseStart(value(start));}
+            catch(IllegalArgumentException invalid){start.setError("Enter 0.01 to 10.00 with up to two decimals");start.requestFocus();return;}
+            try{real.standby.saveRules(post.isChecked(),n,keep);}
+            catch(ReadOnly.Fault failure){toast(failure.label);return;}
+            catch(Exception e){toast("Unable to save. Check rules and standby.");return;}
+            feedback="Saved · Trail starts at +"+StepStop.percent(n)+"%";
+            if(real.operating())toast(feedback);
+            panel.dismiss();draw();
         });
+        return panel;
     }
     private enum Mode { PAIR, SAVED, DAILY, RECHECK }
     private void savedField(LinearLayout parent,String label){

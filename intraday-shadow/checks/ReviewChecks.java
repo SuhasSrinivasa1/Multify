@@ -12,7 +12,7 @@ final class ReviewChecks {
         return new Book(t+1000*sec,price,price,1000,1000,allowed,.3,.2,.1,1,100,"SAMPLE");
     }
     static Setup set(List<Book> books,boolean sell,int end,Series bars){
-        return new Setup(t,t+end*1000,true,sell,10000,.05,99,101,.5,.5,.4,true,books,bars);
+        return new Setup(t,t+end*1000,true,sell,10000,.05,99,101,.5,.5,.4,true,books,bars,StepStop.ARM);
     }
     public static void main(String[] args){
         var history=new ArrayList<Book>();
@@ -28,6 +28,10 @@ final class ReviewChecks {
         check(simulate(setup,"CURRENT").hardPct()==2);
         check(simulate(setup,"CURRENT").armPct()==.3);
         check(simulate(setup,"TRAIL_75").armPct()==.75);
+        var changed=new Setup(t,t+58000,true,false,10000,.05,99,101,.5,.5,.4,true,history,EMPTY,35);
+        check(simulate(changed,"CURRENT").armPct()==.35);
+        check(simulate(changed,"WAIT_5S").armPct()==.35);
+        check(simulate(changed,"TRAIL_50").armPct()==.50);
         var streamOnly=new Book(t,100,100,1000,1000,false,0,0,0,Double.NaN,10,"STREAM");
         var recovered=set(Arrays.asList(streamOnly,at(1,99.9,true),at(2,99.7,true)),true,2,EMPTY);
         check(simulate(recovered,"CURRENT").entryAt()==t+1000);

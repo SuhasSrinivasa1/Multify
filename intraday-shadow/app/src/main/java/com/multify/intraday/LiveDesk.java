@@ -55,7 +55,7 @@ final class LiveDesk {
         return portfolio().permits(dispatchRisk)&&!locked()&&readyForRisk()&&validEntry()&&exits.isEmpty()
             &&dispatchSession==session.get()&&dispatchVersion==broker.version()&&matches(dispatchSymbol,dispatchEvent,dispatchSell);
     }
-    private volatile int flags;
+    private volatile int flags,sessionStartBps=StepStop.ARM;
     volatile boolean starting,armed,needsRecovery;
     volatile String banner="",last="";
     volatile List<JSONObject> open=Collections.emptyList(),closed=Collections.emptyList();
@@ -99,7 +99,7 @@ final class LiveDesk {
     private boolean validSession(){
         LiveFlow.Market b=broker;
         return armed&&TradeService.active&&SignalListener.connected&&b!=null&&b.same()&&
-            c.db.actions().bits()==flags&&c.db.error.isEmpty()&&Rules.day(c.now()).equals(Rules.day(armedAt))&&
+            c.db.actions().bits()==flags&&c.db.trailStartBps()==sessionStartBps&&c.db.error.isEmpty()&&Rules.day(c.now()).equals(Rules.day(armedAt))&&
             (Rules.start(c.now())||Rules.session(c.now()).equals("Exits only")&&exposed());
     }
     boolean locked(){return loss.locked(Rules.day(c.now()));}
@@ -164,14 +164,17 @@ final class LiveDesk {
     }
     void arm(){arm(false);}
     void arm(boolean automatic){
-        if(!safeToConnect()||automatic&&!standby.matches())return;
-        if(locked()){warning(DayRisk.LOCK);return;}
-        long key=session.incrementAndGet();starting=true;banner="Checking Groww account, funds and Multify positions…";
+        final long key;
+        synchronized(standby){
+            if(!safeToConnect()||automatic&&!standby.matches())return;
+            if(locked()){warning(DayRisk.LOCK);return;}
+            key=session.incrementAndGet();starting=true;banner="Checking Groww account, funds and Multify positions…";
+        }
         c.follow(false);changed();
         lane.execute(()->{
             try{
                 need(InstallGuard.single(context),InstallGuard.MESSAGE);
-                Actions a=c.db.actions();
+                Actions a=c.db.actions();int startBps=c.db.trailStartBps();
                 need(a.simple()&&a.on(Actions.BUY)&&a.on(Actions.CLOSE)&&a.on(Actions.TRAILING)&&
                         !a.on(Actions.COUNTER)&&!a.on(Actions.EXTRA),"Review the entry rules");
                 need(SignalListener.connected&&api.valid()&&api.sameNetwork()&&c.db.init()&&c.db.error.isEmpty(),
@@ -200,9 +203,9 @@ final class LiveDesk {
                     banner="Pre-open checks passed · waiting for 09:15 IST";changed();
                     while(Standby.preOpen(c.now())&&starting&&session.get()==key&&standby.enabled())Thread.sleep(100);
                 }
-                need(TradeService.active&&SignalListener.connected&&c.db.actions().bits()==a.bits()&&Rules.start(c.now())&&b.same(),"Session changed");
+                need(TradeService.active&&SignalListener.connected&&c.db.actions().bits()==a.bits()&&c.db.trailStartBps()==startBps&&Rules.start(c.now())&&b.same(),"Session changed");
                 need(c.db.prefs.edit().putBoolean("sample",true).putBoolean("pause",true).commit(),"Unable to store session");
-                broker=b;flags=a.bits();armedAt=c.now();latest.clear();
+                broker=b;flags=a.bits();sessionStartBps=startBps;armedAt=c.now();latest.clear();
                 synchronized(session){
                     need(session.get()==key&&starting&&(!automatic||standby.matches()),"Activation cancelled");
                     armed=true;starting=false;
@@ -420,6 +423,9 @@ final class LiveDesk {
         if(!armed||event.optLong("at")<=armedAt||event.optLong("post")<=armedAt||!LiveFlow.inSession(event.optLong("post"))){
             result(id,s,"No new live orders · paused or earlier alert");return true;
         }
+        if(event.optInt("trailStartBps",StepStop.ARM)!=sessionStartBps){
+            result(id,s,"Trailing start changed · waiting for a fresh alert");return true;
+        }
         latest.put(s,new Alert(id,type));
         if(broker!=null&&broker.products()&&preflight.add(s)){
             c.liveSubscriptions();
@@ -625,7 +631,7 @@ final class LiveDesk {
             return;
         }
         boolean delivery=b.products()&&!e.sell;
-        LiveFlow f=LiveFlow.prepare(b,ledger,plan,event,delivery);f.drain=this::drain;
+        LiveFlow f=LiveFlow.prepare(b,ledger,plan,event,delivery,sessionStartBps);f.drain=this::drain;
         f.data.put("signal",event).put("direct",b.products()&&e.sell&&!e.reversal);
         f.data.put("fromSell",e.reversal).put("receivedAt",e.received)
             .put("riskPaise",risk).put("roomPaise",day.room());f.save();

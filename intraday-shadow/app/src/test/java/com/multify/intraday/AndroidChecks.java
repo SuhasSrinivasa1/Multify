@@ -156,6 +156,48 @@ public class AndroidChecks {
         c.process("ABC",sell,CASH,quote(t+201,99,99.1),t+210,t+300);
         assertEquals(1,j.engine(true).positions().size());assertFalse(j.engine(true).open("ABC"));
     }
+    View control(View root,String name){
+        if(name.contentEquals(root.getContentDescription()==null?"":root.getContentDescription())||
+            root instanceof Button b&&name.contentEquals(b.getText()))return root;
+        if(root instanceof ViewGroup g)for(int i=0;i<g.getChildCount();i++){
+            View child=control(g.getChildAt(i),name);if(child!=null)return child;
+        }
+        return null;
+    }
+    @Test @Config(sdk=35,qualifiers="w360dp-h800dp-night") public void editableTrailPersistsAndRejectsBadValues()throws Exception{
+        try(var controller=Robolectric.buildActivity(MainActivity.class).setup()){
+            var a=controller.get();var dialog=a.actions();var panel=dialog.getWindow().getDecorView();
+            EditText field=(EditText)control(panel,"Start trailing at (%)");
+            assertEquals("0.30",field.getText().toString());
+            control(panel,"+0.10").performClick();assertEquals("0.40",field.getText().toString());
+            control(panel,"−0.10").performClick();assertEquals("0.30",field.getText().toString());
+            var save=dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE);
+            field.setText("0");save.performClick();assertTrue(dialog.isShowing());assertNotNull(field.getError());
+            field.setText("10.01");save.performClick();assertTrue(dialog.isShowing());
+            assertEquals(30,Journal.get(ctx).trailStartBps());
+            field.setText("0.55");assertTrue(label(panel,"+0.55%  →  +0.65%  →  +0.75%"));
+            save.performClick();assertEquals(55,Journal.get(ctx).trailStartBps());
+            var again=a.actions();var ui=again.getWindow().getDecorView();
+            assertEquals("0.55",((EditText)control(ui,"Start trailing at (%)")).getText().toString());
+            control(ui,"0.30%").performClick();again.dismiss();
+            try(var copy=new Journal(ctx)){assertEquals(55,copy.trailStartBps());}
+        }
+    }
+    @Test public void existingPaperPositionKeepsOriginalStartAfterSettingsChangeAndReplay()throws Exception{
+        var j=Journal.get(ctx);j.init();j.simpleSettings(true,55);
+        assertTrue(j.step(true,"BUY","ABC","buy1",1,100,100,.05,true));
+        j.simpleSettings(true,15);
+        assertTrue(j.step(true,"TICK","ABC","tick1",2,100.4,100.4,.05,false));
+        assertFalse(j.engine(true).positions().get(0).armed());
+        assertTrue(j.step(true,"SHORT","XYZ","sell1",3,100,100,.05,true));
+        assertTrue(j.step(true,"TICK","XYZ","tick2",4,99.85,99.85,.05,false));
+        try(var copy=new Journal(ctx)){
+            assertTrue(copy.init());var trades=copy.engine(true).positions();
+            assertEquals(55,trades.get(0).ladder.startBps);assertFalse(trades.get(0).armed());
+            assertEquals(15,trades.get(1).ladder.startBps);assertTrue(trades.get(1).armed());
+            assertEquals(99.85,trades.get(1).stop(),.0001);
+        }
+    }
     @Test public void settingsRoundTripAndOldJournal()throws Exception{
         var j=new Journal(ctx);j.init();j.limits(15000,"ABC",3000);j.configure(Actions.DEFAULT|Actions.COUNTER,false);
         assertTrue(j.step(false,"BUY","ABC","single",1,100,100,.05,true));

@@ -3,12 +3,12 @@ android {
     namespace = "com.multify.intraday"
     compileSdk = 35
     defaultConfig {
-        applicationId = "com.multify.intraday.release"
+        applicationId = "com.multify.intraday.trader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 19
-        versionName = "3.8.1"
-        resValue("string", "app_name", "Multify 3.8.1")
+        versionCode = 20
+        versionName = "3.9.0"
+        resValue("string", "app_name", "Multify 3.9.0")
     }
     signingConfigs {
         if (System.getenv("MULTIFY_STORE") != null) {
