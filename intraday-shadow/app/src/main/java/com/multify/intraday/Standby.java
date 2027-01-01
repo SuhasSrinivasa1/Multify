@@ -27,6 +27,7 @@ final class Standby {
         consent="";desk.ledger.edit().remove(KEY).commit();
     }
     synchronized void activate()throws Exception{
+        need(InstallGuard.single(desk.context),InstallGuard.MESSAGE);
         need(!desk.armed&&!desk.starting&&!desk.locked()&&desk.safeToConnect()&&c.api.saved()&&
              c.api.valid()&&c.api.sameNetwork()&&!c.api.accountKey.isEmpty()&&SignalListener.connected&&
              c.api.accountKey.equals(c.api.credentials.getString("verifiedAccount","")),"Check saved Groww account and alerts");
@@ -41,8 +42,21 @@ final class Standby {
         catch(RuntimeException e){clear();throw new ReadOnly.Fault("Allow the foreground monitor");}
         resume();
     }
+    void waiting(String message){
+        retry=c.now()+15000;
+        desk.banner="Standby · "+message;
+        c.logs.status("STANDBY",message);c.db.revision++;
+    }
     void resume(){
         if(enabled()&&scheduled.compareAndSet(false,true))desk.lane.execute(this::run);
+    }
+    static boolean transientFailure(Exception ex){
+        if(ex instanceof java.io.IOException)return true;
+        if(!(ex instanceof ReadOnly.Fault f))return false;
+        String reason=f.label.toLowerCase(java.util.Locale.ROOT);
+        return reason.startsWith("429")||reason.startsWith("http 5")||reason.contains("transport")||
+            reason.contains("cooling down")||reason.contains("timed out")||reason.contains("network")||
+            reason.startsWith("connect groww and allow")||reason.contains("foreground monitor");
     }
     static boolean preOpen(long now){return !Rules.start(now)&&Rules.start(now+30000);}
     private void run(){
@@ -62,6 +76,7 @@ final class Standby {
                 desk.banner="Standby · waiting for Groww approval and fixed network";
                 retry=now+15000;c.daily.opened();c.db.revision++;return;
             }
+            if(!InstallGuard.single(desk.context)){desk.pause(InstallGuard.MESSAGE);c.notice.warn(InstallGuard.MESSAGE);return;}
             if(!matches()||!c.api.ddpi){desk.pause("Account, DDPI or budget changed · confirm again");return;}
             if(preOpen(now)&&desk.exposed()){
                 if(!Rules.day(now).equals(c.api.tradingDay))c.api.master();

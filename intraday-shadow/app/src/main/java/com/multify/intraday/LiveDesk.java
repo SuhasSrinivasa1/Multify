@@ -35,6 +35,9 @@ final class LiveDesk {
     private volatile long armedAt,dispatchSession;
     private volatile String dispatchSymbol="",dispatchEvent="";
     private boolean mayDispatch(){
+        if(!InstallGuard.single(context)){
+            pause(InstallGuard.MESSAGE);warning(InstallGuard.MESSAGE);return false;
+        }
         if(!exits.isEmpty()||!validEntry()||dispatchVersion!=broker.version()||dispatchSession!=session.get()||
             dispatchEvent.isEmpty()||!dispatchEvent.equals(latest.get(dispatchSymbol)))return false;
         try{
@@ -124,6 +127,11 @@ final class LiveDesk {
     private void warning(String value){
         banner=value;c.notice.warn(value);changed();
     }
+    void interruption(String why){
+        // Persist only a previously authorized standby session. A safety pause,
+        // account change, user pause or unresolved order always wins.
+        pause(why,standby.enabled()&&!exposed()&&!locked());
+    }
     void pause(String why){pause(why,false);}
     private void pause(String why,boolean scheduledEnd){
         if(!scheduledEnd)standby.clear();
@@ -155,6 +163,7 @@ final class LiveDesk {
         c.follow(false);changed();
         lane.execute(()->{
             try{
+                need(InstallGuard.single(context),InstallGuard.MESSAGE);
                 Actions a=c.db.actions();
                 need(a.simple()&&a.on(Actions.BUY)&&a.on(Actions.CLOSE)&&a.on(Actions.TRAILING)&&
                         (!a.on(Actions.COUNTER)||a.both()),"Review the entry rules");
@@ -165,10 +174,10 @@ final class LiveDesk {
                 service();api.recheckAddress();api.verify();api.master();
                 need(api.ddpi,"Activate DDPI at Groww for overnight GTT exits");
                 need(!automatic||standby.matches(),"Account or permission changed");
-                var b=new GrowwOrders(api,this::mayDispatch);
+                var b=new GrowwOrders(api,this::mayDispatch);b.owns=ref->ledger.contains("leg."+ref);
                 // Personal orders and positions have no bearing on the identity of a new signal.
                 // Keep account-level safeguards. Stock checks run on every entry and on recovery.
-                need(api.clearCash>0&&api.funds>0,"Check available cash and margin in Groww");
+                need(api.clearCash>0,"Check available cash in Groww");
                 b.check();
                 need(api.store.getLong("expiry",0)>Rules.time(c.now()).withHour(15).withMinute(30).withSecond(0).toInstant().toEpochMilli(),
                     "Groww session must cover intraday close");
@@ -193,8 +202,14 @@ final class LiveDesk {
                 }
                 banner="Live on · waiting for a fresh Multify alert";publish();schedule();b.warm();c.logs.status("REAL_ON","Verified session · orders checked per Multify stock");
             }catch(Exception ex){
-                if(session.get()==key){armed=false;starting=false;standby.clear();warning("Live off · "+display(ex));}
-                stopService();
+                if(session.get()==key){
+                    armed=false;starting=false;
+                    if(automatic&&!exposed()&&standby.enabled()&&!locked()&&InstallGuard.single(context)&&
+                       (api.accountKey.isEmpty()||standby.matches())&&Standby.transientFailure(ex)){
+                        standby.waiting(display(ex));
+                    }else{standby.clear();warning("Live off · "+display(ex));}
+                    stopService();
+                }
             }
         });
     }
@@ -206,6 +221,18 @@ final class LiveDesk {
                 need(row.getString("owner").equals(b.owner()),"Use the original Groww account");
                 var f=LiveFlow.recover(b,ledger,item.getKey());f.drain=this::drain;
                 if(f.day.compareTo(Rules.day(c.now()))<0&&f.delivery()){
+                    GttRecovery.attach(f);
+                    if(f.data.has("gttId")){
+                        var status=b.trigger(f.data.getString("gttId"));
+                        if("TRIGGERED".equals(status.optString("status"))){
+                            f.data.put("carried",true);
+                            DeliveryStop.verify(f,status);
+                            if(f.flat())continue;
+                        }
+                        if("ACTIVE".equals(status.optString("status"))&&f.data.has("gttIntent")){
+                            f.data.put("carried",true);DeliveryStop.verify(f,status);
+                        }
+                    }
                     if(b.confirmedGone(f)){
                         f.data.put("archived",true).put("flat",true).put("flatAt",c.now()).put("covered",0).put("confirmed",0);
                         f.phase("Prior delivery now flat · verify actual sale in Groww");
@@ -242,7 +269,7 @@ final class LiveDesk {
                 if(armed||starting||!exposed())return;
                 need(api.valid(),"Reconnect the original Groww login");
                 if(!api.sameNetwork()||api.accountKey.isEmpty())api.signIn("","","",false,false,false);
-                var b=new GrowwOrders(api,this::mayDispatch);b.check();restore(b);
+                var b=new GrowwOrders(api,this::mayDispatch);b.owns=ref->ledger.contains("leg."+ref);b.check();restore(b);
                 if(needsRecovery){
                     service();banner="Managing existing real trades · new entries off";dirty.set(true);schedule();
                 }else{
@@ -468,10 +495,14 @@ final class LiveDesk {
         LiveFlow longLeg=legs.get(s+"/CNC");
         if(!validEntry()||!e.event.equals(latest.get(s))||c.now()>=e.deadline||longLeg==null||longLeg.flat()||
                 longLeg.data.optBoolean("exit")||longLeg.data.optBoolean("risk")){
-            paired.remove(s);result(e.event,s,"First short skipped · delivery unavailable or alert expired");return;
+            paired.remove(s);
+            String why=c.now()>=e.deadline?"alert expired":!e.event.equals(latest.get(s))?"newer signal":
+                !validEntry()?"entries paused":"delivery protection unavailable";
+            result(e.event,s,"First short skipped · "+why);return;
         }
         if(!longLeg.protectedNow()||tightening(longLeg))return;
         paired.remove(s);
+        c.logs.status("PAIR",s+" · MIS checks started · remaining ms "+(e.deadline-c.now()));
         try{start(e,0);}catch(ShortRule.Held held){blocked(e.event,s,held);}
         catch(Exception ex){result(e.event,s,"Delivery confirmed · first short skipped · "+display(ex));}
     }
@@ -620,6 +651,7 @@ final class LiveDesk {
         }finally{preparing=null;dispatchSymbol="";dispatchRisk=0;}
         if(delivery&&new Actions(flags).both()&&!f.flat()&&armed){
             paired.put(sym,new Entry(sym,true,e.cap,e.lo,e.hi,e.deadline,event,false,e.key,e.received,null,legs.get(sym)));
+            c.logs.status("PAIR",sym+" · delivery "+(f.protectedNow()?"confirmed":"pending")+" · remaining ms "+Math.max(0,e.deadline-c.now()));
             nextShort(sym);
         }
     }
@@ -646,11 +678,12 @@ final class LiveDesk {
         long rev=f.revision,version=b.version();String id=f.data.optString("gttId");
         boolean carry=f.data.optBoolean("carried");
         BrokerReads.submit(BrokerReads.MONITOR,()->BrokerReads.inspectOn(BrokerReads.REVIEW,()->b.trigger(id),
-            ()->b.deliveryNet(f.symbol,carry),b.now())).whenComplete((pair,error)->lane.execute(()->{
+            ()->b.reviewNet(f.symbol,true,carry),b.now())).whenComplete((pair,error)->lane.execute(()->{
             checking.remove(slot,f);
             if(broker!=b||legs.get(slot)!=f||f.flat()||rev!=f.revision||version!=b.version()||!b.same())return;
             try{
                 need(error==null&&pair!=null&&pair.started()<=c.now()&&c.now()-pair.started()<=1500,"GTT recheck pending");
+                if(!"ACTIVE".equals(pair.row().optString("status"))){dirty.set(true);wakeSoon();return;}
                 DeliveryStop.verify(f,pair.row(),pair.net());verified.put(slot,c.now());
             }catch(Exception ex){dirty.set(true);wakeSoon();}
         }));
@@ -685,7 +718,9 @@ final class LiveDesk {
         long now=c.now();
         if(armed&&!validSession()){
             boolean end=!Rules.start(now)&&Rules.day(now).equals(Rules.day(armedAt))&&Rules.time(now).getHour()>=15;
-            pause(end?(standby.enabled()?"24/7 standby · entries wait for next market day":"Entry session ended"):"Live entries paused · monitoring existing trades",end);
+            if(!end&&standby.enabled()&&!exposed()&&(!TradeService.active||!SignalListener.connected||!b.same()))
+                interruption("Standby · waiting for verified reconnection");
+            else pause(end?(standby.enabled()?"24/7 standby · entries wait for next market day":"Entry session ended"):"Live entries paused · monitoring existing trades",end);
         }
         if(!LiveFlow.inSession(now)&&safeToConnect())return;
         if(!b.same()){
@@ -718,7 +753,7 @@ final class LiveDesk {
             try{
                 LiveFlow.Price quote=quotes.get(s);
                 long elapsed=now-verified.getOrDefault(f.slot(),0L);
-                boolean due=elapsed>=1800;
+                boolean due=elapsed>=BrokerWindow.monitorPeriod(active.size());
                 if(s.equals(fallback)&&f.protectedNow()&&!tightening(f)){
                     fallback=null;nextPrice=now+240;polled.put(s,now);
                     if(b.concurrent())fallback(b,f);

@@ -41,12 +41,24 @@ final class DeliveryStop {
     static void verify(LiveFlow f,JSONObject row,long units)throws Exception{
         var d=f.data;
         String id=d.getString("gttId");
+        identity(f,row,id);
+        if("TRIGGERED".equals(row.optString("status"))){
+            GttRecovery.child(f,row,units);
+            return;
+        }
+        active(f,row,units);
+    }
+    static void identity(LiveFlow f,JSONObject row,String id)throws Exception{
         need(id.equals(row.getString("smart_order_id"))&&"GTT".equals(row.getString("smart_order_type"))&&
             f.symbol.equals(row.getString("trading_symbol"))&&"CNC".equals(row.getString("product_type"))&&
             "NSE".equals(row.getString("exchange"))&&"CASH".equals(row.optString("segment","CASH"))&&
             "DAY".equals(row.getString("duration"))&&"SELL".equals(row.getJSONObject("order").getString("transaction_type"))&&
             "DOWN".equals(row.getString("trigger_direction"))&&"LIMIT".equals(row.getJSONObject("order").getString("order_type"))&&
             (row.isNull("reference_id")||(f.ref+"G").equals(row.optString("reference_id"))),"GTT identity mismatch");
+    }
+    private static void active(LiveFlow f,JSONObject row,long units)throws Exception{
+        var d=f.data;
+        need(!d.optBoolean("childGtt")&&!"TRIGGERED".equals(d.optString("gttState")),"GTT status reversed · verify Groww");
         String state=row.getString("status");
         if(!"ACTIVE".equals(state)){
             d.put("covered",0).put("confirmed",0).put("gttState",state).put("risk",true);
@@ -65,7 +77,7 @@ final class DeliveryStop {
         }else need(confirmed,"GTT changed outside app");
         need(units==f.remaining(),"Delivery shares differ from app fills");
         if(!pending&&d.optLong("gttExpiry")==expires)return;
-        d.put("covered",BrokerBook.integer(row,"quantity")).put("confirmed",row.getDouble("trigger_price"))
+        d.put("gttQty",BrokerBook.integer(row,"quantity")).put("covered",BrokerBook.integer(row,"quantity")).put("confirmed",row.getDouble("trigger_price"))
             .put("gttState","ACTIVE").put("gttExpiry",expires).put("verifiedAt",f.port.now())
             .put("priceS",row.getJSONObject("order").getDouble("price"));
         d.remove("gttIntent");d.remove("amend");
@@ -110,6 +122,7 @@ final class DeliveryStop {
             }
             return;
         }
+        GttRecovery.attach(f);
         if(!d.has("gttId")){
             need(!d.has("gttIntent"),"GTT creation unconfirmed · verify Groww immediately");
             protect(f);
@@ -119,6 +132,7 @@ final class DeliveryStop {
                 d.put("gttCancelled",true).put("covered",0).put("confirmed",0).put("gttState","CANCELLED");f.save();
             }else verify(f,state);
         }
+        if(f.flat())return;
         if(q!=null)f.mark(q);
         if(f.drain!=null&&!d.optBoolean("exit"))f.drain.refresh(f);
         if(!d.optBoolean("exit")){

@@ -20,12 +20,15 @@ final class GrowwOrders implements LiveFlow.Market {
     final Map<String,LiveFlow.Price> stream=new ConcurrentHashMap<>();
     public boolean products(){return true;}
     public JSONObject trigger(String id)throws Exception{return read(ReadOnly.Route.GTT,id,true);}
+    public JSONObject recoverTrigger(String ref,String symbol,long sent)throws Exception{
+        return GttRecovery.find((route,key)->read(route,key,true),ref,symbol,sent);
+    }
     JSONObject deliveryQuote(String sym)throws Exception{return read(ReadOnly.Route.QUOTE,sym,true);}
     boolean confirmedGone(LiveFlow f)throws Exception{
         if(!f.data.has("gttId"))return false;
         String id=f.data.getString("gttId");var g=trigger(id);
         if(!id.equals(g.optString("smart_order_id"))||!"GTT".equals(g.optString("smart_order_type"))||
-           !g.optString("status").matches("TRIGGERED|CANCELLED|EXPIRED|FAILED|REJECTED"))return false;
+           !g.optString("status").matches("CANCELLED|EXPIRED|FAILED|REJECTED"))return false;
         inventory(f.symbol);
         if(deliveryNet(f.symbol,false)!=0||deliveryNet(f.symbol,true)!=0)return false;
         var active=StockScope.orders(this::regular,ReadOnly.Route.ACTIVE_GTT,StockScope.one(f.symbol));
@@ -37,6 +40,7 @@ final class GrowwOrders implements LiveFlow.Market {
         if(!carried)return BrokerReads.net(read(ReadOnly.Route.POSITIONS,null,true).getJSONArray("positions"),sym,"CNC");
         return ProductBook.held(read(ReadOnly.Route.HOLDINGS,null,true).getJSONArray("holdings"),sym);
     }
+    java.util.function.Predicate<String> owns;
     final String account;
     final long epoch;
     private final BooleanSupplier entryAllowed;
@@ -53,7 +57,7 @@ final class GrowwOrders implements LiveFlow.Market {
         if(account.isEmpty()||network==null||!api.sameNetwork())throw new ReadOnly.Fault("Verify Groww account and network");
         Map<String,ReadOnly.Instrument> list=new HashMap<>();
         for(var e:api.symbols.entrySet()){
-            var i=e.getValue();if(i.intraday()&&i.lot()==1&&i.tick()>0)list.put(e.getKey(),i);
+            var i=e.getValue();if(i.lot()==1&&i.tick()>0)list.put(e.getKey(),i);
         }
         eligible=Collections.unmodifiableMap(list);
     }
@@ -80,6 +84,20 @@ final class GrowwOrders implements LiveFlow.Market {
         need(same(),"Session changed during read");return p;
     }
     private JSONObject regular(ReadOnly.Route route,String sym)throws Exception{return read(route,sym,false);}
+    private JSONObject preflight(ReadOnly.Route route,String key)throws Exception{
+        JSONObject answer=regular(route,key);
+        if(route==ReadOnly.Route.ORDERS&&owns!=null){
+            JSONArray list=answer.getJSONArray("order_list");
+            for(int i=0;i<list.length();i++){
+                var order=list.getJSONObject(i);
+                // This recognises another installation's reserved reference format.
+                // A personal trade has no such reference. Never adopt an unknown order.
+                if(InstallGuard.otherAppOrder(order.optString("order_reference_id",""),owns))
+                    throw new ReadOnly.Fault("Another Multify ledger found today · check earlier trades before the next session");
+            }
+        }
+        return answer;
+    }
     public JSONObject detail(String reference,String id)throws Exception{
         if(id.isEmpty()){
             var status=read(ReadOnly.Route.REFERENCE,reference,true);
@@ -108,9 +126,31 @@ final class GrowwOrders implements LiveFlow.Market {
         var inventory=BrokerReads.inventory(this::regular,StockScope.one(f.symbol));
         inventory.verify(f.symbol,regular(ReadOnly.Route.POSITIONS,null).getJSONArray("positions"),expected);
     }
+    // Only routine monitoring shares snapshots. Orders, confirmations and exits use
+    // independent reads. A write or a broker push invalidates the whole snapshot.
+    static final class MonitorRead {
+        private JSONArray rows;
+        private long revision=-1,created;
+        synchronized JSONArray read(long generation,java.util.function.LongSupplier clock,
+                                    Callable<JSONArray> fetch)throws Exception{
+            long now=clock.getAsLong();
+            if(rows!=null&&generation==revision&&now>=created&&now-created<=250)return rows;
+            rows=null;
+            var next=fetch.call();
+            rows=next;revision=generation;created=now;return rows;
+        }
+    }
+    private final MonitorRead positionView=new MonitorRead(),holdingView=new MonitorRead();
+    public long reviewNet(String sym,boolean delivery,boolean carried)throws Exception{
+        long rev=version();boolean shares=delivery&&carried;
+        var rows=(shares?holdingView:positionView).read(rev,SystemClock::elapsedRealtime,()->
+            regular(shares?ReadOnly.Route.HOLDINGS:ReadOnly.Route.POSITIONS,null).getJSONArray(shares?"holdings":"positions"));
+        need(rev==version()&&same(),"Monitor snapshot expired");
+        return shares?ProductBook.held(rows,sym):BrokerReads.net(rows,sym,delivery?"CNC":"MIS");
+    }
     public LiveFlow.Inspection review(String reference,String id,String symbol)throws Exception{
         return BrokerReads.inspectOn(BrokerReads.REVIEW,()->regular(ReadOnly.Route.DETAIL,id),
-            ()->BrokerReads.net(regular(ReadOnly.Route.POSITIONS,null).getJSONArray("positions"),symbol),now());
+            ()->reviewNet(symbol,false,false),now());
     }
     public LiveFlow.Price poll(String symbol)throws Exception{
         return BrokerReads.quote(regular(ReadOnly.Route.QUOTE,symbol));
@@ -134,13 +174,14 @@ final class GrowwOrders implements LiveFlow.Market {
             return hint;
         }).whenComplete((a,e)->refreshing.set(false));
     }
-    private ReadOnly.Instrument instrument(String sym)throws Exception{
+    private ReadOnly.Instrument instrument(String sym,boolean sell)throws Exception{
         var ins=eligible.get(sym);
-        need(Rules.day(now()).equals(api.tradingDay)&&ins!=null,"Groww MIS unavailable for this stock");
+        need(Rules.day(now()).equals(api.tradingDay)&&ins!=null,"NSE cash stock unavailable");
+        need(sell?ins.intraday():ins.delivery(),sell?"Groww MIS unavailable for this stock":"Delivery unavailable for this stock");
         return ins;
     }
     public LiveFlow.Draft draft(String symbol,double cap,long deadline)throws Exception{
-        var ins=instrument(symbol);
+        var ins=instrument(symbol,true);
         var hint=cached;
         double preview=cap;
         if(hint!=null&&hint.generation()==version()&&now()-hint.at()>=0&&now()-hint.at()<=15000&&
@@ -162,15 +203,15 @@ final class GrowwOrders implements LiveFlow.Market {
     }
     private LiveFlow.Plan complete(String sym,boolean sell,double cap,double low,double high,
                                    LiveFlow.Draft draft,long until,boolean reversing,ProductBook expected)throws Exception{
-        check();var ins=instrument(sym);
+        check();var ins=instrument(sym,sell);
         long version=version(),at=now();
         need(at<until&&Rules.start(at),"Entry window closed");
         need(sell||api.ddpi,"Delivery requires active Groww DDPI for the overnight GTT");
-        var verified=BrokerReads.products(this::regular,sym,at,version,expected);
+        var verified=BrokerReads.products(this::preflight,sym,at,version,expected);
         check();need(version==version(),"Account changed during checks");
         var funds=verified.snapshot();cached=funds;
         var q=DepthBook.combine(verified.quote(),stream.get(sym),now());
-        for(int i=0;!q.usable(now())&&i<2&&now()+400<until&&now()-at<1600;i++){
+        for(int i=0;(!q.usable(now())||sell&&!q.move().known())&&i<2&&now()+400<until&&now()-at<1600;i++){
             if(api.logs!=null)api.logs.status("STALE_BOOK",sym+" · checking newer depth, age ms "+(now()-q.stamp()));
             Thread.sleep(150);
             q=DepthBook.combine(poll(sym),stream.get(sym),now());
@@ -178,6 +219,8 @@ final class GrowwOrders implements LiveFlow.Market {
         need(q.usable(now()),"No fresh trade or timestamped bid and ask · no order sent");
         if(api.logs!=null)api.logs.status("ENTRY_BOOK",sym+" · bid "+q.bid()+" × "+q.bids()+" · ask "+q.ask()+" × "+q.offers()+
             " · age ms "+(now()-q.stamp()));
+        if(sell&&api.logs!=null)api.logs.status("SHORT_MOVE",sym+" · "+(q.move().known()?
+            q.move().percent()+"% · age ms "+(now()-q.move().observedAt()):"missing or stale"));
         if(reversing){
             if(draft!=null&&draft.deadline()>=now()&&draft.reference()>0)low=high=draft.reference();
             else low=high=q.bid();
@@ -230,7 +273,7 @@ final class GrowwOrders implements LiveFlow.Market {
         try{api.permit(api.writeStarts,deadline==0);}
         catch(ReadOnly.Fault e){if(deadline>0)throw new LiveFlow.NotSent();throw e;}
         check();
-        if(now()<api.until)throw new ReadOnly.Fault("Broker rate limit · check orders in Groww");
+        if(now()<Math.max(api.until,api.writeStarts.retryUntil()))throw new ReadOnly.Fault("Broker rate limit · check orders in Groww");
         String bearer=api.token();
         byte[] raw=operation.equals("gttCancel")?new byte[0]:body.toString().getBytes(StandardCharsets.UTF_8);
         long began=SystemClock.elapsedRealtime();int httpStatus=-1;
@@ -254,7 +297,8 @@ final class GrowwOrders implements LiveFlow.Market {
             }
             if(api.logs!=null&&mark!=null)api.logs.timing(mark,"BODY_WRITTEN",now(),0);
             int code=c.getResponseCode();httpStatus=code;
-            if(code==429)api.backoff(c.getHeaderField("Retry-After"));
+            if(code==429)api.backoff(api.writeStarts,c);
+            if(code>=200&&code<300)api.writeStarts.success(now());
             if(code<200||code>=300)throw new ReadOnly.Fault(ReadOnly.status(code));
             var response=new JSONObject(ReadOnly.read(c.getInputStream(),131072));
             if(!"SUCCESS".equalsIgnoreCase(response.optString("status")))throw new ReadOnly.Fault("Broker response requires verification");

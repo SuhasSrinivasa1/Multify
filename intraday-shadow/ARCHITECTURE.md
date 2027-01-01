@@ -1,4 +1,4 @@
-# Multify 3.6.2 execution and recovery
+# Multify 3.7.0 execution and recovery
 
 ## Local review
 
@@ -65,3 +65,11 @@ MarketStudy calculates 50 descriptive fields using only bars strictly before the
 Android tests exercise the controller through a fake Market implementation. They cover full and partial executions, activation defaults, late signals, races, broker rejection, missed responses, restarts and the exit cutoff. No live credentials or exchange orders are used. Broker-approved end-to-end tests remain a separate prerequisite for activation.
 
 The interfaces follow [Groww orders](https://groww.in/trade-api/docs/curl/orders), [margin](https://groww.in/trade-api/docs/curl/margin), [portfolio](https://groww.in/trade-api/docs/curl/portfolio), [smart orders](https://groww.in/trade-api/docs/curl/smart-orders) and [quotes](https://groww.in/trade-api/docs/curl/live-data).
+
+## Regression requirements for 3.7.0
+
+Use the 3.6.2 audit fixtures for late fills, unknown GTT replies, broker child orders, strict action headings and stale day changes. Store each order intent before writing. Acknowledgement recovery uses the saved reference, contract, side and terms. Triggered GTT sells must have exact identity and fill evidence in addition to flat inventory. Leave ambiguous or partially completed exits for review, with no replacement sale. Use sparse smart-order IDs for status reads before deciding stock conflicts.
+
+A monitoring sweep can coalesce position reads for 250 ms and invalidates them on account generation changes. Order decisions and protective writes must use independent fresh reads. The app separately paces live data, account and order calls, observes global backoff and yields background research to active supervision. Evening jobs maintain a pending-day record and retry missed reports. A passive opt-in alone does not prevent research.
+
+Before live use, check one physical device and approved broker evidence for same-symbol CNC plus MIS, two cumulative shorts, cancellation races, overnight GTT sales, reconnect, the daily loss latch and a signed in-place upgrade. Do not send live orders in CI.

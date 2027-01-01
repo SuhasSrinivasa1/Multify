@@ -238,7 +238,7 @@ final class DailyZip {
             if(review!=null)review.write(this);
             else{start("daily_review.txt");line("Study incomplete. Retry after close. Original logs included.");end();}
             start("manifest.json");
-            line(new JSONObject().put("format","multify-log-3.6.2").put("date_ist",day).put("timezone","Asia/Kolkata")
+            line(new JSONObject().put("format","multify-log-3.7.0").put("date_ist",day).put("timezone","Asia/Kolkata")
                 .put("review_status",reviewStatus).put("export_started",ist(asof)).put("history_check",status).put("alert_count",alerts.size())
                 .put("studied_alerts",count).put("alerts_with_prior_close",usable).put("alerts_with_full_session",complete)
                 .put("sample_rows",points.size()).put("features",new JSONArray(Arrays.asList(NAMES)))
@@ -257,7 +257,7 @@ final class DailyZip {
         }
     }
     static final String GUIDE="""
-        Multify 3.6.2 daily research log
+        Multify 3.7.0 daily research log
         Times are IST or Unix milliseconds. Use date_ist and sample_key to join and deduplicate repeated exports.
         These files contain prices, quantities and trade results. Share only where appropriate.
 

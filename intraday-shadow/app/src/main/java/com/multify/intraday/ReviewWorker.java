@@ -17,6 +17,7 @@ public final class ReviewWorker extends Worker {
     }
     static void schedule(Context ctx,String day,long now){
         if(!Rules.start(stamp(day,0)))return;
+        dates(ctx).edit().putBoolean(day,true).apply();
         var work=WorkManager.getInstance(ctx);
         for(int minute:new int[]{LENGTH+2,LENGTH+90}){
             long due=stamp(day,minute);
@@ -24,6 +25,18 @@ public final class ReviewWorker extends Worker {
             work.enqueueUniqueWork(TAG+"-"+day+"-"+minute,ExistingWorkPolicy.KEEP,request(day,due,now));
         }
     }
+    static android.content.SharedPreferences dates(Context ctx){
+        return ctx.getSharedPreferences("pendingClose37",0);
+    }
+    static void catchUp(Context ctx,long now){
+        if(LiveFlow.inSession(now))return;
+        String today=Rules.day(now);
+        for(String date:dates(ctx).getAll().keySet()){
+            if(date.compareTo(today)>=0)continue;
+            WorkManager.getInstance(ctx).enqueueUniqueWork(TAG+"-catchup-"+date,ExistingWorkPolicy.KEEP,request(date,now,now));
+        }
+    }
+    private Result pending(){return getRunAttemptCount()<6?Result.retry():Result.failure();}
     public Result doWork(){
         String day=getInputData().getString("day");
         if(day==null||isStopped())return Result.success();
@@ -32,12 +45,14 @@ public final class ReviewWorker extends Worker {
             if(now<getInputData().getLong("due",0))return Result.retry();
             if(!Rules.start(stamp(day,0)))return Result.success();
             boolean same=day.equals(Rules.day(now));
-            if(LiveFlow.inSession(now)||c.real.operating()||c.logs.exporting.get()||c.busy)
-                return getRunAttemptCount()<4?Result.retry():Result.success();
+            if(!same&&!dates(getApplicationContext()).contains(day)&&!c.logs.store.report(day).isEmpty())return Result.success();
+            if(LiveFlow.inSession(now)||c.real.priority()||c.logs.exporting.get()||c.busy)
+                return pending();
             // The existing login controller alone can reconnect. No permission to start trading.
             if(same&&c.api.saved()&&!c.signingOut&&!c.logs.source.ready())c.daily.refresh(false);
             if(isStopped())return Result.success();
             boolean retry=c.logs.afterClose(day).get(200,TimeUnit.SECONDS);
+            if(c.logs.store.report(day).isEmpty())return pending();
             if(retry&&same&&getRunAttemptCount()<3)return Result.retry();
             return Result.success();
         }catch(Exception e){return getRunAttemptCount()<3?Result.retry():Result.failure();}

@@ -36,12 +36,12 @@ final class DepthBook {
         double lo=q.optDouble("lower_circuit_limit"),hi=q.optDouble("upper_circuit_limit");
         need(positive(lo)&&positive(hi)&&lo<hi,"Groww price bands missing");
         long stamp=FeedWire.millis(q.optLong("last_trade_time"));
-        return new LiveFlow.Price(b,a,stamp,(long)bids,(long)asks,lo,hi,ShortRule.from(q));
+        return new LiveFlow.Price(b,a,stamp,(long)bids,(long)asks,lo,hi,ShortRule.from(q).at(stamp));
     }
     static LiveFlow.Price combine(LiveFlow.Price rest,LiveFlow.Price feed,long now){
         if(feed==null||!feed.usable(now)||feed.stamp()<rest.stamp()||
                 feed.bid()<=rest.lower()||feed.ask()>=rest.upper())return rest;
         return new LiveFlow.Price(feed.bid(),feed.ask(),feed.stamp(),feed.bids(),feed.offers(),
-            rest.lower(),rest.upper(),rest.move());
+            rest.lower(),rest.upper(),rest.usable(now)?rest.move().at(rest.stamp()):ShortRule.UNKNOWN);
     }
 }

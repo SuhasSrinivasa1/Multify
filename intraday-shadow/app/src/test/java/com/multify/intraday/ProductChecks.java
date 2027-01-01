@@ -20,6 +20,14 @@ public class ProductChecks {
         boolean dropGtt,partial,lossOnAdd,wrong,awaiting;
         ShortRule change=new ShortRule(.1,false);
         JSONObject gtt;
+        boolean recoverAck;
+        int initialBatch;
+        @Override public JSONObject recoverTrigger(String ref,String symbol,long sent)throws Exception{
+            if(!recoverAck)return null;
+            return GttRecovery.find((path,key)->path==ReadOnly.Route.GTT_HISTORY?
+                new JSONObject().put("orders",new JSONArray().put(new JSONObject().put("smart_order_id","gtt_test"))):
+                gtt,ref,symbol,sent);
+        }
         Map<String,JSONObject> book=new HashMap<>();
         List<String> operations=new ArrayList<>();
         public long now(){return time;}
@@ -69,8 +77,9 @@ public class ProductChecks {
                     assertFalse(cnc);assertEquals(-mis,n);
                     return row.put("order_status","TRIGGER_PENDING").put("filled_quantity",0).put("remaining_quantity",n);
                 }
-                boolean some=partial&&part.equals("A");
-                long filled=some?3:n;
+                boolean early=initialBatch>0&&cnc&&part.equals("E");
+                boolean some=early||partial&&part.equals("A");
+                long filled=early?initialBatch:some?3:n;
                 if(cnc)delivery+=part.equals("E")?filled:-filled;
                 else mis+=part.equals("X")?filled:-filled;
                 row.put("order_status",some?"OPEN":cnc&&awaiting?"DELIVERY_AWAITED":"EXECUTED").put("filled_quantity",filled)
@@ -178,6 +187,83 @@ public class ProductChecks {
         assertFalse(c.real.armed);assertFalse(holding().protectedNow());
         var copy=LiveFlow.recover(x,c.real.ledger,holding().key);
         assertThrows(ReadOnly.Fault.class,()->copy.reconcile(null));assertEquals(1,Collections.frequency(x.operations,"gttCreate"));
+    }
+    private void later(int total)throws Exception{
+        x.initialBatch=40;
+        var p=x.plan("ABC",false,10000,99,101,x.time+6000);
+        var f=LiveFlow.prepare(x,c.real.ledger,p,"late"+total,true);
+        f.enter();assertEquals(40,x.gtt.getInt("quantity"));assertFalse(f.protectedNow());
+        x.delivery=total;
+        x.book.get(f.data.getString("idE")).put("order_status",total==100?"EXECUTED":"CANCELLED")
+            .put("remaining_quantity",0).put("filled_quantity",total).put("average_fill_price",99.95);
+        f=LiveFlow.recover(x,c.real.ledger,f.key);
+        for(int i=0;i<3;i++){x.time+=30;f.reconcile(null);}
+        assertTrue(f.protectedNow());assertEquals(total,x.gtt.getInt("quantity"));
+        assertEquals(total,f.data.getLong("covered"));
+        assertEquals(1,Collections.frequency(x.operations,"gttCreate"));
+        assertEquals(total==40?0:1,Collections.frequency(x.operations,"gttModify"));
+        if(total>40)assertEquals(99.95,f.data.getDouble("average"),.00001);
+    }
+    @Test public void cancelAtFortyKeepsOriginalGtt()throws Exception{later(40);}
+    @Test public void fillToSixtyFiveResizesOneGtt()throws Exception{later(65);}
+    @Test public void fillToHundredResizesOneGtt()throws Exception{later(100);}
+    @Test public void lateFillNeverChangesUnownedTerms()throws Exception{
+        x.initialBatch=40;
+        var f=LiveFlow.prepare(x,c.real.ledger,x.plan("ABC",false,10000,99,101,x.time+3000),"late",true);
+        f.enter();x.gtt.put("quantity",33);
+        x.delivery=100;x.book.get(f.data.getString("idE")).put("filled_quantity",100).put("order_status","EXECUTED");
+        assertThrows(ReadOnly.Fault.class,()->f.reconcile(null));assertFalse(x.operations.contains("gttModify"));
+    }
+    @Test public void lostGttRecoversByExactReferenceOnly()throws Exception{
+        x.dropGtt=true;signal(BULL);x.recoverAck=true;
+        var f=LiveFlow.recover(x,c.real.ledger,holding().key);
+        String ref=x.gtt.getString("reference_id");x.gtt.put("reference_id","someoneElse");
+        assertThrows(ReadOnly.Fault.class,()->f.reconcile(null));assertFalse(f.data.has("gttId"));
+        x.gtt.put("reference_id",ref);f.reconcile(null);assertTrue(f.protectedNow());
+        assertEquals(1,Collections.frequency(x.operations,"gttCreate"));assertEquals(0,x.mis);
+    }
+    JSONObject child(LiveFlow f,int n)throws Exception{
+        x.gtt.put("status","TRIGGERED");x.delivery=200-n;
+        double limit=x.gtt.getJSONObject("order").getDouble("price");
+        var row=new JSONObject().put("groww_order_id","child123").put("order_reference_id",f.ref+"G")
+            .put("product","CNC").put("exchange","NSE").put("trading_symbol","ABC").put("segment","CASH")
+            .put("transaction_type","SELL").put("order_type","LIMIT").put("price",limit)
+            .put("quantity",200).put("filled_quantity",n).put("remaining_quantity",200-n)
+            .put("order_status",n==200?"EXECUTED":"OPEN").put("average_fill_price",98);
+        x.book.put("child123",row);return row;
+    }
+    @Test public void triggeredChildMustFillBeforeFlatEvenAfterRestart()throws Exception{
+        paired();var f=holding();child(f,75);
+        assertThrows(ReadOnly.Fault.class,()->f.reconcile(null));assertEquals(125,f.remaining());
+        assertFalse(f.protectedNow());assertFalse(f.flat());assertTrue(f.data.getBoolean("risk"));
+        var copy=LiveFlow.recover(x,c.real.ledger,f.key);child(copy,200);copy.reconcile(null);
+        assertTrue(copy.flat());assertEquals(200,copy.data.getLong("fillS"));assertEquals(-400,copy.data.getDouble("gross"),0);
+        assertFalse(x.operations.contains("CNCX"));assertFalse(x.operations.contains("gttCancel"));
+    }
+    @Test public void triggeredForeignOrRejectedOrderNeverMarksFlat()throws Exception{
+        paired();var f=holding();child(f,200).put("product","MIS");
+        assertThrows(ReadOnly.Fault.class,()->f.reconcile(null));assertFalse(f.flat());
+        child(f,0).put("order_status","REJECTED").put("remaining_quantity",0);
+        assertThrows(ReadOnly.Fault.class,()->f.reconcile(null));assertFalse(f.flat());
+        assertFalse(x.operations.contains("CNCX"));
+    }
+    @Test public void oneTickTrailOnBothSides()throws Exception{
+        paired();var f=holding();x.price=100.3;f.reconcile(x.quote("ABC"));
+        assertEquals(100.25,x.gtt.getJSONObject("order").getDouble("price"),.00001);
+        x.price=99.70;var s=shortLeg();s.reconcile(x.quote("ABC"));
+        assertEquals(99.70,s.data.getDouble("confirmed"),.0001);
+        assertEquals(99.75,s.data.getDouble("priceS"),.0001);
+    }
+    @Test public void oldDailyChangeDoesNotBorrowDepthTimestamp()throws Exception{
+        var fast=new LiveFlow.Price(103.2,103.25,x.time,1000,1000,0,0);
+        var rest=new LiveFlow.Price(102.90,102.95,x.time-8000,1000,1000,80,120,new ShortRule(2.9,false));
+        var q=DepthBook.combine(rest,fast,x.time);assertTrue(q.usable(x.time));assertFalse(q.move().known());
+        assertThrows(ShortRule.Held.class,()->LiveFlow.plan("ABC",true,20000,103,104,x.time+5000,.05,0,q,50000,50000,
+            (v,n)->v*n,x::now));
+        var recent=new LiveFlow.Price(102.90,102.95,x.time-2950,1000,1000,80,120,new ShortRule(2.9,false));
+        var q2=DepthBook.combine(recent,fast,x.time);
+        assertThrows(ReadOnly.Fault.class,()->LiveFlow.plan("ABC",true,20000,103,104,x.time+5000,.05,0,q2,
+            50000,50000,(v,n)->{x.time+=51;return v*n;},x::now));
     }
     @Test public void extraShortBlockedByDayChange()throws Exception{
         paired();x.change=new ShortRule(3.1,true);signal(SELL);

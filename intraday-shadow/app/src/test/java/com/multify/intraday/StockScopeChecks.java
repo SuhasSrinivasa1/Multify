@@ -141,6 +141,41 @@ public class StockScopeChecks {
         assertThrows(ReadOnly.Fault.class,()->StockScope.orders((r,key)->new JSONObject().put("order_list",first),
             ReadOnly.Route.ORDERS,StockScope.one("ABC")));
     }
+    @Test public void sparseSmartRowResolvesById()throws Exception{
+        var thin=new JSONObject().put("smart_order_id","gtt123").put("status","ACTIVE").put("smart_order_type","GTT");
+        var full=new JSONObject(thin.toString()).put("trading_symbol","CUPID").put("order",new JSONObject());
+        BrokerReads.Reader source=(route,id)->route==ReadOnly.Route.GTT?full:new JSONObject().put("orders",new JSONArray().put(thin));
+        assertEquals(0,StockScope.orders(source,ReadOnly.Route.ACTIVE_GTT,StockScope.one("ABC")).length());
+        assertEquals(1,StockScope.orders(source,ReadOnly.Route.ACTIVE_GTT,StockScope.one("CUPID")).length());
+        full.put("smart_order_id","no");
+        assertThrows(ReadOnly.Fault.class,()->StockScope.orders(source,ReadOnly.Route.ACTIVE_GTT,StockScope.one("ABC")));
+    }
+    @Test public void screenNotificationReconcilesCompactAndExpandedFields(){
+        int pos=BULL.indexOf("\n");String title=BULL.substring(0,pos),body=BULL.substring(pos+1);
+        assertTrue(SignalParser.parse(SignalListener.combine(title,body.substring(0,10)+"…",body)).release());
+        assertFalse(SignalParser.parse(SignalListener.combine(title,"Cancelled",body)).release());
+        assertFalse(SignalParser.parse(SignalListener.combine(title,"Stock Name: XXX",BULL)).release());
+    }
+    @Test public void multipleCopiesCannotAuthorizeRisk(){
+        String now="com.multify.intraday.stable";
+        assertTrue(InstallGuard.clear(now,Set.of(now,"unrelated.app")));
+        assertFalse(InstallGuard.clear(now,Set.of(now,"com.multify.intraday.pair362")));
+        assertTrue(InstallGuard.otherAppOrder("M0123456789abcdefE",s->false));
+        assertFalse(InstallGuard.otherAppOrder("personal",s->false));
+        assertFalse(InstallGuard.otherAppOrder("M0123456789abcdefG",s->true));
+    }
+    @Test public void routineReadsShareOnlyFreshUnchangedGeneration()throws Exception{
+        var view=new GrowwOrders.MonitorRead();long[] now={0};int[] calls={0};
+        Callable<JSONArray> pull=()->{calls[0]++;return new JSONArray();};
+        for(int i=0;i<6;i++)view.read(1,()->now[0],pull);
+        assertEquals(1,calls[0]);view.read(2,()->now[0],pull);assertEquals(2,calls[0]);
+        now[0]+=251;view.read(2,()->now[0],pull);assertEquals(3,calls[0]);
+    }
+    @Test public void standbyOnlyRetriesConnectivityProblems(){
+        assertTrue(Standby.transientFailure(new ReadOnly.Fault("Transport interrupted")));
+        assertFalse(Standby.transientFailure(new ReadOnly.Fault("Account changed")));
+        assertFalse(Standby.transientFailure(new ReadOnly.Fault("Daily limit")));
+    }
     @Test public void cannotTreatUnidentifiedRowsAsPersonal()throws Exception{
         data.orders.put(new JSONObject().put("order_status","OPEN"));
         assertThrows(ReadOnly.Fault.class,()->BrokerReads.products(data,"ABC",when(),1,flat));

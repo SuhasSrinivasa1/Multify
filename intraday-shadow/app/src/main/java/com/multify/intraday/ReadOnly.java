@@ -23,13 +23,18 @@ class ReadOnly {
         DETAIL("order/detail/"), REFERENCE("order/status/reference/"), ORDERS("order/list?segment=CASH&page=0&page_size=100"),
         ACTIVE_OCO("order-advance/list?segment=CASH&smart_order_type=OCO&status=ACTIVE&page=0&page_size=50"),
         HOLDINGS("holdings/user"), ACTIVE_GTT("order-advance/list?segment=CASH&smart_order_type=GTT&status=ACTIVE&page=0&page_size=50"),
+        OCO("order-advance/status/CASH/OCO/internal/"),
+        GTT_HISTORY("order-advance/list?segment=CASH&smart_order_type=GTT&page=0&page_size=50"),
         GTT("order-advance/status/CASH/GTT/internal/"), POSITIONS("positions/user?segment=CASH"), HISTORY("historical/candles?exchange=NSE&segment=CASH&groww_symbol=NSE-");
         final String path;Route(String p){path=p;}
     }
     static class Fault extends Exception {
         final String label;Fault(String text){label=text;}
     }
-    record Instrument(double tick,int lot,boolean intraday,long limit,String exchangeToken){
+    record Instrument(double tick,int lot,boolean intraday,long limit,String exchangeToken,boolean delivery){
+        Instrument(double tick,int lot,boolean intraday,long limit,String exchangeToken){
+            this(tick,lot,intraday,limit,exchangeToken,true);
+        }
         Instrument(double tick,int lot,boolean intraday,long limit){this(tick,lot,intraday,limit,"");}
     }
     volatile MarketLogs logs;
@@ -38,7 +43,7 @@ class ReadOnly {
     static final String ALIAS="multify.shadow.session.v2";
     volatile String profile="Not checked",ip="Not checked",data="Not checked",cost="No margin estimate",last="Offline";
     volatile long until,checked;volatile double funds=Double.NaN;
-    volatile int requests;int streak;long next,lastAuth;
+    volatile int requests;long next,lastAuth;
     volatile String tradingDay="";
     final ConnectivityManager connectivity;
     final SharedPreferences credentials;
@@ -49,12 +54,12 @@ class ReadOnly {
     volatile boolean ddpi;
     volatile double clearCash=Double.NaN;
     volatile String accountKey="";
-    final BrokerWindow quoteStarts=BrokerWindow.prices(),readStarts=BrokerWindow.reads(),writeStarts=BrokerWindow.orders();
+    final BrokerWindow authStarts=new BrokerWindow(4,28,3,26),quoteStarts=BrokerWindow.prices(),readStarts=BrokerWindow.reads(),writeStarts=BrokerWindow.orders();
     boolean renewSoon(){return !currentIp()||android.os.SystemClock.elapsedRealtime()-matchedAt>=45000;}
     void permit(BrokerWindow window,boolean priority)throws Exception{
         long start=android.os.SystemClock.elapsedRealtime();
         while(true){
-            if(System.currentTimeMillis()<until)throw new Fault("Cooling down");
+            if(System.currentTimeMillis()<Math.max(until,window.retryUntil()))throw new Fault("Cooling down");
             long now=android.os.SystemClock.elapsedRealtime(),delay=window.take(now,priority);
             if(delay==0)return;
             if(now-start+delay>(priority?1700:1100))throw new Fault("Broker request budget exhausted · check Groww");
@@ -238,7 +243,9 @@ class ReadOnly {
     }
     private JSONObject request(Route path,String bearer,String symbol,String body,Network pinned,long version,boolean urgent,boolean alternate)throws Exception{
         long now=System.currentTimeMillis();
-        if(now<until)throw new Fault("Cooling down");
+        BrokerWindow window=(path==Route.QUOTE||path==Route.HISTORY)?quoteStarts:
+            path==Route.TOKEN?authStarts:readStarts;
+        if(now<Math.max(until,window.retryUntil()))throw new Fault("Cooling down");
         synchronized(this){
             if(path==Route.TOKEN&&now-lastAuth<30000)throw new Fault("Wait for a new code");
             if(path==Route.TOKEN)lastAuth=now;
@@ -252,7 +259,14 @@ class ReadOnly {
             url=url.replace("&page=0&","&page="+symbol+"&");
         }
         if(path==Route.STREAM&&alternate)url=STREAM_URL.substring(0,STREAM_URL.length()-1);
-        if(path==Route.GTT){
+        if(path==Route.GTT_HISTORY){
+            if(symbol==null||!symbol.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}/[0-9]{1,3}"))throw new Fault("Invalid GTT date");
+            String[] parts=symbol.split("/");
+            java.time.LocalDate day=java.time.LocalDate.parse(parts[0]);
+            if(Integer.parseInt(parts[1])>500)throw new Fault("Invalid GTT page");
+            url=url.replace("&page=0&","&page="+parts[1]+"&")+"&start_date_time="+day+"T00:00:00&end_date_time="+day.plusDays(1)+"T00:00:00";
+        }
+        if(path==Route.GTT||path==Route.OCO){
             if(symbol==null||!symbol.matches("[A-Za-z0-9_-]{1,80}"))throw new Fault("Invalid smart order ID");
             url+=symbol;
         }
@@ -283,8 +297,7 @@ class ReadOnly {
                 c.setRequestProperty("x-request-id",UUID.randomUUID().toString());
                 c.setRequestProperty("x-client-id","growwapi");
             }
-            boolean price=path==Route.QUOTE||path==Route.HISTORY;
-            permit(price?quoteStarts:readStarts,urgent);
+            permit(window,urgent);
             if(pinned!=null&&(epoch!=version||!pinned.equals(network())||!currentIp()))
                 throw new Fault("Network or account changed");
             synchronized(this){requests++;}
@@ -302,7 +315,7 @@ class ReadOnly {
             }
             if(code>=300||code<200){
                 if(code==401&&path!=Route.STREAM)clear();
-                if(code==429)backoff(c.getHeaderField("Retry-After"));
+                if(code==429)backoff(window,c);
                 if(code==403&&path==Route.QUOTE)data="Denied";
                 throw new Fault(status(code));
             }
@@ -311,14 +324,14 @@ class ReadOnly {
             if(path==Route.STREAM&&!"FAILURE".equalsIgnoreCase(r.optString("status")))
                 return r.has("payload")?r.getJSONObject("payload"):r;
             if(!"SUCCESS".equalsIgnoreCase(r.optString("status")))throw new Fault("Broker rejected read");
-            synchronized(this){if(System.currentTimeMillis()>=until)streak=0;}
+            window.success(System.currentTimeMillis());
             JSONObject payload=r.getJSONObject("payload");
             if(path==Route.QUOTE)DepthBook.normalize(payload);
             if(path==Route.QUOTE&&logs!=null)try{logs.quote(symbol,payload,System.currentTimeMillis(),"REST");}
                 catch(RuntimeException ignored){}
             return payload;
         }catch(IOException ex){
-            if(path!=Route.STREAM&&pinned==null)backoff(null);
+            if(path!=Route.STREAM&&pinned==null)window.defer(System.currentTimeMillis(),null);
             throw new Fault("Transport interrupted");
         }
         finally{
@@ -328,8 +341,12 @@ class ReadOnly {
             }catch(RuntimeException ignored){}
         }
     }
-    synchronized void backoff(String after){
-        until=Math.max(until,System.currentTimeMillis()+Rules.retry(after,streak++));
+    synchronized void backoff(BrokerWindow window,HttpsURLConnection connection){
+        long resume=window.defer(System.currentTimeMillis(),connection.getHeaderField("Retry-After"));
+        String scope=connection.getHeaderField("X-RateLimit-Scope");
+        if(scope!=null&&scope.toLowerCase(Locale.ROOT).matches(".*(account|global|user|all).*"))until=Math.max(until,resume);
+        if(logs!=null)logs.status("RATE_LIMIT",(until>=resume?"account":window==quoteStarts?"prices":
+            window==writeStarts?"orders":window==authStarts?"login":"reads")+" · resume ms "+resume);
     }
     void login(String key,String otp)throws Exception{
         long now=System.currentTimeMillis(),expiry=Rules.expiry(now);
@@ -409,7 +426,7 @@ class ReadOnly {
         double tick=Double.parseDouble(x[n-7]);int lot=Integer.parseInt(x[n-8]);
         long freeze=x[n-6].isEmpty()?0:Long.parseLong(x[n-6]);
         if(tick<=0||!Double.isFinite(tick)||lot<=0)return null;
-        return new Instrument(tick,lot,"1".equals(x[n-1])&&"1".equals(x[n-4])&&"1".equals(x[n-3]),freeze,x[1]);
+        return new Instrument(tick,lot,"1".equals(x[n-1])&&"1".equals(x[n-4])&&"1".equals(x[n-3]),freeze,x[1],"1".equals(x[n-4])&&"1".equals(x[n-3]));
     }
     synchronized void master()throws Exception{
         String today=Rules.day(System.currentTimeMillis());if(today.equals(tradingDay))return;

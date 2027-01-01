@@ -1,10 +1,10 @@
-# Multify Intraday 3.6.2
+# Multify Intraday 3.7.0
 
-Multify 3.6.2 supports NSE delivery and intraday orders. Real money and recurring authorization are off on installation. No account credentials or permission to trade transfer between installs.
+Multify 3.7.0 supports NSE delivery and intraday orders. Real money and recurring authorization are off on installation. No account credentials or permission to trade transfer between installs.
 
 ## Set up
 
-1. Install Multify-Intraday-3.6.2.apk. Android treats com.multify.intraday.pair362 as a separate app. The workflow uses a temporary personal signing key for this build. Future builds signed with different keys cannot replace it in place. Preserve any active order supervision before changing installations.
+1. Install the signed Multify-Intraday-3.7.0.apk. The stable Android ID is com.multify.intraday.stable. Versions through 3.6.2 were separately signed. Pause old entries and check for open trades and pending orders in Groww. Keep the original monitor until those trades are settled. Disable its notification access before starting the new one. Use a single phone for this account.
 2. Use Connect Groww on the phone. Enter the TOTP token, Base32 secret and registered fixed IP, or use the daily token option. Saved values are masked. Reconnect on the same network as needed. The IP comparison uses api.ipify.org without sending the Groww login there.
 3. Enable notification access and trade warnings. Set the wallet budget per order. Both short switches default on. Check the maximum combined exposure before enabling orders.
 4. Keep real money off until a broker-approved test validates separate same-symbol CNC and MIS quantities, partial fills, overnight GTT eligibility and expiry, stop resizing, cancellation, recovery and DDPI. The on-device confirmation requires your independent verification. CI uses test brokers.
@@ -50,7 +50,7 @@ The review fetches a public industry list from NSE archives or Nifty Indices sep
 
 ## Daily Logs
 
-Multify 3.6.2 uses a separate installation and storage area. Sign in again and give Multify 3.6.2 notification access. Check open orders in the original app first. Once the original account is flat with no pending orders, keep earlier trading automation off. Never run two order senders together.
+Multify 3.7.0 uses a separate installation and storage area. Sign in again and give Multify 3.7.0 notification access. Check open orders in the original app first. Once the original account is flat with no pending orders, keep earlier trading automation off. Never run two order senders together.
 
 The **Logs** button is beside the budget icon. Alert capture starts when the notification listener is connected. You can log with both trading switches off. No data is shared automatically. Alerts are stored on this phone. To add price history, connect Groww on the verified network. With the app running, a background task tries to fetch completed minute data from 15:32 IST. Android can suspend the process. The next export can retrieve missing history.
 
@@ -74,7 +74,7 @@ After 15:00 IST the session allows only exits. At 15:10 the monitor requests MIS
 
 ## Build and checks
 
-The dedicated GitHub workflow uses Java 17, Gradle 8.9 and Android SDK 35. It runs checks/run.sh, Android JVM tests, a non-debuggable release build, APK signature verification, package checks and SHA-256 verification. Test doubles stay outside the release APK. No account credentials are embedded or supplied to CI.
+The dedicated GitHub workflow uses Java 17, Gradle 8.9 and Android SDK 35. It runs checks/run.sh, Android JVM tests, a non-debuggable release build, alignment checks, package checks and SHA-256 verification. Test doubles stay outside the release APK. No account credentials are embedded or supplied to CI.
 
 ## Personal trades and Multify alerts
 
@@ -84,4 +84,14 @@ Before each entry, the app checks that stock’s orders, active triggers, holdin
 
 With trading off and no positions under management, open Groww → Check broker orders. The read-only check covers today’s recognised Multify equity releases. With no releases, it does not fetch your order book. Personal trades in unrelated stocks are excluded from this report. Each entry uses fresh broker data even if the earlier report was clear. Incomplete account data can still prevent a specific order.
 
-Each version uses separate storage. Confirm older builds have no open app trades before pausing their automation. Enable only one installation. Credentials, trade history and the daily loss counter do not move between installations. Account for earlier losses before using a new installation.
+Versions through 3.6.2 use separate storage. Confirm older builds have no open app trades before pausing their automation. Enable only one installation. Credentials, trade history and the daily loss counter do not move between installations. Account for earlier losses before using a new installation.
+
+## 3.7.0 reliability changes
+
+Use the same signing key for each update. The GitHub build returns an unsigned APK for private signing. Verify the signed result with apksigner and require the release certificate SHA-256 fingerprint 524f9aadb5f82765ab6a5a945b06ab7a9d371e03f19750ef3730a0cd085df692. The private key and password stay outside GitHub. Preserve an encrypted backup with the release owner.
+
+The app checks enabled Multify listeners in this Android profile and checks for unknown Multify order references in today's broker book. This cannot coordinate simultaneous first orders on multiple devices. Use one installation per account. Previous app data is private to each installation. Start the new copy on a fresh trading day if earlier builds traded.
+
+Only a complete Released Equity Intraday Trade with one stock, target, range and stop or an exact matching Book Profit can initiate orders. A short needs a day change whose own timestamp is current, even if streaming depth is newer. The original alert expiry applies to both legs. Verify the ownership of all broker stops and child fills. Ambiguity suspends new entries.
+
+The initial hard stop retains the emergency limit buffer. Once trailing starts, the submitted protective limit is one tick beyond the trigger. This reduces allowed price movement and increases the chance of an unfilled exit. Separately requested exits can use wider limits. Inspect the trigger, limit and actual exit fill in the position view.

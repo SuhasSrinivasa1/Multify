@@ -47,11 +47,11 @@ final class SectorBook {
     }
     void refresh(Collector c,String day){
         long now=c.now();
-        if(!day.equals(Rules.day(now))||now<MarketStudy.stamp(day,377)||c.real.operating()||c.signingOut||
+        if(!day.equals(Rules.day(now))||now<MarketStudy.stamp(day,377)||c.real.priority()||c.signingOut||
             !c.logs.source.ready()||now-store.getLong("tried",0)<3600000||day.equals(store.getString("date","")))return;
         store.edit().putLong("tried",now).apply();
         for(String url:URLS){
-            if(c.real.operating()||c.signingOut)break;
+            if(c.real.priority()||c.signingOut)break;
             HttpsURLConnection conn=null;
             try{
                 conn=(HttpsURLConnection)new URL(url).openConnection();

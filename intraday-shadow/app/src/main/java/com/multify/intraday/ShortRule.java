@@ -6,7 +6,10 @@ import java.math.RoundingMode;
 import java.util.Locale;
 
 /** One hard veto for all new short legs. A position exit never needs a day-change field. */
-record ShortRule(double percent,boolean over) {
+record ShortRule(double percent,boolean over,long observedAt) {
+    ShortRule(double percent,boolean over){this(percent,over,0);}
+    ShortRule at(long stamp){return new ShortRule(percent,over,stamp);}
+    long validUntil(long quoteTime){return (observedAt==0?quoteTime:Math.min(observedAt,quoteTime))+3000;}
     static final String LIMIT="No short · above +3% today";
     static final String MISSING="No short · day change unavailable";
     static final String WAIT="Checking today's change";

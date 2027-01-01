@@ -32,7 +32,7 @@ public final class TradeService extends Service {
         manager.createNotificationChannel(new NotificationChannel(CHANNEL,"Real-money session",NotificationManager.IMPORTANCE_LOW));
         PendingIntent open=PendingIntent.getActivity(this,32,new Intent(this,MainActivity.class),
             PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
-        var note=new Notification.Builder(this,CHANNEL).setContentTitle("Multify 3.6.2 · Groww live monitor")
+        var note=new Notification.Builder(this,CHANNEL).setContentTitle("Multify 3.7.0 · Groww live monitor")
             .setContentText("Open to check orders, pause entries or exit trades").setContentIntent(open)
             .setVisibility(Notification.VISIBILITY_PRIVATE).setSmallIcon(R.drawable.live).setOngoing(true).build();
         startForeground(301,note);active=true;
@@ -53,7 +53,7 @@ public final class TradeService extends Service {
         active=false;timer.removeCallbacksAndMessages(null);if(lock!=null&&lock.isHeld())lock.release();
         var c=Collector.get(this);
         if(c.real.armed||c.real.starting||!c.real.safeToConnect()){
-            c.real.pause("Real trading service stopped");
+            c.real.interruption("Real trading service stopped");
             if(c.real.exposed())c.notice.warn("Monitor stopped · check orders in Groww immediately");
         }
         super.onDestroy();

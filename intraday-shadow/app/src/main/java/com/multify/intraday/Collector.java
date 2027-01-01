@@ -34,7 +34,7 @@ final class Collector {
     private Collector(Context c){
         this(c,new ReadOnly(c));
         api.monitorNetwork(()->{
-            if(real.armed||real.starting||!real.safeToConnect())real.pause("Network changed · check Groww");
+            if(real.armed||real.starting||!real.safeToConnect())real.interruption("Network changed · check Groww");
             desk.cancel("Network changed");notice.warn("Network changed. Reconnect Groww and check open trades.");
             db.prefs.edit().putBoolean("pause",true).apply();db.revision++;
         });
@@ -226,7 +226,7 @@ final class Collector {
     private void reschedule(){
         if(timer!=null)timer.cancel(false);timer=null;
         if(inFlight||!enabled()||queue.size()==0)return;
-        long delay=Math.max(queue.waitMs(SystemClock.elapsedRealtime()),api.until-now());
+        long delay=Math.max(queue.waitMs(SystemClock.elapsedRealtime()),Math.max(api.until,api.quoteStarts.retryUntil())-now());
         timer=lane.schedule(this::sample,Math.min(60000,delay),TimeUnit.MILLISECONDS);
     }
     private void drop(String s){
@@ -265,7 +265,7 @@ final class Collector {
     private void sample(){
         timer=null;if(!enabled()||watch.isEmpty())return;
         long t=now(),sent=SystemClock.elapsedRealtime();
-        if(t<api.until){reschedule();return;}
+        if(t<Math.max(api.until,api.quoteStarts.retryUntil())){reschedule();return;}
         String s=queue.next(sent);if(s==null){reschedule();return;}
         JSONObject e=watch.get(s);
         try{

@@ -16,7 +16,7 @@ final class MarketLogs {
     }
     final Collector c;final LogBook book;
     final ReviewStore store;private final Context app;
-    private String scheduled="";
+    private String scheduled="",catchupDay="";
     StudySource source;
     final AtomicLong dropped=new AtomicLong();
     final AtomicBoolean exporting=new AtomicBoolean();
@@ -138,6 +138,10 @@ final class MarketLogs {
         try{
             if(pulse==null)pulse=io.scheduleWithFixedDelay(this::heartbeat,3,300,TimeUnit.SECONDS);
             long now=c.now();String day=Rules.day(now);
+            if(!LiveFlow.inSession(now)&&!day.equals(catchupDay)){
+                catchupDay=day;
+                io.execute(()->{try{ReviewWorker.catchUp(app,now);}catch(Exception e){status("STUDY","Catch-up pending");}});
+            }
             if(!Rules.start(stamp(day,0)))return;
             if(!day.equals(scheduled)){
                 scheduled=day;
@@ -168,6 +172,11 @@ final class MarketLogs {
                 flush();if(c.real.priority()||exporting.get())return true;
                 var report=new DayReview(this,day,all);
                 report.run(true);
+                if(store.report(day).isEmpty()){
+                    status("STUDY","Pending · no saved review for "+day);
+                    return true;
+                }
+                ReviewWorker.dates(app).edit().remove(day).apply();
                 status("STUDY",report.headline+" · "+day);c.db.revision++;
                 return report.unverified>0||report.missingMinutes>0&&!"CHECKED".equals(status);
             }catch(Exception ex){status("STUDY","Review incomplete · retry in Logs");return true;}
@@ -182,6 +191,7 @@ final class MarketLogs {
                 boolean online=!c.real.priority()&&!LiveFlow.inSession(c.now())&&c.now()>=stamp(day,LENGTH+2);
                 if(online)try{enrich(day,all,true);}catch(Exception ignored){}
                 flush();var report=new DayReview(this,day,all);report.run(online);message=report.report;ok=true;
+                if(!store.report(day).isEmpty())ReviewWorker.dates(app).edit().remove(day).apply();
             }catch(Exception ex){message="Review unavailable. Original trading records remain on the device.";}
             exporting.set(false);progress="";done.finish(ok,message);
         });

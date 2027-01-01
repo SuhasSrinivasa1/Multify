@@ -13,7 +13,8 @@ final class FillReview {
     }
     static JSONObject check(JSONObject leg,String part,Read read)throws Exception{
         String owner=leg.getString("owner"),sym=leg.getString("symbol"),day=leg.getString("day");
-        String ref=leg.getString("ref")+part,id=leg.optString("id"+part);
+        boolean child=part.equals("S")&&leg.optBoolean("childGtt");
+        String ref=leg.getString("ref")+(child?"G":part),id=leg.optString("id"+part);
         String side=leg.optBoolean("short")== (part.equals("E")||part.equals("A"))?"SELL":"BUY";
         if(id.isEmpty()){
             var status=read.fetch(owner,"status",ref,0);
@@ -25,7 +26,7 @@ final class FillReview {
             sym.equals(detail.getString("trading_symbol"))&&"NSE".equals(detail.getString("exchange"))&&
             "CASH".equals(detail.getString("segment"))&&leg.optString("product","MIS").equals(detail.getString("product"))&&
             side.equals(detail.getString("transaction_type"))&&
-            (part.equals("S")?"SL":"LIMIT").equals(detail.getString("order_type")));
+            (part.equals("S")&&!child?"SL":"LIMIT").equals(detail.getString("order_type")));
         long expected=BrokerBook.integer(detail,"filled_quantity"),ordered=BrokerBook.integer(detail,"quantity");
         String state=detail.getString("order_status");
         match(ordered>0&&expected>=0&&expected<=ordered&&ordered<=Integer.MAX_VALUE&&state.matches("[A-Z_]{1,35}"));

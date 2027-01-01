@@ -71,7 +71,7 @@ public final class MainActivity extends AppCompatActivity {
         if(Build.VERSION.SDK_INT>=35)root.setOnApplyWindowInsetsListener((v,i)->{
             var b=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(b.left,b.top,b.right,b.bottom);return i;});
         LinearLayout top=layout(true),title=layout(false);top.setPadding(dp(18),dp(7),dp(9),dp(7));
-        add(title,text("Multify 3.6.2",23,fg,true));modeLine=text("REAL MONEY OFF",11,warn,true);add(title,modeLine);weight(top,title,1);
+        add(title,text("Multify 3.7.0",23,fg,true));modeLine=text("REAL MONEY OFF",11,warn,true);add(title,modeLine);weight(top,title,1);
         var logs=new MaterialButton(this,null,com.google.android.material.R.attr.materialButtonOutlinedStyle);
         logs.setText("Logs");logs.setTextColor(ink);logs.setTextSize(14);logs.setAllCaps(false);logs.setMinWidth(0);
         logs.setPadding(dp(8),0,dp(8),0);logs.setOnClickListener(v->logs());
@@ -223,7 +223,7 @@ public final class MainActivity extends AppCompatActivity {
         note(box,"Up to "+count+" orders per stock · "+money(j.budget()*count)+" at this budget. Each stock override applies per order.");
         note(box,j.actions().both()?"BUY requests a CNC long, then an MIS short after verified GTT protection. A short can fail independently.":"BUY requests a CNC long with an overnight GTT.");
         note(box,flip?"Book Profit keeps the delivery holding and adds one MIS short or reopens it after an exit.":"Book Profit keeps the delivery holding. No extra short.");
-        note(box,"A sell GTT can trigger without filling. Verify DDPI, GTT status and holdings in Groww each day. MIS exits start at 15:10 IST.");
+        note(box,"Trailing limits allow one tick beyond the trigger. A triggered order can remain unfilled. Verify DDPI, GTT status and holdings in Groww each day. MIS exits start at 15:10 IST.");
         var continuous=toggle(box,"Keep enabled 24/7",!Rules.start(collector.now()));
         note(box,"Standby remembers this account and budget across days. New orders require a verified session and fresh alerts from 09:15 to 15:00 IST. Groww may require daily approval.");
         note(box,"Across app trades, skip orders that exceed the ₹2,000 daily allowance. At an estimated ₹2,000 net loss, request exits and lock new entries for the day. Fills and final losses can be worse.");
@@ -257,9 +257,12 @@ public final class MainActivity extends AppCompatActivity {
             headline(cell,x.optString("symbol"),x.optBoolean("short")?"MIS SHORT":"CNC DELIVERY",warn);
             note(cell,x.optString("phase")+" · "+when(x.optLong("updated")));
             note(cell,fmt("%d filled · %d open · Avg %s",x.optLong("filled"),qty,money(x.optDouble("average"))));
+            long sold=x.optLong("fillS")+x.optLong("fillX");
+            if(sold>0)note(cell,"Exit fill · "+sold+" at "+money((x.optLong("fillS")*x.optDouble("avgS",0)+x.optLong("fillX")*x.optDouble("avgX",0))/sold));
             if(!history){
                 boolean checked=x.optLong("covered")==qty&&qty>0&&!x.has("cancelS")&&!x.has("amend")&&!x.optBoolean("risk");
-                note(cell,checked?"Last confirmed broker stop "+money(x.optDouble("confirmed")):"Broker stop · verify in Groww");
+                note(cell,checked?"Broker trigger "+money(x.optDouble("confirmed"))+" · Limit "+money(x.optDouble("priceS")):"Broker stop · verify in Groww");
+                if(!checked&&qty>0)note(cell,"Last verified coverage "+x.optLong("covered")+" of "+qty);
                 if(x.has("desired"))note(cell,"Desired stop "+money(x.optDouble("desired"))+" · "+x.optInt("locked")/100.0+"% step");
                 if("CNC".equals(x.optString("product")))note(cell,"GTT · "+x.optString("gttState","Awaiting verification")+
                     (x.optLong("gttExpiry")>0?" · expires "+Rules.day(x.optLong("gttExpiry")):""));
@@ -281,6 +284,7 @@ public final class MainActivity extends AppCompatActivity {
         note(c,"Daily loss limit  ₹2,000"+(risk==null?"":risk.incomplete?"   ·   Check fills":
             "   ·   "+(active?"Sim":"Live")+" est. net  "+money(risk.net())+(risk.stale?"  (stale)":"")));
         if(real.locked())add(c,text("Real entries locked today · check exits in Groww",14,warn,true));
+        if(!InstallGuard.single(this))add(c,text(InstallGuard.MESSAGE,14,warn,true));
         MaterialSwitch money=toggle(c,"Real money",real.armed||real.starting||real.standby.enabled());money.setTextSize(18);
         money.setEnabled(!real.locked()||real.armed||real.starting||real.standby.enabled());
         if(real.standby.enabled())note(c,"24/7 enabled · verified market sessions only");

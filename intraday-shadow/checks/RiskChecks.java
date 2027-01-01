@@ -12,6 +12,13 @@ public class RiskChecks {
         check(evt.type()==RELEASE&&evt.low()==1296.2&&evt.high()==1298.2,"paid fixture");
         check(SignalParser.parse(fixture("ABC").replace("1,355","1,240").replace("1,280","1,310")).type()==SHORT_OBSERVATION,"bearish");
         check(SignalParser.parse("✅ Book Profit : PGIL\nExit Price: 1,321\nReturns 🚀 : 1.83% on capital").exit()==1321,"book");
+        for(String header:new String[]{"Cancelled:","Update:","Do not buy","Corrected:","","Revised:"})
+            check(SignalParser.parse(fixture("PGIL").replace("Released:",header)).type()==UNKNOWN,"blocked "+header);
+        for(String bad:new String[]{"Do not Book Profit: PGIL","Book Profit: PGIL - cancelled", "Book Profit: PGIL\nBook Profit: ABC",
+            fixture("PGIL")+"\nTarget: 12",fixture("PGIL")+"\nStop Loss: 99",fixture("PGIL")+"\nEntry Range: 9-10",
+            fixture("PGIL").replace("1,355","1,,355"),fixture("PGIL")+"\nCancelled"})
+            check(SignalParser.parse(bad).type()==UNKNOWN,bad);
+        check(SignalParser.parse("✅ Book Profit : GALAPREC\nExit Price: 1504\nReturns 🚀 : 1.14% on capital\nDuration ⏳: Intraday").type()==BOOK_PROFIT,"screenshot profit");
         check(SignalParser.parse("BUY SUBMITTED • INTRADAY • TARSONS • qty 292").type()==BUY_SUBMITTED,"ack");
         check(SignalParser.parse("Unprotected Filled Quantity").type()==SAFETY_PAUSE,"safety");
         for(String bad:new String[]{"FREE","Re-entry","MCX","F&O","Option","SELL","Pre Free","Stock Name: XYZ"})check(SignalParser.parse(bad+"\n"+fixture("ABC")).type()==UNKNOWN,bad);

@@ -17,6 +17,7 @@ final class LiveFlow {
     interface Port {
         String owner();long now();
         default long deliveryNet(String sym,boolean carried)throws Exception{throw new IOException();}
+        default JSONObject recoverTrigger(String ref,String symbol,long sent)throws Exception{return null;}
         default JSONObject trigger(String id)throws Exception{throw new IOException();}
         default void checkpoint(String data){}
         default void verified(Timing timing){}
@@ -40,6 +41,9 @@ final class LiveFlow {
         default boolean concurrent(){return false;}
         default void warm(){}
         default Price poll(String symbol)throws Exception{return quote(symbol);}
+        default long reviewNet(String symbol,boolean delivery,boolean carry)throws Exception{
+            return delivery?deliveryNet(symbol,carry):net(symbol);
+        }
         default Inspection review(String ref,String id,String symbol)throws Exception{return inspect(ref,id,symbol);}
         default long version(){return 0;}
         default void invalidate(){}
@@ -83,7 +87,11 @@ final class LiveFlow {
         need(SignalParser.valid(symbol)&&Rules.start(t)&&t<=deadline&&q.usable(t),"No fresh executable quote");
         need(Double.isFinite(cap+tick+q.lower+q.upper+cash+available+low+high)&&tick>0&&cap>0&&cap<=1e12&&
             available>0&&cash>0&&q.lower>0&&q.upper>q.lower&&q.bid>q.lower&&q.ask<q.upper&&freeze>=0,"Check cash, tick or price band");
-        if(sell)q.move.require();
+        if(sell){
+            q.move.require();
+            deadline=Math.min(deadline,q.move.validUntil(q.stamp));
+            need(t<=deadline,"Stale daily move · short skipped");
+        }
         double price=sell?q.bid:q.ask;
         need((q.ask-q.bid)/q.bid<=.003&&price>=low*.995&&price<=high*1.005&&low>0&&high>=low,"Price moved outside the alert range");
         need(Math.abs(price/tick-Math.rint(price/tick))<.00001,"Unexpected price increment");
@@ -314,7 +322,10 @@ final class LiveFlow {
             StepStop first=new StepStop(e.average,sign>0,tick,.02);
             double prev=data.optDouble("desired",first.stop());
             data.put("desired",sign>0?Math.max(first.stop(),prev):Math.min(first.stop(),prev));
-            data.put("covered",0);phase("Protecting confirmed fill");
+            // The stored quantity describes the last verified broker terms. A later fill
+            // changes the desired size, not those terms. protectedNow checks equality.
+            if(!data.has("covered"))data.put("covered",0);
+            phase("Protecting confirmed fill");
             confirmed(timing(sign>0?"BUY":"SHORT"));
         }
         if(e.terminal()){
@@ -332,7 +343,10 @@ final class LiveFlow {
         return Math.max(tickPrice(data.getDouble("lower"),true),Math.min(tickPrice(data.getDouble("upper"),false),tickPrice(price,up)));
     }
     double protectiveLimit(double trigger)throws Exception{
-        return bounded(trigger-sign*Math.max(tick,trigger*.003),sign<0);
+        // A profit step uses the nearest distinct executable tick. Keep the initial
+        // emergency buffer for the hard stop. The trigger never guarantees a fill.
+        double pad=data.optInt("locked")>=StepStop.ARM?tick:Math.max(tick,trigger*.003);
+        return bounded(trigger-sign*pad,sign<0);
     }
     void checkNet(long units)throws Exception{
         need(units>=0&&net()==sign*units,"Position differs from recorded fills. Review Groww.");

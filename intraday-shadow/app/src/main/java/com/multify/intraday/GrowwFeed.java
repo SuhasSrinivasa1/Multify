@@ -15,6 +15,7 @@ final class GrowwFeed {
     private OkHttpClient client;
     private Map<String,String> wanted=Collections.emptyMap();
     private volatile Session live;
+    private String stage="START";
     private long retryAt;private int failures;
     private boolean wantedSession,running;
     volatile String state="Quotes ready";
@@ -40,6 +41,7 @@ final class GrowwFeed {
     }
     private void failed(Session s){
         if(s!=null&&s!=live)return;
+        owner.logs.status("STREAM_STAGE",stage+" · fallback");
         close();state="Stream offline · polling prices";owner.logs.status("FEED","POLLING");
         retryAt=SystemClock.elapsedRealtime()+Math.min(60000,2000L<<Math.min(5,failures++));
     }
@@ -57,20 +59,22 @@ final class GrowwFeed {
             }catch(Exception e){failed(live);}
             return;
         }
-        if(now<retryAt||System.currentTimeMillis()<api.until)return;
+        if(now<retryAt||System.currentTimeMillis()<Math.max(api.until,api.readStarts.retryUntil()))return;
         try{
             long epoch=api.epoch;
             state="Connecting stream · polling prices";
-            var key=new FeedWire();
+            stage="TOKEN";var key=new FeedWire();
             JSONObject auth=api.request(ReadOnly.Route.STREAM,api.token(),null,
                 new JSONObject().put("socketKey",key.publicKey()).toString());
             if(epoch!=api.epoch||!eligible())return;
+            stage="TOKEN_RESPONSE";
             String sub=auth.getString("subscriptionId");
             if(!sub.matches("[a-zA-Z0-9_-]{1,128}")||sub.equals("null"))throw new IOException();
             if(client==null)client=new OkHttpClient.Builder().connectTimeout(6,TimeUnit.SECONDS)
                 .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
                 .pingInterval(20,TimeUnit.SECONDS).build();
             Session s=new Session(epoch,key,auth.getString("token"),sub);live=s;
+            stage="SOCKET";owner.logs.status("STREAM_STAGE","Token accepted");
             s.ws=client.newWebSocket(new Request.Builder().url("wss://socket-api.groww.in/").build(),s);
         }catch(Exception e){failed(live);}
     }
@@ -107,13 +111,13 @@ final class GrowwFeed {
             if(line.startsWith("INFO ")){
                 if(key==null)return;
                 String nonce=new JSONObject(line.substring(5)).getString("nonce");
-                send(key.connect(jwt,nonce)+"PING\r\n");key=null;jwt=null;
+                stage="HANDSHAKE";send(key.connect(jwt,nonce)+"PING\r\n");key=null;jwt=null;
             }else if(line.equals("PING"))send("PONG\r\n");
             else if(line.equals("PONG")){
                 if(key!=null)throw new IOException();
                 lastPong=SystemClock.elapsedRealtime();
                 if(!ready){
-                    ready=true;failures=0;state="Stream connected";retryAt=0;owner.logs.status("FEED","CONNECTED");
+                    stage="SUBSCRIBE";ready=true;failures=0;state="Stream connected";retryAt=0;owner.logs.status("FEED","CONNECTED");
                     send("SUB "+orders+" 1\r\n");
                     subscribe();if(owner.real.operating())owner.real.orderUpdate();
                 }
@@ -131,6 +135,7 @@ final class GrowwFeed {
             Topic subscription=topics.get(sid);
             if(subscription==null||!subscription.address.equals(topic))return;
             FeedWire.Depth d=FeedWire.depth(body);if(d==null)return;
+            if(!"TICK".equals(stage)){stage="TICK";owner.logs.status("STREAM_STAGE","First market depth");}
             long received=arrived;String symbol=subscription.symbol;
             var quote=d.quote();
             if(owner.real.operating()){
@@ -157,7 +162,10 @@ final class GrowwFeed {
             });
         }
         @Override public void onMessage(WebSocket web,String text){io.execute(()->failed(this));}
-        @Override public void onFailure(WebSocket web,Throwable t,Response response){io.execute(()->failed(this));}
+        @Override public void onFailure(WebSocket web,Throwable t,Response response){
+            int code=response==null?0:response.code();
+            io.execute(()->{if(live==this){owner.logs.status("STREAM_HTTP","Socket status "+code);failed(this);}});
+        }
         @Override public void onClosed(WebSocket web,int code,String reason){io.execute(()->failed(this));}
         @Override public void onClosing(WebSocket web,int code,String reason){io.execute(()->failed(this));}
     }
