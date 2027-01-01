@@ -235,11 +235,19 @@ class ReadOnly {
         return request(path,bearer,symbol,body,pinned,version,urgent,false);
     }
     static final String STREAM_URL="https://api.groww.in/v1/"+Route.STREAM.path;
-    static boolean socketAlias(String location){
-        // Only the SDK endpoint with the final slash removed. Never follow a server-supplied URL.
-        if(location==null)return false;
-        String canonical=STREAM_URL.substring(0,STREAM_URL.length()-1);
-        return canonical.equals(location)||canonical.substring("https://api.groww.in".length()).equals(location);
+    static String socketPath(boolean alternate){
+        return alternate?STREAM_URL:STREAM_URL.substring(0,STREAM_URL.length()-1);
+    }
+    static boolean socketAlias(String location){return socketAlias(location,false);}
+    static boolean socketAlias(String location,boolean alternate){
+        String exact=socketPath(alternate);
+        return exact.equals(location)||exact.substring("https://api.groww.in".length()).equals(location);
+    }
+    JSONObject socketTicket(String publicKey,Network pin,long version)throws Exception{
+        if(pin==null||!sameNetwork()||epoch!=version)throw new Fault("Check Groww connection");
+        if(!currentIp())recheckAddress();
+        String body=new JSONObject().put("socketKey",publicKey).toString();
+        return request(Route.STREAM,token(),null,body,pin,version,false);
     }
     private JSONObject request(Route path,String bearer,String symbol,String body,Network pinned,long version,boolean urgent,boolean alternate)throws Exception{
         long now=System.currentTimeMillis();
@@ -258,7 +266,7 @@ class ReadOnly {
             if(!symbol.matches("[1-9][0-9]{0,2}")||Integer.parseInt(symbol)>500)throw new Fault("Invalid order page");
             url=url.replace("&page=0&","&page="+symbol+"&");
         }
-        if(path==Route.STREAM&&alternate)url=STREAM_URL.substring(0,STREAM_URL.length()-1);
+        if(path==Route.STREAM)url=socketPath(alternate);
         if(path==Route.GTT_HISTORY){
             if(symbol==null||!symbol.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}/[0-9]{1,3}"))throw new Fault("Invalid GTT date");
             String[] parts=symbol.split("/");
@@ -309,8 +317,8 @@ class ReadOnly {
             int code=c.getResponseCode();httpStatus=code;
             if(pinned!=null&&epoch!=version)throw new Fault("Session changed");
             if(path==Route.STREAM&&!alternate&&(code==307||code==308)&&epoch==version){
-                boolean allowed=socketAlias(c.getHeaderField("Location"));
-                if(logs!=null)logs.status("STREAM",allowed?"Canonical socket path":"Unrecognized redirect · polling only");
+                boolean allowed=socketAlias(c.getHeaderField("Location"),true);
+                if(logs!=null)logs.status("STREAM",allowed?"Alternate socket path":"Unrecognized redirect · polling only");
                 if(allowed){c.disconnect();return request(path,bearer,symbol,body,pinned,version,urgent,true);}
             }
             if(code>=300||code<200){
@@ -321,8 +329,7 @@ class ReadOnly {
             }
             JSONObject r=new JSONObject(read(c.getInputStream(),2048000));
             if(path==Route.TOKEN)return r;
-            if(path==Route.STREAM&&!"FAILURE".equalsIgnoreCase(r.optString("status")))
-                return r.has("payload")?r.getJSONObject("payload"):r;
+            if(path==Route.STREAM)return r; // FeedAuth checks the envelope, including explicit failures.
             if(!"SUCCESS".equalsIgnoreCase(r.optString("status")))throw new Fault("Broker rejected read");
             window.success(System.currentTimeMillis());
             JSONObject payload=r.getJSONObject("payload");

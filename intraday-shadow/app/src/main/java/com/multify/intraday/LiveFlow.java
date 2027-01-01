@@ -102,7 +102,8 @@ final class LiveFlow {
         need(qty>0&&qty<=Integer.MAX_VALUE,"No affordable shares");
         double required=margin.required(price,qty);
         need(Double.isFinite(required)&&required>0&&required<=Math.min(cap,Math.min(cash,available)),"Insufficient broker margin");
-        t=clock.getAsLong();need(q.usable(t)&&t<=deadline&&Rules.start(t),"Quote or alert expired during margin check");
+        t=clock.getAsLong();
+        if(!q.usable(t)||t>deadline||!Rules.start(t))throw new EntryPrices.Refresh("Price or account expired during margin check");
         return new Plan(symbol,sell,qty,price,tick,q.lower,q.upper,cap,required,Math.min(deadline,q.stamp+3000),q.move);
     }
     final Port port;

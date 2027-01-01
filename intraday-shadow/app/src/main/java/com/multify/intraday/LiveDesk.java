@@ -323,9 +323,12 @@ final class LiveDesk {
         var b=broker;if(b!=null)b.invalidate();
         if(exposed()){hot.set(orderId);dirty.set(true);wakeSoon();}
     }
+    void resetStream(){
+        if(broker instanceof GrowwOrders b)b.stream.clear();
+    }
     void price(String symbol,JSONObject q,long received){
         if(!symbols.contains(symbol)&&!preflight.contains(symbol))return;
-        var p=new LiveFlow.Price(q.optDouble("bid_price"),q.optDouble("offer_price"),q.optLong("last_trade_time"),
+        var p=new LiveFlow.Price(q.optDouble("bid_price"),q.optDouble("offer_price"),FeedWire.priceStamp(q),
             q.optLong("bid_quantity"),q.optLong("offer_quantity"),0,0);
         if(!p.usable(c.now())||c.now()-received>1000||received>c.now())return;
         if(broker instanceof GrowwOrders b)b.stream.compute(symbol,(k,prev)->prev==null||p.stamp()>=prev.stamp()?p:prev);
@@ -541,9 +544,9 @@ final class LiveDesk {
         return true;
     }
     // A previous order can still be settling. Defer only reads, always within the original alert window.
-    private void defer(Entry e,int attempt){
+    private void defer(Entry e,int refreshes){
         lane.schedule(()->{
-            try{drainExits();start(e,attempt+1);}
+            try{drainExits();start(e,refreshes);}
             catch(Exception ex){
                 if(ex instanceof ShortRule.Held hold)blocked(e.event,e.sym,hold);
                 else result(e.event,e.sym,display(ex));
@@ -570,6 +573,11 @@ final class LiveDesk {
                 need(broker==b&&b.same(),"Login changed before dispatch");
                 current(e);
                 if(error instanceof ShortRule.Held held)throw held;
+                if(error instanceof EntryPrices.Refresh stale){
+                    if(!EntryPrices.mayRestart(attempt,c.now(),e.deadline))throw stale;
+                    c.logs.status("PREFLIGHT_REFRESH",e.sym+" · pass "+(attempt+2)+" · remaining ms "+(e.deadline-c.now())+" · "+stale.label);
+                    defer(e,attempt+1);return;
+                }
                 if((version!=b.version()||!readyForRisk()||error instanceof RejectedExecutionException)
                         &&c.now()+100<e.deadline){defer(e,attempt);return;}
                 if(error instanceof JSONException)throw new ReadOnly.Fault("Broker preflight fields missing · no order submitted");
@@ -668,7 +676,7 @@ final class LiveDesk {
         String s=f.symbol;
         if(reading.putIfAbsent(s,f)!=null)return;
         long sent=c.now();
-        BrokerReads.submit(BrokerReads.MONITOR,()->b.poll(s)).whenComplete((q,error)->{
+        BrokerReads.submit(BrokerReads.PRICES,()->b.poll(s)).whenComplete((q,error)->{
             long received=c.now();
             lane.execute(()->{
                 reading.remove(s,f);

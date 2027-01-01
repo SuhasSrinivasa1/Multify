@@ -15,7 +15,7 @@ final class BrokerReads {
         e.allowCoreThreadTimeOut(true);return e;
     }
     static final ExecutorService ACCOUNT=pool("account",7,26),RISK=pool("protection",4,24),
-        REVIEW=pool("review",4,24),MONITOR=pool("monitor",3,16),PLAN=pool("preflight",2,12),DRAFT=pool("draft",1,5);
+        PRICES=pool("stop-prices",2,12),REVIEW=pool("review",4,24),MONITOR=pool("monitor",3,16),PLAN=pool("preflight",2,12),DRAFT=pool("draft",1,5);
     static <T> CompletableFuture<T> submit(ExecutorService e,Callable<T> read){
         CompletableFuture<T> f=new CompletableFuture<>();
         try{e.execute(()->{

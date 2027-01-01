@@ -40,7 +40,7 @@ final class FeedWire {
         try{
             byte[] sig=new Ed25519Sign(secret).sign(nonce.getBytes(UTF_8));
             var data=new JSONObject().put("verbose",false).put("pedantic",false).put("tls_required",true)
-                .put("lang","java").put("version","3.7.0").put("protocol",1).put("echo",false)
+                .put("lang","java").put("version","3.8.0").put("protocol",1).put("echo",false)
                 .put("jwt",jwt).put("sig",Base64.getUrlEncoder().withoutPadding().encodeToString(sig));
             return "CONNECT "+data+"\r\n";
         }finally{Arrays.fill(secret,(byte)0);}
@@ -80,10 +80,13 @@ final class FeedWire {
         JSONObject quote()throws Exception{
             return new JSONObject().put("bid_price",bid.price).put("offer_price",ask.price)
                 .put("bid_quantity",bid.qty).put("offer_quantity",ask.qty)
-                .put("last_trade_time",stamp).put("stream",true);
+                .put("book_time",stamp).put("stream",true);
         }
     }
     static long millis(long t){return t>=1000000000L&&t<10000000000L?t*1000:t;}
+    static long priceStamp(JSONObject q){
+        return millis(q.optLong("book_time",q.optLong("last_trade_time")));
+    }
     private static byte[] field(byte[] bytes,int number)throws IOException{
         var src=CodedInputStream.newInstance(bytes);
         for(int t;(t=src.readTag())!=0;){
@@ -107,7 +110,7 @@ final class FeedWire {
         var src=CodedInputStream.newInstance(raw);long stamp=0;
         Level bid=null,ask=null;
         for(int t;(t=src.readTag())!=0;){
-            if(t==9)stamp=millis((long)src.readDouble());
+            if(t==9){double rawTime=src.readDouble();if(Double.isFinite(rawTime))stamp=millis((long)rawTime);}
             else if(t==18||t==26){
                 Level l=level(src.readByteArray());if(l==null)continue;
                 if(t==18&&(bid==null||l.price>bid.price))bid=l;

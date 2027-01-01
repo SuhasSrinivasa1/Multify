@@ -71,7 +71,7 @@ public final class MainActivity extends AppCompatActivity {
         if(Build.VERSION.SDK_INT>=35)root.setOnApplyWindowInsetsListener((v,i)->{
             var b=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(b.left,b.top,b.right,b.bottom);return i;});
         LinearLayout top=layout(true),title=layout(false);top.setPadding(dp(18),dp(7),dp(9),dp(7));
-        add(title,text("Multify 3.7.0",23,fg,true));modeLine=text("REAL MONEY OFF",11,warn,true);add(title,modeLine);weight(top,title,1);
+        add(title,text("Multify 3.8.0",23,fg,true));modeLine=text("REAL MONEY OFF",11,warn,true);add(title,modeLine);weight(top,title,1);
         var logs=new MaterialButton(this,null,com.google.android.material.R.attr.materialButtonOutlinedStyle);
         logs.setText("Logs");logs.setTextColor(ink);logs.setTextSize(14);logs.setAllCaps(false);logs.setMinWidth(0);
         logs.setPadding(dp(8),0,dp(8),0);logs.setOnClickListener(v->logs());
@@ -327,6 +327,7 @@ public final class MainActivity extends AppCompatActivity {
             add(body,text(api.last,14,warn,true));
         if(ready&&!api.ddpi)note(c,"DDPI not active · required for automated overnight delivery sales");
         if(active||collector.watching>0||real.priority())note(c,collector.feed.state);
+        else if(ready&&!collector.feed.checkResult.isEmpty())note(c,collector.feed.checkResult);
         if(collector.logs.exporting.get())note(c,collector.logs.progress);
         if(!collector.notice.message.isEmpty()&&!collector.notice.message.equals(real.banner))
             add(body,text("Last warning · "+collector.notice.message,14,warn,true));
@@ -528,6 +529,8 @@ public final class MainActivity extends AppCompatActivity {
             note(c,api.ipStatus());
             if(!feedback.isEmpty())note(c,feedback);
             final AlertDialog[] panel={null};
+            if(connected()&&!collector.real.operating()&&!collector.following()&&collector.watching==0)
+                button(c,"Check price stream",()->{panel[0].dismiss();collector.feed.checkConnection();draw();});
             if(connected()&&!collector.real.operating())button(c,"Check broker orders",()->{panel[0].dismiss();orderCheck();});
             if(api.valid())primary(c,"Check connection",()->{panel[0].dismiss();connect("","","",Mode.RECHECK);});
             else if(saved)primary(c,"Connect with saved login",()->{panel[0].dismiss();connect("","","",Mode.SAVED);});

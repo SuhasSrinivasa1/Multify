@@ -36,7 +36,8 @@ final class MarketLogs {
                 boolean connected=SignalListener.connected,login=c.api.sameNetwork();
                 String mode=c.real.armed?"LIVE":c.real.priority()?"SUPERVISION":c.following()?"SIMULATION":"OFF";
                 submit(()->book.insert(now,"HEALTH",new JSONObject().put("listener_connected",connected)
-                    .put("groww_session_on_network",login).put("mode",mode).put("diagnostic_drops",dropped.get())));
+                    .put("groww_session_on_network",login).put("mode",mode)
+                    .put("feed_state",c.feed.state).put("feed_retries",c.feed.reconnects).put("diagnostic_drops",dropped.get())));
             }
             resume();
         }catch(Exception ignored){dropped.incrementAndGet();}

@@ -64,7 +64,7 @@ final class DailyZip {
                 if(type.equals("CONTEXT"))modes.put(data.optString("event"),data.optString("mode"));
                 if(type.equals("BROKER")){changes++;data=LogBook.trade(data.has("pending_change")?data.put("amend",data.opt("pending_change")):data);}
                 else if(type.equals("HEALTH")){
-                    data=LogBook.select(data,"listener_connected groww_session_on_network mode diagnostic_drops");
+                    data=LogBook.select(data,"listener_connected groww_session_on_network mode diagnostic_drops feed_state feed_retries");
                     health++;if(data.optBoolean("listener_connected"))connected++;
                 }
                 else if(type.equals("SYSTEM"))data=LogBook.select(data,"category message");
@@ -97,7 +97,8 @@ final class DailyZip {
                     " ohlc_open ohlc_high ohlc_low ohlc_close mid spread_bps microprice l1_imbalance book_imbalance buy_levels sell_levels buy_top5 sell_top5 depth_imbalance"+
                     " vs_average_price_pct vs_week_52_high_pct vs_week_52_low_pct vs_upper_circuit_limit_pct vs_lower_circuit_limit_pct");
                 long at=cursor.getLong(1);clean.put("at",at);
-                if(clean.optLong("last_trade_time")>0)clean.put("quote_age_ms",at-clean.optLong("last_trade_time"));
+                long stamp=FeedWire.priceStamp(clean);
+                if(stamp>0)clean.put("quote_age_ms",at-stamp);
                 line(clean);
             }
         }
@@ -238,7 +239,7 @@ final class DailyZip {
             if(review!=null)review.write(this);
             else{start("daily_review.txt");line("Study incomplete. Retry after close. Original logs included.");end();}
             start("manifest.json");
-            line(new JSONObject().put("format","multify-log-3.7.0").put("date_ist",day).put("timezone","Asia/Kolkata")
+            line(new JSONObject().put("format","multify-log-3.8.0").put("date_ist",day).put("timezone","Asia/Kolkata")
                 .put("review_status",reviewStatus).put("export_started",ist(asof)).put("history_check",status).put("alert_count",alerts.size())
                 .put("studied_alerts",count).put("alerts_with_prior_close",usable).put("alerts_with_full_session",complete)
                 .put("sample_rows",points.size()).put("features",new JSONArray(Arrays.asList(NAMES)))
@@ -257,7 +258,7 @@ final class DailyZip {
         }
     }
     static final String GUIDE="""
-        Multify 3.7.0 daily research log
+        Multify 3.8.0 daily research log
         Times are IST or Unix milliseconds. Use date_ist and sample_key to join and deduplicate repeated exports.
         These files contain prices, quantities and trade results. Share only where appropriate.
 

@@ -17,7 +17,7 @@ public class LiveFlowChecks {
     static final class Fake implements LiveFlow.Market {
         volatile long time=AndroidChecks.when(),net;
         volatile long generation;
-        volatile int checks,drafts;
+        volatile int checks,drafts,stalePasses;
         volatile boolean parallel;
         CountDownLatch began,release,inspecting,continueInspection;
         public boolean concurrent(){return parallel;}
@@ -50,6 +50,7 @@ public class LiveFlowChecks {
         public LiveFlow.Price quote(String sym){return new LiveFlow.Price(value,value,time,500,500,80,120,move);}
         public LiveFlow.Plan plan(String sym,boolean sell,double cap,double l,double h,long deadline)throws Exception{
             checks++;
+            if(checks<=stalePasses){time+=2250;throw new EntryPrices.Refresh("Stale fixture");}
             if(began!=null){
                 began.countDown();
                 if(!release.await(5,TimeUnit.SECONDS))throw new IOException("blocked test");
@@ -327,6 +328,18 @@ public class LiveFlowChecks {
         g.fill(g.s,4,99.25);
         blocked(()->f.reconcile(null));
         assertEquals(6,g.net);assertEquals(0,g.cancels);assertEquals(0,g.closes);
+    }
+    @Test public void stalePreflightRefreshCommitsOnlyOnce()throws Exception{
+        startDesk();g.parallel=true;g.stalePasses=1;
+        notifyTrade(AndroidChecks.BULL);ready(1);
+        assertEquals(2,g.checks);assertEquals(1,g.entries);assertEquals(1,g.stops);
+    }
+    @Test public void persistentStaleDataMakesZeroWrites()throws Exception{
+        startDesk();g.parallel=true;g.stalePasses=50;
+        notifyTrade(AndroidChecks.BULL);
+        for(int i=0;i<200&&!c.real.last.contains("Stale fixture");i++){Thread.sleep(10);waitLane();}
+        assertEquals(3,g.checks);assertEquals(0,g.entries);assertEquals(0,g.stops);
+        assertTrue(c.real.last.contains("Stale fixture"));
     }
     @Test public void parallelChecksCannotCommitAfterPause()throws Exception{
         startDesk();g.parallel=true;g.began=new CountDownLatch(1);g.release=new CountDownLatch(1);

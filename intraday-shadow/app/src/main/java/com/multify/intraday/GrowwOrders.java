@@ -210,13 +210,11 @@ final class GrowwOrders implements LiveFlow.Market {
         var verified=BrokerReads.products(this::preflight,sym,at,version,expected);
         check();need(version==version(),"Account changed during checks");
         var funds=verified.snapshot();cached=funds;
-        var q=DepthBook.combine(verified.quote(),stream.get(sym),now());
-        for(int i=0;(!q.usable(now())||sell&&!q.move().known())&&i<2&&now()+400<until&&now()-at<1600;i++){
-            if(api.logs!=null)api.logs.status("STALE_BOOK",sym+" · checking newer depth, age ms "+(now()-q.stamp()));
-            Thread.sleep(150);
-            q=DepthBook.combine(poll(sym),stream.get(sym),now());
-        }
-        need(q.usable(now()),"No fresh trade or timestamped bid and ask · no order sent");
+        var q=EntryPrices.select(verified.quote(),sell,at,until,this::now,()->stream.get(sym),()->{
+            need(same()&&version==version(),"Account changed during price check");
+            return poll(sym);
+        },()->Thread.sleep(120),note->{if(api.logs!=null)api.logs.status("PRICE_CHECK",sym+" · "+note);});
+        need(same()&&version==version(),"Account changed during price check");
         if(api.logs!=null)api.logs.status("ENTRY_BOOK",sym+" · bid "+q.bid()+" × "+q.bids()+" · ask "+q.ask()+" × "+q.offers()+
             " · age ms "+(now()-q.stamp()));
         if(sell&&api.logs!=null)api.logs.status("SHORT_MOVE",sym+" · "+(q.move().known()?
@@ -225,9 +223,11 @@ final class GrowwOrders implements LiveFlow.Market {
             if(draft!=null&&draft.deadline()>=now()&&draft.reference()>0)low=high=draft.reference();
             else low=high=q.bid();
         }
-        var plan=LiveFlow.plan(sym,sell,cap,low,high,until,ins.tick(),ins.limit(),q,funds.cash(),sell?funds.funds():funds.delivery(),
+        long entryUntil=Math.min(until,at+EntryPrices.ACCOUNT_MS-1);
+        var plan=LiveFlow.plan(sym,sell,cap,low,high,entryUntil,ins.tick(),ins.limit(),q,funds.cash(),sell?funds.funds():funds.delivery(),
             (price,units)->api.required(api.token(),sym,price,units,sell,network,epoch,sell?"MIS":"CNC"),this::now);
-        need(same()&&version==version()&&now()>=at&&now()-at<2500,"Account snapshot changed or expired");
+        need(same()&&version==version(),"Account snapshot changed");
+        EntryPrices.validate(at,now(),until);
         return plan;
     }
     public JSONObject post(String operation,JSONObject body,long deadline)throws Exception{

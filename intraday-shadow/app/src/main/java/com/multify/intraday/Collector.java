@@ -253,7 +253,7 @@ final class Collector {
             if(!session(s,e,t)||t-received>1000||t<received)return;
             ReadOnly.Instrument in=api.symbols.get(s);
             if(in==null||!Rules.day(t).equals(api.tradingDay))return;
-            long stamp=q.getLong("last_trade_time");
+            long stamp=FeedWire.priceStamp(q);
             if(stamp>t||t-stamp>3000||stamp<previous.getOrDefault(s,0L))return;
             if(pending(e)&&stamp/1000<e.optLong("at")/1000)return;
             // Streaming depth timestamps can have only second resolution. Never use a pre-alert receipt.
@@ -328,7 +328,7 @@ final class Collector {
     /** Deterministic path for a new book, streamed depth or an HTTP snapshot. */
     boolean process(String s,JSONObject signal,ReadOnly.Instrument in,JSONObject q,long start,long receipt)throws Exception{
         double b=q.optDouble("bid_price",0),a=q.optDouble("offer_price",0);
-        long buy=q.optLong("bid_quantity"),sell=q.optLong("offer_quantity"),trade=FeedWire.millis(q.optLong("last_trade_time"));
+        long buy=q.optLong("bid_quantity"),sell=q.optLong("offer_quantity"),trade=FeedWire.priceStamp(q);
         String reason=Rules.fresh(trade,receipt,previous.getOrDefault(s,0L),b,a,buy,sell);
         String link=signal.getString("id"),kind=signal.optString("type"),op="OBSERVE";
         long age=receipt-signal.getLong("at"),sincePost=receipt-signal.optLong("post",signal.getLong("at"));

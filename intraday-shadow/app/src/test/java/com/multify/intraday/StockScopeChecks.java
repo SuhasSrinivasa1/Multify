@@ -157,7 +157,8 @@ public class StockScopeChecks {
         assertFalse(SignalParser.parse(SignalListener.combine(title,"Stock Name: XXX",BULL)).release());
     }
     @Test public void multipleCopiesCannotAuthorizeRisk(){
-        String now="com.multify.intraday.stable";
+        String now="com.multify.intraday.release";
+        assertFalse(InstallGuard.clear(now,Set.of(now,"com.multify.intraday.stable")));
         assertTrue(InstallGuard.clear(now,Set.of(now,"unrelated.app")));
         assertFalse(InstallGuard.clear(now,Set.of(now,"com.multify.intraday.pair362")));
         assertTrue(InstallGuard.otherAppOrder("M0123456789abcdefE",s->false));

@@ -36,8 +36,6 @@ jobs:
       - name: Android tests and single non-debuggable build
         run: |
           set -eo pipefail
-          # This job never creates or receives the private distribution key.
-          # The checked, unsigned APK is signed and verified by the release owner.
           if ! gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease; then
             # Retry only a failed Robolectric SDK download. Never ignore test or compiler failures.
             grep -q 'Failed to fetch maven artifact org.robolectric:android-all-instrumented:' app/build/test-results/testDebugUnitTest/TEST-*.xml || exit 1
@@ -60,19 +58,43 @@ jobs:
           APK=app/build/outputs/apk/release/app-release-unsigned.apk
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -p 4 "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" > apk-badging.txt
-          grep -F "package: name='com.multify.intraday.stable' versionCode='17' versionName='3.7.0'" apk-badging.txt
+          grep -F "package: name='com.multify.intraday.release' versionCode='18' versionName='3.8.0'" apk-badging.txt
           grep -E "^(sdkVersion|targetSdkVersion)" apk-badging.txt
-          cp "$APK" Multify-Intraday-3.7.0-unsigned.apk
-          sha256sum Multify-Intraday-3.7.0-unsigned.apk | tee SHA256SUMS
-          sha256sum -c SHA256SUMS
           if grep -q "^application-debuggable" apk-badging.txt; then exit 1; fi
+          mkdir -p dist
+          cp "$APK" dist/Multify-Intraday-3.8.0-unsigned.apk
+          cp apk-badging.txt dist/
+      - name: Sign only with the established Multify certificate when configured
+        env:
+          STORE_B64: ${{ secrets.MULTIFY_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.MULTIFY_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          cd dist
+          if [[ -n "$STORE_B64" && -n "$STORE_PASS" ]]; then
+            keyfile="$(mktemp "$RUNNER_TEMP/keystore.XXXXXXXX")"
+            trap 'rm -f "$keyfile"' EXIT
+            printf '%s' "$STORE_B64" | base64 -d > "$keyfile"
+            unset STORE_B64
+            "$tools/apksigner" sign --ks "$keyfile" --ks-key-alias multifyv4 --ks-pass env:STORE_PASS --key-pass env:STORE_PASS \
+              --v4-signing-enabled false --out Multify-Intraday-3.8.0.apk Multify-Intraday-3.8.0-unsigned.apk
+            unset STORE_PASS
+            "$tools/apksigner" verify --verbose --print-certs Multify-Intraday-3.8.0.apk > signature.txt
+            grep -iF "certificate SHA-256 digest: 3f72d5c24e676c712d9e7e9feaa829960bfca9cdffc9ea4da6738372824e8755" signature.txt
+            "$tools/zipalign" -c -p 4 Multify-Intraday-3.8.0.apk
+            rm Multify-Intraday-3.8.0-unsigned.apk
+          else
+            echo "Unsigned build for private signing by release owner"
+            cp "$tools/lib/apksigner.jar" .
+          fi
+          sha256sum *.apk | tee SHA256SUMS
+          sha256sum -c SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: Multify-Intraday-3.7.0-unsigned
-          path: |
-            intraday-shadow/Multify-Intraday-3.7.0-unsigned.apk
-            intraday-shadow/SHA256SUMS
-            intraday-shadow/apk-badging.txt
+          name: Multify-Intraday-3.8.0
+          path: intraday-shadow/dist/
           if-no-files-found: error
       - if: failure()
         run: grep -hE '<failure|Caused by:|at com.multify.intraday.' app/build/test-results/testDebugUnitTest/*.xml | cut -c1-350 | sort -u | head -80 || true

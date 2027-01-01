@@ -113,7 +113,7 @@ final class DayReview {
                     }
                     case "QUOTE" -> {
                         var qs=tape.get(x.optString("symbol"));if(qs==null)continue;
-                        long trade=x.optLong("last_trade_time");
+                        long trade=FeedWire.priceStamp(x);
                         var rule=ShortRule.from(x);
                         var b=new Book(at,x.optDouble("bid_price"),x.optDouble("offer_price"),x.optLong("bid_quantity"),
                             x.optLong("offer_quantity"),rule.allowed(),x.optDouble("l1_imbalance"),x.optDouble("depth_imbalance"),
