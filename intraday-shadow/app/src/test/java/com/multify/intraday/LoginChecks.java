@@ -114,7 +114,8 @@ public class LoginChecks {
         ctx.getSharedPreferences("live_mis_3",0).edit().clear().commit();
         api.updatePair(KEY,VECTOR,IP);
         long early=Rules.time(AndroidChecks.when()).withHour(7).toInstant().toEpochMilli();
-        var c=new Collector(ctx,api,()->early);
+        var clock=new java.util.concurrent.atomic.AtomicLong(early);
+        var c=new Collector(ctx,api,clock::get);
         try{
             SignalListener.connected=true;TradeService.active=true;c.db.init();c.db.simpleSettings(true);
             assertEquals(DailySession.Outcome.CONNECTED,c.daily.refresh(true));
@@ -122,7 +123,14 @@ public class LoginChecks {
             api.ddpi=true;c.real.standby.activate();
             assertTrue(c.real.standby.matches());assertFalse(c.real.armed);assertFalse(c.real.starting);
             assertTrue(new Standby(c.real).matches());
+            c.real.starting=true;
+            clock.set(Rules.time(early).withHour(9).withMinute(14).withSecond(55).toInstant().toEpochMilli());
+            assertTrue(c.real.standby.editable());
             c.real.standby.saveRules(true,55,true);
+            clock.addAndGet(5000);
+            assertFalse(c.real.standby.editable());
+            assertThrows(ReadOnly.Fault.class,()->c.real.standby.saveRules(true,45,true));
+            clock.set(early);c.real.starting=false;
             assertTrue(new Standby(c.real).matches());assertEquals(55,c.db.trailStartBps());
             assertThrows(ReadOnly.Fault.class,()->c.real.standby.saveRules(false,45,true));
             assertEquals(55,c.db.trailStartBps());

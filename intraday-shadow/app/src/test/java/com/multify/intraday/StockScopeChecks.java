@@ -68,10 +68,14 @@ public class StockScopeChecks {
         api.store.edit().putLong("expiry",when()+24*60*60*1000L).commit();
         var c=new Collector(ctx,api,AndroidChecks::when);
         try{
-            c.db.init();c.db.simpleSettings(true);
+            c.db.init();c.db.simpleSettings(true,65);
             SignalListener.connected=true;TradeService.active=true;
             c.real.arm();c.real.lane.submit(()->{}).get(5,TimeUnit.SECONDS);
             assertEquals(c.real.banner,expect,c.real.armed);
+            if(expect){
+                var field=LiveDesk.class.getDeclaredField("sessionStartBps");field.setAccessible(true);
+                assertEquals(65,field.getInt(c.real));
+            }
             assertTrue(c.real.legs.isEmpty());assertTrue(c.real.symbols.isEmpty());
             assertFalse(data.calls.contains(ReadOnly.Route.ORDERS));assertFalse(data.calls.contains(ReadOnly.Route.COST));
         }finally{

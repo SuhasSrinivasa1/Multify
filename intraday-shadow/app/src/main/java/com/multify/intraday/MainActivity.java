@@ -467,7 +467,7 @@ public final class MainActivity extends AppCompatActivity {
     }
     AlertDialog actions(){
         var real=collector.real;
-        if(real.armed||real.starting){toast("Pause new live entries to edit Trade rules");return null;}
+        if(!real.standby.editable()){toast("Pause new live entries to edit Trade rules");return null;}
         boolean keep=real.standby.enabled();
         var c=layout(false);var a=j.actions();
         add(c,text("Trailing stop",17,ink,true));

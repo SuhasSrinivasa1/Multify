@@ -32,9 +32,12 @@ final class Standby {
     }
     String configuration()throws Exception{return configuration(c.api.accountKey,c.db.trailStartBps());}
     // The same monitor guards the start of live preflight. Saving cannot launch or resume a session.
+    boolean editable(){
+        return !desk.armed&&(!desk.starting||enabled()&&preOpen(c.now()));
+    }
     synchronized void saveRules(boolean shortOnSell,int startBps,boolean keepStandby)throws Exception{
         StepStop.validateStart(startBps);
-        need(!desk.armed&&!desk.starting&&enabled()==keepStandby,"Trading status changed. Reopen Trade rules.");
+        need(editable()&&enabled()==keepStandby,"Trading status changed. Reopen Trade rules.");
         synchronized(c.db){
             boolean sameSwitch=shortOnSell==c.db.actions().on(Actions.POST);
             need(sameSwitch||!enabled()&&!desk.exposed(),"Pause live trading to change the SELL switch.");

@@ -203,12 +203,19 @@ final class LiveDesk {
                     banner="Pre-open checks passed · waiting for 09:15 IST";changed();
                     while(Standby.preOpen(c.now())&&starting&&session.get()==key&&standby.enabled())Thread.sleep(100);
                 }
-                need(TradeService.active&&SignalListener.connected&&c.db.actions().bits()==a.bits()&&c.db.trailStartBps()==startBps&&Rules.start(c.now())&&b.same(),"Session changed");
-                need(c.db.prefs.edit().putBoolean("sample",true).putBoolean("pause",true).commit(),"Unable to store session");
-                broker=b;flags=a.bits();sessionStartBps=startBps;armedAt=c.now();latest.clear();
-                synchronized(session){
-                    need(session.get()==key&&starting&&(!automatic||standby.matches()),"Activation cancelled");
-                    armed=true;starting=false;
+                // A user may confirm a new start during the pre-open countdown. Bind only the
+                // last authorized value under the same lock used for standby settings.
+                synchronized(standby){
+                    need(TradeService.active&&SignalListener.connected&&c.db.actions().bits()==a.bits()&&
+                        Rules.start(c.now())&&b.same(),"Session changed");
+                    int confirmedStart=c.db.trailStartBps();
+                    need(automatic?standby.matches():confirmedStart==startBps,"Trailing rules changed");
+                    need(c.db.prefs.edit().putBoolean("sample",true).putBoolean("pause",true).commit(),"Unable to store session");
+                    synchronized(session){
+                        need(session.get()==key&&starting,"Activation cancelled");
+                        broker=b;flags=a.bits();sessionStartBps=confirmedStart;armedAt=c.now();latest.clear();
+                        armed=true;starting=false;
+                    }
                 }
                 banner="Live on · waiting for a fresh Multify alert";publish();schedule();b.warm();c.logs.status("REAL_ON","Verified session · orders checked per Multify stock");
             }catch(Exception ex){

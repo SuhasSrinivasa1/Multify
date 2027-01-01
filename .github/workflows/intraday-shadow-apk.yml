@@ -64,6 +64,7 @@ jobs:
           mkdir -p dist
           cp "$APK" dist/Multify-Intraday-3.9.0-unsigned.apk
           cp apk-badging.txt dist/
+          # Only the public certificate fingerprint is kept with the project. Sign offline.
           cd dist
           sha256sum *.apk | tee SHA256SUMS
           sha256sum -c SHA256SUMS
@@ -74,52 +75,3 @@ jobs:
           if-no-files-found: error
       - if: failure()
         run: grep -hE '<failure|Caused by:|at com.multify.intraday.' app/build/test-results/testDebugUnitTest/*.xml | cut -c1-350 | sort -u | head -80 || true
-
-  release:
-    # Fresh runner, no checkout. Only use this repository's existing Multify signing identity.
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 8
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: Multify-Intraday-3.9.0-build
-          path: checked
-      - name: Check tested release payload
-        run: |
-          set -euo pipefail
-          cd checked
-          sha256sum -c SHA256SUMS
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging Multify-Intraday-3.9.0-unsigned.apk > verified.txt
-          cmp apk-badging.txt verified.txt
-          grep -F "package: name='com.multify.intraday.trader' versionCode='20' versionName='3.9.0'" verified.txt
-          if grep -q '^application-debuggable' verified.txt; then exit 1; fi
-      - name: Sign with the stable Multify identity
-        env:
-          RELEASE_STORE: ${{ secrets.MULTIFY_KEYSTORE_BASE64 }}
-          RELEASE_PASSWORD: ${{ secrets.MULTIFY_KEYSTORE_PASSWORD }}
-        run: |
-          set -euo pipefail
-          umask 077
-          test -n "$RELEASE_STORE" && test -n "$RELEASE_PASSWORD" || { echo 'Stable Multify signing is not configured.'; exit 1; }
-          key=$(mktemp "$RUNNER_TEMP/multify-XXXXXXXX")
-          trap 'rm -f "$key"' EXIT
-          printf '%s' "$RELEASE_STORE" | base64 --decode > "$key"
-          unset RELEASE_STORE
-          pinned=3f72d5c24e676c712d9e7e9feaa829960bfca9cdffc9ea4da6738372824e8755
-          actual=$(keytool -exportcert -keystore "$key" -alias multifyv4 -storepass:env RELEASE_PASSWORD | sha256sum | cut -d' ' -f1)
-          test "$actual" = "$pinned" || { echo 'Signing identity mismatch.'; exit 1; }
-          mkdir -p release
-          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          "$signer" sign --ks "$key" --ks-key-alias multifyv4 --ks-pass env:RELEASE_PASSWORD --key-pass env:RELEASE_PASSWORD --v4-signing-enabled false --out release/Multify-Intraday-3.9.0.apk checked/Multify-Intraday-3.9.0-unsigned.apk
-          unset RELEASE_PASSWORD
-          cd release
-          "$signer" verify --verbose --print-certs -Werr Multify-Intraday-3.9.0.apk > verified.txt
-          grep -F "Signer #1 certificate SHA-256 digest: $pinned" verified.txt
-          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -p 4 Multify-Intraday-3.9.0.apk
-          sha256sum Multify-Intraday-3.9.0.apk > SHA256SUMS
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Multify-Intraday-3.9.0
-          path: release/
-          if-no-files-found: error
