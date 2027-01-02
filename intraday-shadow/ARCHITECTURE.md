@@ -1,4 +1,4 @@
-# Multify 3.9.0 execution and recovery
+# Multify 3.9.1 execution and recovery
 
 ## Local review
 
@@ -64,7 +64,13 @@ MarketLogs records structured events on a bounded database worker. LogBook uses 
 
 StudySource issues only GET requests for live quotes or closed one-minute candles on the verified network. It maintains its own cooldown and never changes the trading session on failure. In-session supplemental reads have a small separate request allowance. The full-day fetch yields to active trading. When a scheduled run is lost the export action can complete the history. Android's document picker lets the user select the sole ZIP destination.
 
-MarketStudy calculates 50 descriptive fields using only bars strictly before the cutoff minute. It measures changes over contiguous windows, session position, candle shape, volume, volatility, breadth and index-relative performance. Each alert is paired with other members of a fixed twelve-stock basket and with a 15-minute comparison grid. A separate file reports both directions from the next complete minute after receipt, including gross excursions. The ZIP documents all assumptions, missing values, index substitutions, and possible overlap. The benchmark and outcomes never feed live order decisions.
+MarketStudy calculates 200 descriptive fields using only bars strictly before the cutoff minute. It measures changes over contiguous windows, session position, candle shape, volume, volatility, breadth and index-relative performance. Each alert is paired with other members of a fixed twelve-stock basket and with a 15-minute comparison grid. A separate file reports both directions from the next complete minute after receipt, including gross excursions. The ZIP documents all assumptions, missing values, index substitutions, and possible overlap. The benchmark and outcomes never feed live order decisions.
+
+## Background comparison study in 3.9.1
+
+IdleStudy makes a paced, verified-network candle request on the existing research executor only when no app-managed position, preflight, recovery, export or other priority work is active. A new alert pauses collection. The narrow armed-and-idle exception only admits historical candle reads. Late responses are discarded if trading takes priority. Live and simulated execution do not consume study data.
+
+The local log database stores versioned predictions before each next-minute test. The worker freezes the first complete five-minute outcome and resumes missing observations from cached bars. PatternExport separates forward checks, paid buys, bearish releases, post-exit shorts and same-time controls. Positive examples require strictly positive estimated net. Denominators include losing and flat cases. The screen looks only at earlier dates. No count of observed patterns establishes a count of vendor algorithms. Details are embedded in the daily log guide.
 
 ## Evidence
 

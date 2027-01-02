@@ -1,6 +1,6 @@
-# Multify Intraday 3.9.0
+# Multify Intraday 3.9.1
 
-Multify 3.9.0 supports NSE delivery and intraday orders. A fresh install starts with real money and recurring authorization off.
+Multify 3.9.1 supports NSE delivery and intraday orders. A fresh install starts with real money and recurring authorization off.
 
 ## Set up
 
@@ -70,7 +70,9 @@ The **Logs** button is beside the budget icon. Alert capture starts when the not
 2. Tap **Logs**, optionally select **Choose day**, then **Save ZIP** and select a destination. The default is today in India.
 3. Wait for the ZIP saved message. Upload the complete ZIP for analysis. It contains symbols, quantities, prices, trading results and times. Keep it private.
 
-An offline or intraday export contains available evidence and explicit gaps. Reconnect and export the same date again after closing any active order session to complete the history. Check coverage.csv before analysis. You cannot recover missed notifications or historical order book snapshots this way. The 50 values on each feature row are computed from completed bars on export. A feature stays blank until its window is available.
+An offline or intraday export contains available evidence and explicit gaps. Reconnect and export the same date again after closing any active order session to complete the history. Check coverage.csv before analysis. You cannot recover missed notifications or historical order book snapshots this way. The 200 values on each feature row are computed from completed bars on export. A feature stays blank until its window is available.
+
+Use the same Logs button. Version 3.9.1 keeps the previous interface and adds background checks while the app is running with a verified session and no app-managed orders or positions. The two positive CSVs show strictly positive modeled five-minute net outcomes. The strategy scorecard counts all directional trials. It separates precommitted market-hour checks from reconstructions and reports co-occurrence with observed alerts separately. This study cannot place orders. The 80% threshold is a research goal.
 
 The ZIP includes a field guide. Look for signals.csv, features.csv, outcomes.csv, minutes.csv, quotes.jsonl, timings.csv, activity.jsonl, decisions.jsonl, live_positions.jsonl and simulated_positions.csv. Keep comparisons and future outcomes separate. Even without recorded calls, the regular trading-day export can show the comparison basket. Look for gaps in the five-minute notification listener checks before interpreting a quiet day. The 12-stock comparison group covers part of the NSE universe. This release cannot scan the entire exchange for independent orders or learn its own trading rules.
 
@@ -86,7 +88,7 @@ After 15:00 IST the session allows only exits. At 15:10 the monitor requests MIS
 
 ## Build and checks
 
-The dedicated GitHub workflow uses Java 17, Gradle 8.9 and Android SDK 35. It runs checks/run.sh, Android JVM tests, a non-debuggable release build, alignment checks, package checks and SHA-256 verification. Test doubles stay outside the release APK. No account credentials are embedded or supplied to CI. Sign the verified output offline. The separate 3.9.0 package is com.multify.intraday.trader. The release certificate SHA-256 is 15f71887cafaae7d7ea73b1637d388f8971b52ac657ab8658240ebc478c9c2c3. An in-place update requires the corresponding key. Keep it outside source control.
+The dedicated GitHub workflow uses Java 17, Gradle 8.9 and Android SDK 35. It runs checks/run.sh, Android JVM tests, a non-debuggable release build, alignment checks, package checks and SHA-256 verification. Test doubles stay outside the release APK. No account credentials are embedded or supplied to CI. Sign the verified output offline. The separate 3.9.1 package is com.multify.intraday.trader. The release certificate SHA-256 is 15f71887cafaae7d7ea73b1637d388f8971b52ac657ab8658240ebc478c9c2c3. An in-place update requires the corresponding key. Keep it outside source control.
 
 ## Personal trades and Multify alerts
 

@@ -231,6 +231,9 @@ final class DailyZip {
         try(ZipOutputStream z=new ZipOutputStream(new BufferedOutputStream(target))){
             zip=z;zip.setLevel(3);
             audit();signals();positions();bars();observations();
+            var lab=new PatternExport(logs,this,asof);
+            try{lab.prepare();}catch(Exception ex){lab.status="ERROR";logs.dropped.incrementAndGet();}
+            lab.write();
             DayReview review=null;
             try{
                 review=new DayReview(logs,day,alerts);
@@ -239,8 +242,11 @@ final class DailyZip {
             if(review!=null)review.write(this);
             else{start("daily_review.txt");line("Study incomplete. Retry after close. Original logs included.");end();}
             start("manifest.json");
-            line(new JSONObject().put("format","multify-log-3.9.0").put("date_ist",day).put("timezone","Asia/Kolkata")
-                .put("review_status",reviewStatus).put("export_started",ist(asof)).put("history_check",status).put("alert_count",alerts.size())
+            line(new JSONObject().put("format","multify-log-3.9.1").put("date_ist",day).put("timezone","Asia/Kolkata")
+                .put("pattern_model",PatternLab.VERSION).put("strategy_study",lab.status)
+                .put("idle_predictions",lab.forecasts).put("idle_abstentions",lab.abstained).put("observed_paid_matches",lab.matches)
+                .put("target_net_win_pct",80).put("verified_provider_strategy_count",JSONObject.NULL)
+                .put("feature_count",NAMES.length).put("review_status",reviewStatus).put("export_started",ist(asof)).put("history_check",status).put("alert_count",alerts.size())
                 .put("studied_alerts",count).put("alerts_with_prior_close",usable).put("alerts_with_full_session",complete)
                 .put("sample_rows",points.size()).put("features",new JSONArray(Arrays.asList(NAMES)))
                 .put("basket",new JSONArray(Arrays.asList(PEERS))).put("measured_horizons",available)
@@ -259,7 +265,7 @@ final class DailyZip {
         }
     }
     static final String GUIDE="""
-        Multify 3.9.0 daily research log
+        Multify 3.9.1 daily research log
         Times are IST or Unix milliseconds. Use date_ist and sample_key to join and deduplicate repeated exports.
         These files contain prices, quantities and trade results. Share only where appropriate.
 
@@ -327,8 +333,46 @@ final class DailyZip {
         A quiet day can still have CLOCK comparison data. Never infer an absence of recommendations from these rows.
         No raw notification text, session values, account number, broker order IDs or static IP are included.
 
+        Background study v1 is read-only. Its scores and predictions never affect live orders.
+        It uses the fixed basket and symbols already observed in eligible paid alerts. No full-market coverage is implied.
+        With a verified session the worker rotates requests one at a time while the process runs. It defers for active
+        app trades, preflight, recovery, new notifications, other priority tasks and missing session data. Check
+        activity.jsonl for IDLE_STUDY. Re-export after close when idle if the study was deferred.
+        idle_predictions.jsonl freezes the timestamp, 200 inputs in manifest order, source indices, regime, pattern and
+        side before entry. Null means unavailable. Slots for the same symbol are at least ten minutes apart.
+        For a long, BREAKOUT closes above the previous 15-bar high. CONTINUATION has a five-minute return >=0.20%,
+        price above day VWAP and location in the upper 35% of the range. REVERSAL has <=-0.20% over five minutes
+        and a positive last minute. PULLBACK is above VWAP with a negative five-minute and positive one-minute return.
+        DIVERGENCE beats a falling Nifty by >=0.15 percentage points over five minutes. Shorts mirror these tests.
+        First match in this order wins per side. Conflicting sides, missing core inputs and no match mean abstain.
+        Regime uses the index five-minute move (UP >=0.10%, DOWN <=-0.10%, otherwise SIDEWAYS) and basket breadth
+        (BROAD >=60%, WEAK <=40%, MIXED in between, NO_BREADTH for fewer than six stocks).
+        strategy_tags.csv labels reconstructed alerts and controls using pre-post bars, linked by features.csv key.
+        strategy_count.csv counts distinct hypotheses matched per source. Multify's actual model count remains unknown.
+        PAID_BUY and DIRECT_SHORT describe fresh releases. POST_EXIT_SHORT models a short after a matching long's
+        Book Profit. CONTROL rows exclude other calls in the same minute. Keep each source and side separate.
+        positive_long.csv and positive_short.csv contain only strictly positive modeled results, excluding controls.
+        A prediction or receipt starts at the next full minute open. Exit at the fifth close by 15:10 IST.
+        The measurement assumes INR 20,000, whole shares, adverse 5 bps per side and estimated intraday charges.
+        This is a fixed comparison, independent of delivery costs, stops, saved budget or actual execution.
+        strategy_scorecard.csv includes every directional trial, with unresolved, flat and losing counts.
+        Net win rate divides wins by all scored cases. Samples can be correlated. Wilson intervals are descriptive.
+        The prior 60 calendar days screen uses earlier idle checks only, by pattern, regime and side. It needs
+        50 scored trials over 10 days, no missing outcomes, positive total net and a 95% Wilson lower bound >=80%.
+        This is a research target. No selection rule is promoted. Listener-on forecasts with five elapsed minutes
+        are compared to the first fresh paid release posted after prediction and received within five minutes.
+        An unobserved alert is unknown. Listener continuity is not guaranteed. These counts measure agreement
+        with captured calls separately from profitability. ABSTAIN rows never count as profitable predictions.
+
         minutes.csv contains available NSE minute OHLCV with bar opening timestamps. coverage.csv shows gaps.
-        features.csv contains exactly 50 measurement columns following the first 10 identity and quality columns.
+        features.csv contains exactly 200 measurement columns following the first 10 identity and quality columns.
+        Fields 51 to 170 use 3, 5, 10, 15, 20 and 30-minute stock windows. Changes use the preceding close.
+        Upside and downside RMS use the positive and negative parts of minute close returns. True ranges use
+        the previous close. Wick and absolute body distances use each open. Mean gap is absolute open vs prior close.
+        Signed volume uses candle direction. HHI sums squared minute volume shares. Late volume is the last floor(n/2)
+        bars. Value uses typical price times volume. Drawdown and rebound use running closes from the first open.
+        Runs count consecutive green or red bars. Fields 171 to 200 use 3, 10 and 30-minute benchmarks and relative
+        measures. Basket rank is the percent below the stock plus half the percent tied, with at least six peers.
         ALERT is the notified stock. COMPARISON is another stock from the fixed 12-name basket at the same time.
         CLOCK is a 15-minute grid for the basket and that day's alerted names. For an unbiased time baseline use only the
         fixed basket. The day's alerted symbols are selected after the fact. A control is not a verified non-recommendation.

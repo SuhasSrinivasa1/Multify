@@ -52,8 +52,19 @@ class StudySource {
         return get("https://api.groww.in/v1/"+url,true,owner);
     }
     private JSONObject get(String uri,boolean bars,String owner)throws Exception{
+        return get(uri,bars,owner,false);
+    }
+    // Only the idle candle reader can run with entries armed. No account or order endpoint uses it.
+    JSONObject idleBars(String symbol,String day,int to)throws Exception{
+        if(!c.logs.canProbe()||!Rules.day(c.now()).equals(day)||to!=minute(c.now()))throw new Unavailable("PAUSED");
+        return get(query(symbol,day,to),true,"",true);
+    }
+    private boolean deferred(boolean bars,boolean idle){
+        return idle?!c.logs.canProbe():(bars&&c.real.priority());
+    }
+    private JSONObject get(String uri,boolean bars,String owner,boolean idle)throws Exception{
         if(!ready())throw new Unavailable("OFFLINE");
-        if(bars&&c.real.priority())throw new Unavailable("LIVE_PRIORITY");
+        if(deferred(bars,idle))throw new Unavailable("LIVE_PRIORITY");
         long t=SystemClock.elapsedRealtime();
         if(t<blocked)throw new Unavailable("COOLDOWN");
         while(!calls.isEmpty()&&calls.peekFirst()<=t-60000)calls.removeFirst();
@@ -62,12 +73,13 @@ class StudySource {
         long wait=last+(concurrent?1100:350)-t;
         if(last!=0&&wait>0)Thread.sleep(wait);
         var api=c.api;long epoch=api.epoch;Network net=api.network();
+        if(idle&&!c.logs.canProbe())throw new Unavailable("PAUSED");
         if(net==null||!ready())throw new Unavailable("OFFLINE");
         if(!api.currentIp()&&(verifiedEpoch!=epoch||!net.equals(verified)||t-verifiedAt>55000)){
             if(!api.researchAddress(net))throw new Unavailable("IP_UNVERIFIED");
             verified=net;verifiedEpoch=epoch;verifiedAt=t;
         }
-        if(!ready()||epoch!=api.epoch||!net.equals(api.network())||bars&&c.real.priority())throw new Unavailable("PAUSED");
+        if(!ready()||epoch!=api.epoch||!net.equals(api.network())||deferred(bars,idle))throw new Unavailable("PAUSED");
         if(!owner.isEmpty()&&(!owner.equals(api.accountKey)||c.signingOut||LiveFlow.inSession(c.now())))throw new Unavailable("PAUSED");
         HttpsURLConnection h=(HttpsURLConnection)net.openConnection(new URL(uri));
         try{
@@ -75,7 +87,7 @@ class StudySource {
             h.setConnectTimeout(1800);h.setReadTimeout(bars?3500:1800);
             h.setRequestProperty("Accept","application/json");h.setRequestProperty("X-API-VERSION","1.0");
             h.setRequestProperty("Authorization","Bearer "+api.token());
-            if(epoch!=api.epoch||!net.equals(api.network())||!ready()||bars&&c.real.priority())throw new Unavailable("PAUSED");
+            if(epoch!=api.epoch||!net.equals(api.network())||!ready()||deferred(bars,idle))throw new Unavailable("PAUSED");
             last=SystemClock.elapsedRealtime();calls.addLast(last);
             int status=h.getResponseCode();
             if(status!=200){
@@ -85,6 +97,7 @@ class StudySource {
             JSONObject obj=new JSONObject(ReadOnly.read(h.getInputStream(),524288));
             if(epoch!=api.epoch||!net.equals(api.network())||!"SUCCESS".equalsIgnoreCase(obj.optString("status")))throw new Unavailable("RESPONSE");
             if(!owner.isEmpty()&&(!owner.equals(api.accountKey)||c.signingOut||c.real.priority()))throw new Unavailable("PAUSED");
+            if(idle&&!c.logs.canProbe())throw new Unavailable("PAUSED");
             return obj.getJSONObject("payload");
         }finally{h.disconnect();}
     }

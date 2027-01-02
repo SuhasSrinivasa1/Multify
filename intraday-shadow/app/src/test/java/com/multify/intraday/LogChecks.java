@@ -52,6 +52,70 @@ public class LogChecks {
                 .put(100+i).put(102+i).put(99+i).put(101+i).put(200+i));
         return new JSONObject().put("interval_in_minutes",1).put("candles",values);
     }
+    @Test public void idleSamplesFreezeBeforeOutcomesAndYieldToPriority()throws Exception{
+        close();
+        var clock=new java.util.concurrent.atomic.AtomicLong(when);
+        c=new Collector(helper.ctx,new ReadOnly(helper.ctx),clock::get);
+        var requests=new ArrayList<String>();
+        c.logs.source=new StudySource(c){
+            boolean ready(){return true;}
+            JSONObject idleBars(String symbol,String today,int to)throws Exception{
+                requests.add(symbol);
+                if(symbol.equals(PEERS[1]))c.real.needsRecovery=true;
+                return candles(to+5);
+            }
+        };
+        c.real.armed=true;c.real.starting=true;c.logs.idle.tick();c.real.starting=false;
+        c.real.open=List.of(new JSONObject());c.logs.idle.tick();c.real.open=List.of();
+        c.real.preflight.add("ABC");c.logs.idle.tick();c.real.preflight.clear();
+        c.watching=1;c.logs.idle.tick();c.watching=0;
+        c.logs.exporting.set(true);c.logs.idle.tick();c.logs.exporting.set(false);
+        assertTrue(requests.isEmpty());
+        c.logs.idle.tick();c.logs.idle.tick();c.logs.idle.tick();
+        assertEquals(List.of("NIFTY","BANKNIFTY",PEERS[0]),requests);
+        var series=c.logs.book.cache(date,PEERS[0]).data();assertEquals(75,series.count);
+        var frame=new Frame(date,75,Map.of(INDEX[0],series,INDEX[1],series));
+        new IdleStudy(c.logs).freeze(date,PEERS[0],frame,series);
+        c.logs.idle.tick();assertTrue(c.real.needsRecovery);
+        assertEquals(0,c.logs.book.cache(date,PEERS[1]).data().count);
+        c.logs.idle.tick();assertEquals(4,requests.size());
+        c.real.needsRecovery=false;
+        var full=StudySource.normalize(date,90,candles(90));
+        c.logs.idle.settle(date,PEERS[0],full,90,true);
+        try(var r=c.logs.book.getReadableDatabase().rawQuery("SELECT side,inputs,net FROM probe_v1",null)){
+            assertTrue(r.moveToFirst());assertEquals(1,r.getInt(0));assertTrue(r.isNull(2));
+            assertEquals(200,new JSONObject(r.getString(1)).getJSONArray("features").length());assertFalse(r.moveToNext());
+        }
+        clock.set(stamp(date,81)+100);c.logs.idle.settle(date,PEERS[0],full,81,true);
+        c.logs.idle.freeze(date,PEERS[0],new Frame(date,81,Map.of(INDEX[0],full)),full);
+        full.bars[80]=new Bar(190,190,1,2,100);c.logs.idle.settle(date,PEERS[0],full,81,true);
+        c.real.armed=false;
+        var zip=report();
+        assertEquals(1,new JSONObject(zip.get("manifest.json")).getInt("idle_predictions"));
+        assertEquals(2,zip.get("positive_long.csv").split("\n").length);
+        assertEquals(1,zip.get("positive_short.csv").split("\n").length);
+        assertTrue(zip.get("idle_predictions.jsonl").contains("CONTINUATION"));
+        assertFalse(zip.get("idle_predictions.jsonl").contains("NaN"));
+        assertTrue(c.real.ledger.getAll().isEmpty());
+        c.logs.alert(new JSONObject().put("at",clock.get()),true,"OFF");
+        assertFalse(c.logs.canProbe());clock.addAndGet(46000);assertTrue(c.logs.canProbe());
+    }
+    @Test public void paidAndExitSignalsStaySeparateAndLossesStayInDenominator()throws Exception{
+        helper.capture(c.db,AndroidChecks.BULL,when);
+        helper.capture(c.db,AndroidChecks.SELL,when+600000);
+        helper.capture(c.db,AndroidChecks.BULL.replace("ABC","XYZ").replace("105","96").replace("97","104"),when+900000);
+        helper.capture(c.db,AndroidChecks.SELL.replace("ABC","XYZ"),when+1000000);
+        Series s=StudySource.normalize(date,LENGTH,candles(LENGTH));
+        for(String symbol:new String[]{"ABC","XYZ","NIFTY"})c.logs.book.put(date,symbol,now,"OK",s);
+        var zip=report();String score=zip.get("strategy_scorecard.csv");
+        assertTrue(score.contains("DIRECT_SHORT"));assertTrue(score.contains("PAID_BUY"));assertTrue(score.contains("POST_EXIT_SHORT"));
+        assertTrue(zip.get("strategy_count.csv").contains("\"POST_EXIT_SHORT\",1,"));
+        assertEquals(1,zip.get("positive_short.csv").split("\n").length);
+        assertTrue(zip.get("positive_long.csv").contains("ABC"));
+        assertTrue(score.contains(",1,1,0,0,0,1,0.0,"));
+        assertFalse(zip.get("positive_long.csv").contains("CONTROL_"));
+        assertFalse(zip.get("positive_long.csv").contains("XYZ"));
+    }
     @Test public void barsUseOnlyClosedMinutesAndSafePaths()throws Exception{
         assertEquals(4,StudySource.normalize(date,4,candles(10)).count);
         var bad=candles(5);bad.getJSONArray("candles").getJSONArray(1).put(3,0);
@@ -101,10 +165,10 @@ public class LogChecks {
         assertTrue(zip.get("signals.csv").contains(",0.45"));
         assertEquals(3,meta.getInt("alert_count"));assertEquals(1,meta.getInt("studied_alerts"));
         assertEquals(1,meta.getInt("quote_rows"));assertEquals(1,meta.getInt("broker_checkpoints"));
-        assertEquals(50,meta.getJSONArray("features").length());assertEquals(1,meta.getInt("alerts_with_full_session"));
+        assertEquals(200,meta.getJSONArray("features").length());assertEquals(1,meta.getInt("alerts_with_full_session"));
         assertTrue(zip.get("features.csv").contains("\"CLOCK\""));assertTrue(zip.get("features.csv").contains("\"COMPARISON\""));
         String[] row=zip.get("features.csv").split("\n")[1].split(",",-1);
-        assertEquals(60,row.length);assertEquals("50",row[9]);assertEquals("175.0",row[12]);
+        assertEquals(210,row.length);assertEquals("200",row[9]);assertEquals("175.0",row[12]);
         assertTrue(zip.get("outcomes.csv").split("\n")[1].contains("10:31"));
         assertTrue(zip.get("signals.csv").contains("Duplicate update"));assertFalse(zip.get("signals.csv").contains("BOOK_PROFIT"));
         assertTrue(zip.get("activity.jsonl").contains("pending_change"));assertTrue(zip.get("quotes.jsonl").contains("spread_bps"));

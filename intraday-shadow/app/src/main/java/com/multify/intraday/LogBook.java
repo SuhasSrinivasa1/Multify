@@ -15,6 +15,13 @@ final class LogBook extends SQLiteOpenHelper {
         db.execSQL("CREATE INDEX by_time ON event(at)");
         db.execSQL("CREATE TABLE daily(day TEXT,sym TEXT,at INTEGER,status TEXT,body TEXT,PRIMARY KEY(day,sym))");
     }
+    @Override public void onOpen(SQLiteDatabase db){
+        super.onOpen(db);
+        if(!db.isReadOnly()){
+            db.execSQL("CREATE TABLE IF NOT EXISTS probe_v1(day TEXT,sym TEXT,cut INTEGER,at INTEGER,side INTEGER,family TEXT,regime TEXT,inputs TEXT,net REAL,scored INTEGER,PRIMARY KEY(day,sym,cut))");
+            db.execSQL("CREATE INDEX IF NOT EXISTS probe_due ON probe_v1(day,sym,net)");
+        }
+    }
     public void onUpgrade(SQLiteDatabase db,int a,int b){throw new IllegalStateException();}
     void insert(long at,String kind,JSONObject body){
         getWritableDatabase().execSQL("INSERT INTO event(at,kind,body) VALUES(?,?,?)",new Object[]{at,kind,body.toString()});

@@ -10,12 +10,12 @@ final class MarketStudy {
     static final String[] INDEX={"NIFTY","BANKNIFTY"};
     static final String[] PROXY={"NIFTYBEES","BANKBEES"};
     static final double NA=Double.NaN;
-    static final String[] NAMES=(
+    static final String[] NAMES=ResearchFeatures.names((
         "minutes_from_open weekday_iso last_close from_open_pct vs_day_high_pct vs_day_low_pct day_range_pct day_location_pct day_volume vs_vwap_pct "+
         "ret_1m_pct ret_3m_pct ret_5m_pct ret_10m_pct ret_15m_pct ret_30m_pct volume_1m_vs_prev5 volume_5m_vs_prev15 green_volume_5m_pct volume_1m "+
         "volume_5m vs_sma5_pct vs_sma10_pct vs_sma20_pct ema9_vs_21_pct rsi14 atr14_pct volatility_10m_pct range_5m_pct range_15m_pct "+
         "last_body_pct upper_wick_pct lower_wick_pct vs_prior15_high_pct vs_prior15_low_pct green_bars_10m_pct vs_open15_high_pct vs_open15_low_pct efficiency5_pct nifty_from_open_pct "+
-        "nifty_5m_pct nifty_15m_pct bank_from_open_pct bank_5m_pct excess_nifty_5m_pp excess_nifty_15m_pp excess_bank_5m_pp basket_up_5m_pct basket_median_5m_pct basket_dispersion_5m_pp").split(" ");
+        "nifty_5m_pct nifty_15m_pct bank_from_open_pct bank_5m_pct excess_nifty_5m_pp excess_nifty_15m_pp excess_bank_5m_pp basket_up_5m_pct basket_median_5m_pct basket_dispersion_5m_pp").split(" "));
     record Bar(double o,double h,double l,double c,double v){
         Bar {
             if(!Double.isFinite(o+h+l+c)||l<=0||Math.min(o,c)<l||Math.max(o,c)>h||
@@ -84,11 +84,12 @@ final class MarketStudy {
     }
     static final Series EMPTY=new Series();
     static final class Frame {
+        final Map<String,Series> data;
         final int t,weekday,peers;
         final String index,bank;
         final double day,ret5,ret15,bankDay,bank5,breadth,median,dispersion;
         Frame(String date,int t,Map<String,Series> data){
-            this.t=t;weekday=LocalDate.parse(date).getDayOfWeek().getValue();
+            this.data=data;this.t=t;weekday=LocalDate.parse(date).getDayOfWeek().getValue();
             index=best(data,t,0);bank=best(data,t,1);
             Series n=data.getOrDefault(index,EMPTY),b=data.getOrDefault(bank,EMPTY);
             day=n.ret(t,t);ret5=n.ret(t,5);ret15=n.ret(t,15);bankDay=b.ret(t,t);bank5=b.ret(t,5);
@@ -109,9 +110,10 @@ final class MarketStudy {
     }
     static double[] features(Series s,Frame market){
         int t=market.t;
-        double[] x=new double[50];Arrays.fill(x,NA);x[0]=t;x[1]=market.weekday;
+        double[] x=new double[NAMES.length];Arrays.fill(x,NA);x[0]=t;x[1]=market.weekday;
         x[39]=market.day;x[40]=market.ret5;x[41]=market.ret15;x[42]=market.bankDay;x[43]=market.bank5;
         x[47]=market.breadth;x[48]=market.median;x[49]=market.dispersion;
+        ResearchFeatures.add(x,s,market);
         if(!s.has(t,1))return x;
         Bar b=s.bars[t-1];double last=b.c,hi=s.high(t,t),lo=s.low(t,t);
         x[2]=last;x[3]=s.ret(t,t);x[4]=pct(last,hi);x[5]=pct(last,lo);x[6]=pct(hi,lo);

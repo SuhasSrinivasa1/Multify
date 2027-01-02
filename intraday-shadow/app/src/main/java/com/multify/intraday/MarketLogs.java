@@ -28,7 +28,16 @@ final class MarketLogs {
     private volatile long nextWake;
     private String lastDaily="";
     private int automaticRuns;
-    private ScheduledFuture<?> daily,pulse;
+    private ScheduledFuture<?> daily,pulse,probe;
+    final IdleStudy idle;
+    private volatile long quietUntil;
+    boolean quiet(){
+        return c.now()>=quietUntil&&!c.busy&&!c.signingOut&&!c.history.running&&c.db.error.isEmpty()&&
+            !c.real.starting&&!c.real.exposed()&&c.real.preflight.isEmpty()&&c.watching==0;
+    }
+    boolean canProbe(){
+        return quiet()&&!exporting.get()&&LiveFlow.inSession(c.now())&&c.real.lane.getActiveCount()==0;
+    }
     private void heartbeat(){
         try{
             long now=c.now();
@@ -43,7 +52,7 @@ final class MarketLogs {
         }catch(Exception ignored){dropped.incrementAndGet();}
     }
     MarketLogs(Context ctx,Collector c){
-        this.c=c;app=ctx.getApplicationContext();store=new ReviewStore(ctx);book=new LogBook(ctx);source=new StudySource(c);
+        this.c=c;app=ctx.getApplicationContext();store=new ReviewStore(ctx);book=new LogBook(ctx);source=new StudySource(c);idle=new IdleStudy(this);
         db.allowCoreThreadTimeOut(true);io.setRemoveOnCancelPolicy(true);
     }
     interface Work{void run()throws Exception;}
@@ -92,6 +101,7 @@ final class MarketLogs {
     }
     void alert(JSONObject a,boolean fresh,String mode){
         if(a==null)return;
+        if(fresh)quietUntil=Math.max(quietUntil,Math.min(c.now(),a.optLong("at",c.now()))+45000);
         String id=a.optString("id"),s=a.optString("symbol");
         long at=a.optLong("at");
         submit(()->book.insert(at,"CONTEXT",new JSONObject().put("event",id).put("mode",mode).put("fresh",fresh)));
@@ -137,6 +147,7 @@ final class MarketLogs {
     /** Arm a local after-close task while the process exists. Opening Logs can recover a missed run. */
     synchronized void resume(){
         try{
+            if(probe==null)probe=io.scheduleWithFixedDelay(idle::tick,15,6,TimeUnit.SECONDS);
             if(pulse==null)pulse=io.scheduleWithFixedDelay(this::heartbeat,3,300,TimeUnit.SECONDS);
             long now=c.now();String day=Rules.day(now);
             if(!LiveFlow.inSession(now)&&!day.equals(catchupDay)){
@@ -171,6 +182,7 @@ final class MarketLogs {
                 String status;
                 try{status=enrich(day,all,false);}catch(Exception e){status=why(e);}
                 flush();if(c.real.priority()||exporting.get())return true;
+                idle.settleCached(day);
                 var report=new DayReview(this,day,all);
                 report.run(true);
                 if(store.report(day).isEmpty()){
@@ -191,7 +203,8 @@ final class MarketLogs {
                 var all=LogBook.signals(c.db,day);
                 boolean online=!c.real.priority()&&!LiveFlow.inSession(c.now())&&c.now()>=stamp(day,LENGTH+2);
                 if(online)try{enrich(day,all,true);}catch(Exception ignored){}
-                flush();var report=new DayReview(this,day,all);report.run(online);message=report.report;ok=true;
+                flush();idle.settleCached(day);
+                var report=new DayReview(this,day,all);report.run(online);message=report.report;ok=true;
                 if(!store.report(day).isEmpty())ReviewWorker.dates(app).edit().remove(day).apply();
             }catch(Exception ex){message="Review unavailable. Original trading records remain on the device.";}
             exporting.set(false);progress="";done.finish(ok,message);
@@ -245,6 +258,7 @@ final class MarketLogs {
                 String status;
                 try{status=enrich(day,alerts,true);}catch(Exception ex){status=why(ex);}
                 progress="Writing the daily ZIP…";flush();
+                idle.settleCached(day);
                 var report=new DailyZip(this,day,alerts,status);
                 report.reviewOnline=!c.real.priority()&&!LiveFlow.inSession(c.now());
                 try(var out=target.open()){

@@ -58,11 +58,11 @@ jobs:
           APK=app/build/outputs/apk/release/app-release-unsigned.apk
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -p 4 "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" > apk-badging.txt
-          grep -F "package: name='com.multify.intraday.trader' versionCode='20' versionName='3.9.0'" apk-badging.txt
+          grep -F "package: name='com.multify.intraday.trader' versionCode='21' versionName='3.9.1'" apk-badging.txt
           grep -E "^(sdkVersion|targetSdkVersion)" apk-badging.txt
           if grep -q "^application-debuggable" apk-badging.txt; then exit 1; fi
           mkdir -p dist
-          cp "$APK" dist/Multify-Intraday-3.9.0-unsigned.apk
+          cp "$APK" dist/Multify-Intraday-3.9.1-unsigned.apk
           cp apk-badging.txt dist/
           # Only the public certificate fingerprint is kept with the project. Sign offline.
           cd dist
@@ -70,7 +70,7 @@ jobs:
           sha256sum -c SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: Multify-Intraday-3.9.0-build
+          name: Multify-Intraday-3.9.1-build
           path: intraday-shadow/dist/
           if-no-files-found: error
       - if: failure()
